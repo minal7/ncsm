@@ -107,7 +107,12 @@ export function Sidebar() {
 
       <div className="mt-auto p-4 border-t border-border">
         <p className="text-xs text-text-muted text-center">
-          NCSM &copy; 2026
+          NCSM &copy; 2026 &middot;{" "}
+          <Link href="/about" className="hover:text-primary transition-colors">About</Link>{" "}
+          &middot;{" "}
+          <Link href="/terms" className="hover:text-primary transition-colors">Terms</Link>{" "}
+          &middot;{" "}
+          <Link href="/privacy" className="hover:text-primary transition-colors">Privacy</Link>
         </p>
       </div>
     </aside>

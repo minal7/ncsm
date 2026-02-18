@@ -5,13 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, getUser } from "@/lib/firestore";
+import { toggleLike, checkLiked } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
-import type { User } from "@/types";
-import { mockUsers } from "@/lib/mock-data";
 import {
   ArrowLeft,
   Heart,
@@ -75,9 +73,10 @@ export default function CarDetailPage() {
   const { startConversation } = useConversations();
   const ownerProfile = useUserProfile(car?.ownerId || "");
 
+  const owner = ownerProfile.profile;
+
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(car?.likes || 0);
-  const [owner, setOwner] = useState<User | null>(null);
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
@@ -91,16 +90,6 @@ export default function CarDetailPage() {
       checkLiked("cars", car.id, user.uid).then(setLiked).catch(() => {});
     }
   }, [useFirebase, user, car]);
-
-  useEffect(() => {
-    if (!car) return;
-    if (useFirebase) {
-      getUser(car.ownerId).then(setOwner).catch(() => {});
-    } else {
-      const mockOwner = mockUsers.find((u) => u.uid === car.ownerId) || null;
-      setOwner(mockOwner);
-    }
-  }, [useFirebase, car]);
 
   if (!car) {
     return (
