@@ -196,9 +196,11 @@ export default function ConversationPage() {
 
   useEffect(() => {
     if (activeCall?.type === "video") {
-      attachStreamToElement(remoteAudioRef.current, null, false).catch(() => {});
-      attachStreamToElement(remoteVideoRef.current, remoteStream, false)
-        .then((ok) => setNeedsPlaybackGesture(!ok))
+      Promise.all([
+        attachStreamToElement(remoteAudioRef.current, remoteStream, false),
+        attachStreamToElement(remoteVideoRef.current, remoteStream, true),
+      ])
+        .then(([audioOk, videoOk]) => setNeedsPlaybackGesture(!(audioOk && videoOk)))
         .catch(() => setNeedsPlaybackGesture(true));
       return;
     }
@@ -249,18 +251,20 @@ export default function ConversationPage() {
       setRemoteStream(remoteStreamRef.current);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       pc.ontrack = (event) => {
-        const incomingStream = event.streams[0];
-        if (incomingStream) {
-          remoteStreamRef.current = incomingStream;
-          setRemoteStream(incomingStream);
-          return;
-        }
         const activeRemote = remoteStreamRef.current ?? new MediaStream();
         remoteStreamRef.current = activeRemote;
+        const incomingStream = event.streams[0];
+        if (incomingStream) {
+          incomingStream.getTracks().forEach((track) => {
+            if (!activeRemote.getTracks().some((existing) => existing.id === track.id)) {
+              activeRemote.addTrack(track);
+            }
+          });
+        }
         if (!activeRemote.getTracks().some((track) => track.id === event.track.id)) {
           activeRemote.addTrack(event.track);
         }
-        setRemoteStream(activeRemote);
+        setRemoteStream(new MediaStream(activeRemote.getTracks()));
       };
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
@@ -408,7 +412,10 @@ export default function ConversationPage() {
     setNeedsPlaybackGesture(false);
     try {
       if (activeCall?.type === "video") {
-        await remoteVideoRef.current?.play();
+        await Promise.all([
+          remoteVideoRef.current?.play(),
+          remoteAudioRef.current?.play(),
+        ]);
       } else {
         await remoteAudioRef.current?.play();
       }
@@ -553,7 +560,7 @@ export default function ConversationPage() {
               Tap to enable call audio
             </button>
           )}
-          <audio ref={remoteAudioRef} autoPlay />
+          <audio ref={remoteAudioRef} autoPlay playsInline />
         </div>
       )}
 

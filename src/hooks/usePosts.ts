@@ -19,6 +19,21 @@ import { mockPosts } from "@/lib/mock-data";
 import type { Post } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errorMessage)), timeoutMs);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 export function usePosts() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
@@ -121,14 +136,18 @@ export function usePosts() {
         // Keep flair optional if profile lookup fails.
       }
 
-      await createPost({
-        authorId: user.uid,
-        authorName: user.displayName || "User",
-        authorPhoto: user.photoURL || "",
-        content,
-        images,
-        carTag: displayCar,
-      });
+      await withTimeout(
+        createPost({
+          authorId: user.uid,
+          authorName: user.displayName || "User",
+          authorPhoto: user.photoURL || "",
+          content,
+          images,
+          carTag: displayCar,
+        }),
+        20000,
+        "Post submission timed out. Check network and Firestore rules."
+      );
     },
     [useFirebase, user]
   );

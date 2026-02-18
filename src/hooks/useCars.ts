@@ -17,6 +17,21 @@ import { db } from "@/lib/firebase";
 import { mockCars } from "@/lib/mock-data";
 import type { Car } from "@/types";
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errorMessage)), timeoutMs);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 export function useCars() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [cars, setCars] = useState<Car[]>([]);
@@ -76,12 +91,16 @@ export function useCars() {
         setCars((prev) => [newCar, ...prev]);
         return;
       }
-      const createdRef = await createCar({
-        ownerId: user.uid,
-        ownerName: user.displayName || "User",
-        ownerPhoto: user.photoURL || "",
-        ...data,
-      });
+      const createdRef = await withTimeout(
+        createCar({
+          ownerId: user.uid,
+          ownerName: user.displayName || "User",
+          ownerPhoto: user.photoURL || "",
+          ...data,
+        }),
+        20000,
+        "Car submission timed out. Check network and Firestore rules."
+      );
       try {
         const profile = await getUser(user.uid);
         if (!profile?.displayCar) {
