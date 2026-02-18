@@ -6,18 +6,22 @@ import { isConfigured } from "@/lib/firebase";
 import {
   getUser,
   toggleFollow as firestoreToggleFollow,
-  checkFollowing,
   createOrUpdateUser,
+  subscribeFollowers,
+  subscribeFollowing,
 } from "@/lib/firestore";
 import { mockUsers, mockCars, mockPosts } from "@/lib/mock-data";
-import type { User, Car, Post } from "@/types";
+import type { User, Car, Post, FollowRelation } from "@/types";
 
 export function useUserProfile(uid: string) {
   const { user: currentUser, isDemoMode } = useAuth();
   const [profile, setProfile] = useState<User | null>(null);
   const [userCars, setUserCars] = useState<Car[]>([]);
   const [userPosts, setUserPosts] = useState<Post[]>([]);
+  const [followers, setFollowers] = useState<FollowRelation[]>([]);
+  const [following, setFollowing] = useState<FollowRelation[]>([]);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && !isDemoMode && !!currentUser;
   const toggledFollowRef = useRef(false);
@@ -25,86 +29,95 @@ export function useUserProfile(uid: string) {
   useEffect(() => {
     if (!uid) {
       setProfile(null);
+      setUserCars([]);
+      setUserPosts([]);
+      setFollowers([]);
+      setFollowing([]);
+      setIsFollowing(false);
       setLoading(false);
       return;
     }
+
     if (!useFirebase) {
       const mockUser = mockUsers.find((u) => u.uid === uid) || null;
       setProfile(mockUser);
       setUserCars(mockCars.filter((c) => c.ownerId === uid));
       setUserPosts(mockPosts.filter((p) => p.authorId === uid));
+      setFollowers([]);
+      setFollowing([]);
+      setIsFollowing(false);
       setLoading(false);
       return;
     }
 
-    const load = async () => {
-      setLoading(true);
-      const userData = await getUser(uid);
-      setProfile(userData);
-      const currentUid = currentUser?.uid;
-      if (currentUid) {
-        const following = await checkFollowing(currentUid, uid);
-        if (!toggledFollowRef.current) setIsFollowing(following);
-      }
-      setLoading(false);
+    let cancelled = false;
+    setLoading(true);
+    const unsubFollowers = subscribeFollowers(uid, (rows) => {
+      if (cancelled) return;
+      setFollowers(rows);
+    });
+    const unsubFollowing = subscribeFollowing(uid, (rows) => {
+      if (cancelled) return;
+      setFollowing(rows);
+    });
+
+    getUser(uid)
+      .then((userData) => {
+        if (cancelled) return;
+        setProfile(userData);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      unsubFollowers();
+      unsubFollowing();
     };
-    load();
-    // Only re-fetch when viewed user or logged-in user identity changes, not on every auth context re-render
-  }, [useFirebase, uid, currentUser?.uid]);
+  }, [uid, useFirebase]);
+
+  useEffect(() => {
+    if (!useFirebase || !currentUser || currentUser.uid === uid) {
+      setIsFollowing(false);
+      return;
+    }
+    if (toggledFollowRef.current) return;
+    setIsFollowing(followers.some((f) => f.followerId === currentUser.uid));
+  }, [followers, useFirebase, currentUser, uid]);
+
+  useEffect(() => {
+    setProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            followersCount: useFirebase ? followers.length : prev.followersCount,
+            followingCount: useFirebase ? following.length : prev.followingCount,
+          }
+        : prev
+    );
+  }, [followers.length, following.length, useFirebase]);
 
   const toggleFollow = useCallback(async () => {
-    const wasFollowing = isFollowing;
+    if (followBusy) return;
+    if (!profile) return;
+    if (!useFirebase || !currentUser || currentUser.uid === uid) return;
+
+    setFollowBusy(true);
     toggledFollowRef.current = true;
-    setIsFollowing(!wasFollowing);
-    if (profile) {
-      setProfile({
-        ...profile,
-        followersCount: wasFollowing
-          ? profile.followersCount - 1
-          : profile.followersCount + 1,
-      });
-    }
-
-    if (!useFirebase || !currentUser) {
-      toggledFollowRef.current = false;
-      return;
-    }
-
     try {
-      const serverResult = await firestoreToggleFollow(currentUser.uid, uid);
-      if (serverResult !== !wasFollowing) {
-        setIsFollowing(serverResult);
-        if (profile) {
-          setProfile((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  followersCount: serverResult
-                    ? prev.followersCount + 1
-                    : prev.followersCount - 1,
-                }
-              : prev
-          );
-        }
-      }
+      const serverResult = await firestoreToggleFollow(currentUser.uid, uid, {
+        followerName: currentUser.displayName || "User",
+        followerPhoto: currentUser.photoURL || "",
+        followedName: profile.displayName || "User",
+        followedPhoto: profile.photoURL || "",
+      });
+      setIsFollowing(serverResult);
+    } finally {
       toggledFollowRef.current = false;
-    } catch {
-      setIsFollowing(wasFollowing);
-      if (profile) {
-        setProfile((prev) =>
-          prev
-            ? {
-                ...prev,
-                followersCount: wasFollowing
-                  ? prev.followersCount + 1
-                  : prev.followersCount - 1,
-              }
-            : prev
-        );
-      }
-      toggledFollowRef.current = false;
+      setFollowBusy(false);
     }
-  }, [useFirebase, currentUser, uid, isFollowing, profile]);
+  }, [followBusy, profile, useFirebase, currentUser, uid]);
 
   const updateProfile = useCallback(
     async (data: Partial<User>) => {
@@ -115,5 +128,18 @@ export function useUserProfile(uid: string) {
     [useFirebase, currentUser, profile]
   );
 
-  return { profile, userCars, userPosts, isFollowing, loading, toggleFollow, updateProfile };
+  return {
+    profile,
+    userCars,
+    userPosts,
+    isFollowing,
+    followers,
+    following,
+    followersCount: useFirebase ? followers.length : (profile?.followersCount || 0),
+    followingCount: useFirebase ? following.length : (profile?.followingCount || 0),
+    followBusy,
+    loading,
+    toggleFollow,
+    updateProfile,
+  };
 }

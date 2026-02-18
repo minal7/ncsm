@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useConversations } from "@/hooks/useMessages";
+import { useAuth } from "@/contexts/AuthContext";
+import { getAllUsers } from "@/lib/firestore";
+import { isConfigured } from "@/lib/firebase";
 import { mockUsers } from "@/lib/mock-data";
 import { X, Search, MessageCircle } from "lucide-react";
+import type { User } from "@/types";
 
 interface NewMessageModalProps {
   isOpen: boolean;
@@ -14,18 +18,35 @@ interface NewMessageModalProps {
 export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   const router = useRouter();
   const { startConversation } = useConversations();
+  const { user, isDemoMode } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [users, setUsers] = useState<User[]>([]);
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const fallbackUsers = useMemo(
+    () => mockUsers.filter((u) => u.uid !== user?.uid),
+    [user?.uid]
+  );
+
+  useEffect(() => {
+    if (!isOpen || !useFirebase) return;
+    getAllUsers().then((rows) => {
+      setUsers(rows.filter((u) => u.uid !== user?.uid));
+    }).catch(() => {
+      setUsers(fallbackUsers);
+    });
+  }, [isOpen, useFirebase, user?.uid, fallbackUsers]);
 
   if (!isOpen) return null;
 
+  const sourceUsers = useFirebase ? users : fallbackUsers;
   const filtered = searchQuery
-    ? mockUsers.filter((u) =>
+    ? sourceUsers.filter((u) =>
         u.displayName.toLowerCase().includes(searchQuery.toLowerCase())
       )
-    : mockUsers;
+    : sourceUsers;
 
-  const handleSelect = async (user: (typeof mockUsers)[0]) => {
-    const convId = await startConversation(user.uid, user.displayName, user.photoURL);
+  const handleSelect = async (targetUser: User) => {
+    const convId = await startConversation(targetUser.uid, targetUser.displayName, targetUser.photoURL);
     onClose();
     router.push(`/messages/${convId}`);
   };

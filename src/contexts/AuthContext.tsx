@@ -18,6 +18,7 @@ import {
   type User,
 } from "@/lib/firebase";
 import { createOrUpdateUser, getUser } from "@/lib/firestore";
+import { ensureLocalE2EEKeyPair } from "@/lib/e2ee";
 
 interface AuthContextType {
   user: User | null;
@@ -94,6 +95,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!isConfigured || !user) return;
+    let cancelled = false;
+    const syncE2EEKey = async () => {
+      try {
+        const { publicKey } = await ensureLocalE2EEKeyPair(user.uid);
+        if (cancelled) return;
+        await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey });
+      } catch {
+        // Encryption key sync is best effort.
+      }
+    };
+    syncE2EEKey();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
 
   const signIn = useCallback(async (): Promise<{ user: User | null; isNew: boolean }> => {
     if (!isConfigured) {

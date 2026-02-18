@@ -11,6 +11,8 @@ export interface User {
   followingCount: number;
   /** Flair shown next to name in comments; must be one of the user's garage cars (set in settings). */
   displayCar?: { make: string; model: string; year: number; carId?: string };
+  /** Public key used for end-to-end encrypted direct messages. */
+  e2eePublicKey?: string;
 }
 
 export interface Car {
@@ -124,7 +126,41 @@ export interface DirectMessage {
   conversationId: string;
   senderId: string;
   content: string;
+  encrypted?: boolean;
+  ciphertext?: string;
+  iv?: string;
+  senderPublicKey?: string;
+  recipientPublicKey?: string;
+  attachmentUrl?: string;
+  attachmentType?: "image";
+  decryptError?: boolean;
   timestamp: Date;
+}
+
+export interface FollowRelation {
+  id: string;
+  followerId: string;
+  followerName: string;
+  followerPhoto: string;
+  followedId: string;
+  followedName: string;
+  followedPhoto: string;
+  createdAt: Date;
+}
+
+export interface CallSession {
+  id: string;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  type: "audio" | "video";
+  status: "ringing" | "active" | "ended" | "declined";
+  offer?: RTCSessionDescriptionInit;
+  answer?: RTCSessionDescriptionInit;
+  createdAt: Date;
+  answeredAt?: Date;
+  endedAt?: Date;
+  endedBy?: string;
 }
 
 export interface Notification {

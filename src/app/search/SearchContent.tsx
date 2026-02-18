@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
@@ -18,31 +17,28 @@ import type { User } from "@/types";
 
 type SearchTab = "all" | "cars" | "people" | "posts" | "events";
 
-export function SearchContent() {
-  const searchParams = useSearchParams();
+export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) {
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const initialQuery = searchParams.get("q") || "";
   const [query, setQuery] = useState(initialQuery);
   const [activeTab, setActiveTab] = useState<SearchTab>("all");
-  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [allUsers, setAllUsers] = useState<User[]>(mockUsers);
   const { cars: allCars } = useCars();
   const { posts: allPosts } = usePosts();
   const { events: allEvents } = useEvents();
 
   useEffect(() => {
-    if (useFirebase) {
-      getAllUsers().then(setAllUsers).catch(() => {});
-    } else {
-      setAllUsers(mockUsers);
-    }
+    if (!useFirebase) return;
+    getAllUsers().then(setAllUsers).catch(() => {});
   }, [useFirebase]);
+
+  const searchableUsers = useFirebase ? allUsers : mockUsers;
 
   const results = useMemo(() => {
     const q = query.toLowerCase().trim();
     if (!q) return { users: [], cars: [], posts: [], events: [] };
 
-    const users = allUsers.filter(
+    const users = searchableUsers.filter(
       (u) => u.displayName.toLowerCase().includes(q) || u.bio?.toLowerCase().includes(q) || u.location?.toLowerCase().includes(q)
     );
     const cars = allCars.filter(
@@ -56,7 +52,7 @@ export function SearchContent() {
     );
 
     return { users, cars, posts, events };
-  }, [query, allUsers, allCars, allPosts, allEvents]);
+  }, [query, searchableUsers, allCars, allPosts, allEvents]);
 
   const totalResults = results.users.length + results.cars.length + results.posts.length + results.events.length;
 

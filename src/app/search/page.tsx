@@ -1,8 +1,15 @@
 "use client";
 
 import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { SearchContent } from "./SearchContent";
 import { Search } from "lucide-react";
+
+function SearchPageContent() {
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get("q") || "";
+  return <SearchContent key={initialQuery} initialQuery={initialQuery} />;
+}
 
 export default function SearchPage() {
   return (
@@ -14,7 +21,7 @@ export default function SearchPage() {
         </div>
       }
     >
-      <SearchContent />
+      <SearchPageContent />
     </Suspense>
   );
 }

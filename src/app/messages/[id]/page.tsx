@@ -1,12 +1,30 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConversations, useDirectMessages } from "@/hooks/useMessages";
-import { ArrowLeft, Send, Image, Phone, Video } from "lucide-react";
+import { useImageUpload } from "@/hooks/useImageUpload";
+import {
+  addCallCandidate,
+  answerCall,
+  createCallOffer,
+  endCall,
+  subscribeCall,
+  subscribeCallCandidates,
+  subscribeIncomingCalls,
+} from "@/lib/firestore";
+import type { CallSession } from "@/types";
+import { ArrowLeft, Send, Image as ImageIcon, Phone, Video, PhoneOff, Lock, Loader2 } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+  ],
+};
 
 export default function ConversationPage() {
   const params = useParams();
@@ -15,26 +33,245 @@ export default function ConversationPage() {
   const convId = params.id as string;
   const { conversations } = useConversations();
   const conversation = conversations.find((c) => c.id === convId);
-  const { messages, sendMessage } = useDirectMessages(convId);
+  const {
+    messages,
+    sendMessage,
+    e2eeReady,
+    e2eeEnabled,
+  } = useDirectMessages(convId);
+  const { upload, uploading } = useImageUpload();
   const [newMessage, setNewMessage] = useState("");
-  const [comingSoon, setComingSoon] = useState(false);
+  const [sendingImage, setSendingImage] = useState(false);
+  const [activeCall, setActiveCall] = useState<CallSession | null>(null);
+  const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
+  const [callError, setCallError] = useState<string>("");
+  const [isCallConnecting, setIsCallConnecting] = useState(false);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const callDocUnsubRef = useRef<(() => void) | null>(null);
+  const remoteCandidatesUnsubRef = useRef<(() => void) | null>(null);
   const currentUserId = user?.uid || "1";
 
-  const showComingSoon = () => {
-    setComingSoon(true);
-    setTimeout(() => setComingSoon(false), 2000);
-  };
+  const clearCallSubscriptions = useCallback(() => {
+    if (callDocUnsubRef.current) {
+      callDocUnsubRef.current();
+      callDocUnsubRef.current = null;
+    }
+    if (remoteCandidatesUnsubRef.current) {
+      remoteCandidatesUnsubRef.current();
+      remoteCandidatesUnsubRef.current = null;
+    }
+  }, []);
+
+  const cleanupCall = useCallback(() => {
+    clearCallSubscriptions();
+    if (pcRef.current) {
+      pcRef.current.ontrack = null;
+      pcRef.current.onicecandidate = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
+    }
+    setLocalStream(null);
+    setRemoteStream(null);
+    setActiveCall(null);
+    setIncomingCall(null);
+    setIsCallConnecting(false);
+  }, [clearCallSubscriptions]);
+
+  useEffect(() => {
+    return () => cleanupCall();
+  }, [cleanupCall]);
+
+  useEffect(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStream;
+    }
+  }, [localStream]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    if (!user) return;
+    const unsub = subscribeIncomingCalls(user.uid, (calls) => {
+      const next = calls.find((c) => c.conversationId === convId) || null;
+      setIncomingCall((prev) => {
+        if (prev && prev.id === next?.id) return next;
+        return next;
+      });
+    });
+    return () => unsub();
+  }, [user, convId]);
+
+  const watchCall = useCallback((callId: string) => {
+    if (callDocUnsubRef.current) callDocUnsubRef.current();
+    callDocUnsubRef.current = subscribeCall(callId, async (call) => {
+      if (!call) return;
+      setActiveCall(call);
+      if (call.answer && pcRef.current && !pcRef.current.currentRemoteDescription) {
+        await pcRef.current.setRemoteDescription(new RTCSessionDescription(call.answer));
+        setIsCallConnecting(false);
+      }
+      if (call.status === "ended" || call.status === "declined") {
+        cleanupCall();
+      }
+    });
+  }, [cleanupCall]);
+
+  const createPeerConnection = useCallback(
+    (callId: string, role: "caller" | "callee", stream: MediaStream) => {
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      pc.ontrack = (event) => {
+        const streamValue = event.streams[0];
+        if (streamValue) setRemoteStream(streamValue);
+      };
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        addCallCandidate(callId, role, event.candidate.toJSON()).catch(() => {});
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+          cleanupCall();
+        }
+      };
+      pcRef.current = pc;
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      return pc;
+    },
+    [cleanupCall]
+  );
+
+  const startCall = useCallback(
+    async (type: "audio" | "video") => {
+      if (!user || !conversation || isCallConnecting) return;
+      setCallError("");
+      setIsCallConnecting(true);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: type === "video",
+        });
+        const tempPc = new RTCPeerConnection(RTC_CONFIG);
+        stream.getTracks().forEach((track) => tempPc.addTrack(track, stream));
+        const offer = await tempPc.createOffer();
+        await tempPc.setLocalDescription(offer);
+
+        const callId = await createCallOffer({
+          conversationId: convId,
+          callerId: user.uid,
+          calleeId: conversation.participantId,
+          type,
+          offer,
+        });
+
+        tempPc.close();
+
+        const pc = createPeerConnection(callId, "caller", stream);
+        await pc.setLocalDescription(offer);
+
+        if (remoteCandidatesUnsubRef.current) remoteCandidatesUnsubRef.current();
+        remoteCandidatesUnsubRef.current = subscribeCallCandidates(callId, "callee", (candidate) => {
+          if (!pcRef.current) return;
+          pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+        });
+
+        watchCall(callId);
+        setActiveCall({
+          id: callId,
+          conversationId: convId,
+          callerId: user.uid,
+          calleeId: conversation.participantId,
+          type,
+          status: "ringing",
+          offer,
+          createdAt: new Date(),
+        });
+      } catch {
+        setCallError("Unable to start call. Please check camera/microphone permissions.");
+        cleanupCall();
+      } finally {
+        setIsCallConnecting(false);
+      }
+    },
+    [user, conversation, isCallConnecting, convId, createPeerConnection, watchCall, cleanupCall]
+  );
+
+  const acceptIncomingCall = useCallback(async () => {
+    if (!incomingCall || !user) return;
+    if (!incomingCall.offer) return;
+    setCallError("");
+    setIsCallConnecting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: incomingCall.type === "video",
+      });
+      const pc = createPeerConnection(incomingCall.id, "callee", stream);
+      await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await answerCall(incomingCall.id, answer);
+
+      if (remoteCandidatesUnsubRef.current) remoteCandidatesUnsubRef.current();
+      remoteCandidatesUnsubRef.current = subscribeCallCandidates(incomingCall.id, "caller", (candidate) => {
+        if (!pcRef.current) return;
+        pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      });
+
+      watchCall(incomingCall.id);
+      setActiveCall({ ...incomingCall, status: "active", answer });
+      setIncomingCall(null);
+    } catch {
+      setCallError("Unable to answer call.");
+      cleanupCall();
+    } finally {
+      setIsCallConnecting(false);
+    }
+  }, [incomingCall, user, createPeerConnection, watchCall, cleanupCall]);
+
+  const declineIncomingCall = useCallback(async () => {
+    if (!incomingCall || !user) return;
+    await endCall(incomingCall.id, user.uid, "declined").catch(() => {});
+    setIncomingCall(null);
+  }, [incomingCall, user]);
+
+  const hangupCall = useCallback(async () => {
+    if (activeCall && user) {
+      await endCall(activeCall.id, user.uid, "ended").catch(() => {});
+    }
+    cleanupCall();
+  }, [activeCall, user, cleanupCall]);
+
   if (!conversation) {
     return (
       <div className="text-center py-20">
         <p className="text-text-muted">Conversation not found</p>
-        <button onClick={() => router.push("/messages")} className="mt-4 px-4 py-2 bg-primary text-white rounded-xl text-sm">Back to Messages</button>
+        <button onClick={() => router.push("/messages")} className="mt-4 px-4 py-2 bg-primary text-white rounded-xl text-sm">
+          Back to Messages
+        </button>
       </div>
     );
   }
@@ -45,11 +282,32 @@ export default function ConversationPage() {
     setNewMessage("");
   };
 
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSendingImage(true);
+    try {
+      const url = await upload(file, `messages/${convId}`);
+      await sendMessage({ attachmentUrl: url, attachmentType: "image" });
+    } finally {
+      setSendingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   const formatMessageDate = (date: Date) => {
     if (isToday(date)) return format(date, "h:mm a");
     if (isYesterday(date)) return `Yesterday ${format(date, "h:mm a")}`;
     return format(date, "MMM d, h:mm a");
   };
+
+  const callStatusText = activeCall
+    ? activeCall.status === "ringing"
+      ? "Calling..."
+      : activeCall.status === "active"
+      ? "In call"
+      : "Call ended"
+    : "";
 
   return (
     <div className="max-w-2xl mx-auto flex flex-col h-[calc(100vh-180px)] md:h-[calc(100vh-120px)]">
@@ -61,14 +319,78 @@ export default function ConversationPage() {
           <img src={conversation.participantPhoto} alt={conversation.participantName} className="w-10 h-10 rounded-full object-cover ring-2 ring-border" />
           <div className="min-w-0">
             <h2 className="font-semibold text-sm text-text-primary truncate">{conversation.participantName}</h2>
-            <p className="text-xs text-success">Online</p>
+            <div className="text-[11px] flex items-center gap-1 text-text-muted">
+              <Lock className="w-3 h-3" />
+              {!e2eeReady ? "Initializing encryption..." : e2eeEnabled ? "End-to-end encrypted" : "Encryption unavailable"}
+            </div>
           </div>
         </Link>
         <div className="flex items-center gap-1">
-          <button onClick={showComingSoon} className="p-2 rounded-lg hover:bg-surface-hover transition-colors" title="Coming soon"><Phone className="w-4 h-4 text-text-muted" /></button>
-          <button onClick={showComingSoon} className="p-2 rounded-lg hover:bg-surface-hover transition-colors" title="Coming soon"><Video className="w-4 h-4 text-text-muted" /></button>
+          <button
+            onClick={() => startCall("audio")}
+            disabled={isCallConnecting || !!activeCall}
+            className="p-2 rounded-lg hover:bg-surface-hover disabled:opacity-50 transition-colors"
+            title="Start voice call"
+          >
+            <Phone className="w-4 h-4 text-text-muted" />
+          </button>
+          <button
+            onClick={() => startCall("video")}
+            disabled={isCallConnecting || !!activeCall}
+            className="p-2 rounded-lg hover:bg-surface-hover disabled:opacity-50 transition-colors"
+            title="Start video call"
+          >
+            <Video className="w-4 h-4 text-text-muted" />
+          </button>
         </div>
       </div>
+
+      {incomingCall && !activeCall && (
+        <div className="my-3 px-4 py-3 rounded-xl border border-primary/30 bg-primary/10 flex items-center justify-between gap-3">
+          <div className="text-sm text-text-primary">
+            Incoming {incomingCall.type === "video" ? "video" : "voice"} call from {conversation.participantName}
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={declineIncomingCall} className="px-3 py-1.5 text-xs rounded-lg bg-surface-hover border border-border text-text-secondary">
+              Decline
+            </button>
+            <button onClick={acceptIncomingCall} className="px-3 py-1.5 text-xs rounded-lg bg-primary text-white">
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeCall && (
+        <div className="my-3 p-3 rounded-2xl bg-surface border border-border">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-medium text-text-primary">
+              {activeCall.type === "video" ? "Video Call" : "Voice Call"} • {callStatusText}
+            </div>
+            <button onClick={hangupCall} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg bg-danger text-white">
+              <PhoneOff className="w-3.5 h-3.5" /> End
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video rounded-lg bg-black/80 object-cover" />
+            {activeCall.type === "video" ? (
+              <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video rounded-lg bg-black/80 object-cover" />
+            ) : (
+              <div className="w-full aspect-video rounded-lg bg-surface-hover border border-border flex items-center justify-center text-sm text-text-muted">
+                Audio call connected
+              </div>
+            )}
+          </div>
+          <audio ref={remoteAudioRef} autoPlay />
+        </div>
+      )}
+
+      {callError && (
+        <div className="my-3 px-4 py-2 rounded-xl bg-danger/10 border border-danger/20 text-xs text-danger">
+          {callError}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
         {messages.map((msg, index) => {
           const isOwn = msg.senderId === currentUserId;
@@ -82,7 +404,17 @@ export default function ConversationPage() {
               )}
               <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover border border-border text-text-primary rounded-bl-sm"}`}>
-                  {msg.content}
+                  {msg.content && <div>{msg.content}</div>}
+                  {msg.attachmentUrl && (
+                    <img
+                      src={msg.attachmentUrl}
+                      alt="Message attachment"
+                      className={`mt-2 rounded-xl border ${isOwn ? "border-white/20" : "border-border"} max-h-64 object-cover`}
+                    />
+                  )}
+                  {msg.decryptError && (
+                    <div className={`text-[10px] mt-1 ${isOwn ? "text-white/80" : "text-danger"}`}>Unable to decrypt</div>
+                  )}
                 </div>
               </div>
             </div>
@@ -90,14 +422,17 @@ export default function ConversationPage() {
         })}
         <div ref={messagesEndRef} />
       </div>
-      {comingSoon && (
-        <div className="text-center py-1">
-          <span className="text-xs text-text-muted bg-surface-hover px-3 py-1 rounded-full">Coming soon</span>
-        </div>
-      )}
+
       <div className="shrink-0 pt-3 border-t border-border">
         <div className="flex items-end gap-2 bg-surface border border-border rounded-2xl p-2">
-          <button onClick={showComingSoon} className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0" title="Coming soon"><Image className="w-5 h-5" /></button>
+          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading || sendingImage}
+            className="p-2 rounded-xl hover:bg-surface-hover disabled:opacity-50 text-text-muted hover:text-primary transition-colors shrink-0"
+          >
+            {uploading || sendingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImageIcon className="w-5 h-5" />}
+          </button>
           <textarea value={newMessage} onChange={(e) => setNewMessage(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             placeholder="Type a message..." className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />

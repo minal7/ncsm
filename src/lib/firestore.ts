@@ -1,6 +1,5 @@
 import {
   db,
-  isConfigured,
   collection,
   doc,
   getDoc,
@@ -18,8 +17,6 @@ import {
   onSnapshot,
   setDoc,
   increment,
-  arrayUnion,
-  arrayRemove,
   Timestamp,
   deleteField,
   type Unsubscribe,
@@ -31,6 +28,8 @@ import type {
   Comment,
   Conversation,
   DirectMessage,
+  CallSession,
+  FollowRelation,
   Notification,
   User,
 } from "@/types";
@@ -435,6 +434,7 @@ export async function getUser(uid: string): Promise<User | null> {
     followersCount: data.followersCount || 0,
     followingCount: data.followingCount || 0,
     displayCar: data.displayCar || undefined,
+    e2eePublicKey: data.e2eePublicKey || undefined,
   } as User;
 }
 
@@ -454,6 +454,7 @@ export async function getAllUsers(): Promise<User[]> {
       carsCount: data.carsCount || 0,
       followersCount: data.followersCount || 0,
       followingCount: data.followingCount || 0,
+      e2eePublicKey: data.e2eePublicKey || undefined,
     } as User;
   });
 }
@@ -476,7 +477,13 @@ export async function clearUserDisplayCar(uid: string) {
 
 export async function toggleFollow(
   currentUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  meta: {
+    followerName: string;
+    followerPhoto: string;
+    followedName: string;
+    followedPhoto: string;
+  }
 ): Promise<boolean> {
   const firestore = ensureDb();
   const followRef = doc(
@@ -488,24 +495,16 @@ export async function toggleFollow(
 
   if (snap.exists()) {
     await deleteDoc(followRef);
-    await updateDoc(doc(firestore, "users", targetUserId), {
-      followersCount: increment(-1),
-    });
-    await updateDoc(doc(firestore, "users", currentUserId), {
-      followingCount: increment(-1),
-    });
     return false;
   } else {
     await setDoc(followRef, {
       followerId: currentUserId,
       followedId: targetUserId,
+      followerName: meta.followerName,
+      followerPhoto: meta.followerPhoto,
+      followedName: meta.followedName,
+      followedPhoto: meta.followedPhoto,
       createdAt: serverTimestamp(),
-    });
-    await updateDoc(doc(firestore, "users", targetUserId), {
-      followersCount: increment(1),
-    });
-    await updateDoc(doc(firestore, "users", currentUserId), {
-      followingCount: increment(1),
     });
     return true;
   }
@@ -523,6 +522,47 @@ export async function checkFollowing(
   );
   const snap = await getDoc(followRef);
   return snap.exists();
+}
+
+function followDocToRelation(id: string, data: Record<string, unknown>): FollowRelation {
+  return {
+    id,
+    followerId: String(data.followerId || ""),
+    followerName: String(data.followerName || "Unknown"),
+    followerPhoto: String(data.followerPhoto || ""),
+    followedId: String(data.followedId || ""),
+    followedName: String(data.followedName || "Unknown"),
+    followedPhoto: String(data.followedPhoto || ""),
+    createdAt: tsToDate(data.createdAt),
+  };
+}
+
+export function subscribeFollowers(
+  userId: string,
+  callback: (relations: FollowRelation[]) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  const q = query(collection(firestore, "follows"), where("followedId", "==", userId));
+  return onSnapshot(q, (snap) => {
+    const rows = snap.docs
+      .map((d) => followDocToRelation(d.id, d.data()))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    callback(rows);
+  });
+}
+
+export function subscribeFollowing(
+  userId: string,
+  callback: (relations: FollowRelation[]) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  const q = query(collection(firestore, "follows"), where("followerId", "==", userId));
+  return onSnapshot(q, (snap) => {
+    const rows = snap.docs
+      .map((d) => followDocToRelation(d.id, d.data()))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    callback(rows);
+  });
 }
 
 // ─── MESSAGES ────────────────────────────────────────────
@@ -574,7 +614,14 @@ export function subscribeMessages(
         id: d.id,
         conversationId,
         senderId: data.senderId,
-        content: data.content,
+        content: data.encrypted ? "" : (data.content || ""),
+        encrypted: data.encrypted || false,
+        ciphertext: data.ciphertext || undefined,
+        iv: data.iv || undefined,
+        senderPublicKey: data.senderPublicKey || undefined,
+        recipientPublicKey: data.recipientPublicKey || undefined,
+        attachmentUrl: data.attachmentUrl || undefined,
+        attachmentType: data.attachmentType || undefined,
         timestamp: tsToDate(data.timestamp),
       } as DirectMessage;
     });
@@ -585,21 +632,72 @@ export function subscribeMessages(
 export async function sendMessage(
   conversationId: string,
   senderId: string,
-  content: string
+  payload: {
+    content?: string;
+    encryptedPayload?: {
+      ciphertext: string;
+      iv: string;
+      senderPublicKey: string;
+      recipientPublicKey: string;
+    };
+    attachmentUrl?: string;
+    attachmentType?: "image";
+    previewText?: string;
+  }
 ) {
   const firestore = ensureDb();
+  const plainContent = payload.content || "";
+  const previewText = payload.previewText || plainContent || (payload.attachmentUrl ? "Sent an image" : "Encrypted message");
   await addDoc(
     collection(firestore, "conversations", conversationId, "messages"),
     {
       senderId,
-      content,
+      content: payload.encryptedPayload ? "" : plainContent,
+      encrypted: !!payload.encryptedPayload,
+      ...(payload.encryptedPayload && {
+        ciphertext: payload.encryptedPayload.ciphertext,
+        iv: payload.encryptedPayload.iv,
+        senderPublicKey: payload.encryptedPayload.senderPublicKey,
+        recipientPublicKey: payload.encryptedPayload.recipientPublicKey,
+      }),
+      ...(payload.attachmentUrl && { attachmentUrl: payload.attachmentUrl }),
+      ...(payload.attachmentType && { attachmentType: payload.attachmentType }),
       timestamp: serverTimestamp(),
     }
   );
-  await updateDoc(doc(firestore, "conversations", conversationId), {
-    lastMessage: content,
+
+  const convoRef = doc(firestore, "conversations", conversationId);
+  const convoSnap = await getDoc(convoRef);
+  if (!convoSnap.exists()) return;
+  const convoData = convoSnap.data() as Record<string, unknown>;
+  const participants = (convoData.participants as string[]) || [];
+  const currentUnread = (convoData.unreadCounts as Record<string, number>) || {};
+  const nextUnread: Record<string, number> = { ...currentUnread };
+  for (const participantId of participants) {
+    if (participantId === senderId) {
+      nextUnread[participantId] = 0;
+    } else {
+      nextUnread[participantId] = (nextUnread[participantId] || 0) + 1;
+    }
+  }
+
+  await updateDoc(convoRef, {
+    lastMessage: previewText,
     lastMessageTime: serverTimestamp(),
+    unreadCounts: nextUnread,
   });
+}
+
+export async function markConversationRead(conversationId: string, userId: string) {
+  const firestore = ensureDb();
+  const convoRef = doc(firestore, "conversations", conversationId);
+  const convoSnap = await getDoc(convoRef);
+  if (!convoSnap.exists()) return;
+  const convoData = convoSnap.data() as Record<string, unknown>;
+  const currentUnread = (convoData.unreadCounts as Record<string, number>) || {};
+  if ((currentUnread[userId] || 0) === 0) return;
+  const nextUnread = { ...currentUnread, [userId]: 0 };
+  await updateDoc(convoRef, { unreadCounts: nextUnread });
 }
 
 export async function getOrCreateConversation(
@@ -632,6 +730,138 @@ export async function getOrCreateConversation(
     unreadCounts: { [userId]: 0, [otherId]: 0 },
   });
   return newConvo.id;
+}
+
+export async function getConversation(conversationId: string): Promise<{
+  id: string;
+  participants: string[];
+  participantNames: Record<string, string>;
+  participantPhotos: Record<string, string>;
+} | null> {
+  const firestore = ensureDb();
+  const snap = await getDoc(doc(firestore, "conversations", conversationId));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return {
+    id: snap.id,
+    participants: (data.participants as string[]) || [],
+    participantNames: (data.participantNames as Record<string, string>) || {},
+    participantPhotos: (data.participantPhotos as Record<string, string>) || {},
+  };
+}
+
+// ─── CALLS (WEBRTC SIGNALING) ───────────────────────────
+
+function callDocToSession(id: string, data: Record<string, unknown>): CallSession {
+  return {
+    id,
+    conversationId: String(data.conversationId || ""),
+    callerId: String(data.callerId || ""),
+    calleeId: String(data.calleeId || ""),
+    type: (data.type as CallSession["type"]) || "audio",
+    status: (data.status as CallSession["status"]) || "ringing",
+    offer: (data.offer as RTCSessionDescriptionInit | undefined) || undefined,
+    answer: (data.answer as RTCSessionDescriptionInit | undefined) || undefined,
+    createdAt: tsToDate(data.createdAt),
+    answeredAt: data.answeredAt ? tsToDate(data.answeredAt) : undefined,
+    endedAt: data.endedAt ? tsToDate(data.endedAt) : undefined,
+    endedBy: data.endedBy ? String(data.endedBy) : undefined,
+  };
+}
+
+export async function createCallOffer(input: {
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  type: "audio" | "video";
+  offer: RTCSessionDescriptionInit;
+}): Promise<string> {
+  const firestore = ensureDb();
+  const ref = await addDoc(collection(firestore, "calls"), {
+    conversationId: input.conversationId,
+    callerId: input.callerId,
+    calleeId: input.calleeId,
+    type: input.type,
+    status: "ringing",
+    offer: input.offer,
+    createdAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function answerCall(callId: string, answer: RTCSessionDescriptionInit) {
+  const firestore = ensureDb();
+  await updateDoc(doc(firestore, "calls", callId), {
+    answer,
+    status: "active",
+    answeredAt: serverTimestamp(),
+  });
+}
+
+export async function endCall(callId: string, endedBy: string, status: "ended" | "declined" = "ended") {
+  const firestore = ensureDb();
+  await updateDoc(doc(firestore, "calls", callId), {
+    status,
+    endedBy,
+    endedAt: serverTimestamp(),
+  });
+}
+
+export function subscribeCall(callId: string, callback: (call: CallSession | null) => void): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(doc(firestore, "calls", callId), (snap) => {
+    if (!snap.exists()) {
+      callback(null);
+      return;
+    }
+    callback(callDocToSession(snap.id, snap.data() as Record<string, unknown>));
+  });
+}
+
+export function subscribeIncomingCalls(
+  userId: string,
+  callback: (calls: CallSession[]) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  const q = query(collection(firestore, "calls"), where("calleeId", "==", userId));
+  return onSnapshot(q, (snap) => {
+    const calls = snap.docs
+      .map((d) => callDocToSession(d.id, d.data()))
+      .filter((c) => c.status === "ringing")
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    callback(calls);
+  });
+}
+
+export async function addCallCandidate(
+  callId: string,
+  role: "caller" | "callee",
+  candidate: RTCIceCandidateInit
+) {
+  const firestore = ensureDb();
+  const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
+  await addDoc(collection(firestore, "calls", callId, path), {
+    candidate,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export function subscribeCallCandidates(
+  callId: string,
+  role: "caller" | "callee",
+  callback: (candidate: RTCIceCandidateInit) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
+  const q = query(collection(firestore, "calls", callId, path), orderBy("createdAt", "asc"));
+  return onSnapshot(q, (snap) => {
+    for (const change of snap.docChanges()) {
+      if (change.type === "added") {
+        const data = change.doc.data();
+        if (data.candidate) callback(data.candidate as RTCIceCandidateInit);
+      }
+    }
+  });
 }
 
 // ─── NOTIFICATIONS ───────────────────────────────────────

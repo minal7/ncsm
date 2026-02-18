@@ -19,6 +19,7 @@ import {
   UserCheck,
   MessageCircle,
   Loader2,
+  X,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -28,11 +29,22 @@ export default function UserProfilePage() {
   const params = useParams();
   const router = useRouter();
   const uid = params.id as string;
-  const { profile: user, isFollowing, loading, toggleFollow } = useUserProfile(uid);
+  const {
+    profile: user,
+    isFollowing,
+    followBusy,
+    followers,
+    following,
+    followersCount,
+    followingCount,
+    loading,
+    toggleFollow,
+  } = useUserProfile(uid);
   const { cars: allCars } = useCars();
   const { posts: allPosts } = usePosts();
   const { startConversation } = useConversations();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
+  const [followListMode, setFollowListMode] = useState<"followers" | "following" | null>(null);
 
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 text-primary animate-spin" /></div>;
@@ -50,7 +62,7 @@ export default function UserProfilePage() {
 
   const userCars = allCars.filter((car) => car.ownerId === user.uid);
   const userPosts = allPosts.filter((post) => post.authorId === user.uid);
-  const followerCount = user.followersCount;
+  const followerCount = followersCount;
 
   return (
     <div>
@@ -81,7 +93,15 @@ export default function UserProfilePage() {
             >
               <MessageCircle className="w-3.5 h-3.5" /> Message
             </button>
-            <button onClick={toggleFollow} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${isFollowing ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20" : "bg-primary text-white hover:bg-primary-hover"}`}>
+            <button
+              onClick={toggleFollow}
+              disabled={followBusy}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all disabled:opacity-60 ${
+                isFollowing
+                  ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20"
+                  : "bg-primary text-white hover:bg-primary-hover"
+              }`}
+            >
               {isFollowing ? (<><UserCheck className="w-3.5 h-3.5" /> Following</>) : (<><UserPlus className="w-3.5 h-3.5" /> Follow</>)}
             </button>
           </div>
@@ -95,8 +115,14 @@ export default function UserProfilePage() {
             </div>
             <div className="flex items-center gap-6 mt-4">
               <div className="text-center"><div className="text-lg font-bold text-text-primary">{user.carsCount}</div><div className="text-xs text-text-muted">Cars</div></div>
-              <div className="text-center"><div className="text-lg font-bold text-text-primary">{followerCount.toLocaleString()}</div><div className="text-xs text-text-muted">Followers</div></div>
-              <div className="text-center"><div className="text-lg font-bold text-text-primary">{user.followingCount.toLocaleString()}</div><div className="text-xs text-text-muted">Following</div></div>
+              <button onClick={() => setFollowListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
+                <div className="text-lg font-bold text-text-primary">{followerCount.toLocaleString()}</div>
+                <div className="text-xs text-text-muted">Followers</div>
+              </button>
+              <button onClick={() => setFollowListMode("following")} className="text-center hover:opacity-80 transition-opacity">
+                <div className="text-lg font-bold text-text-primary">{followingCount.toLocaleString()}</div>
+                <div className="text-xs text-text-muted">Following</div>
+              </button>
             </div>
           </div>
         </div>
@@ -127,6 +153,45 @@ export default function UserProfilePage() {
           {userPosts.length === 0 && (
             <div className="text-center py-12"><FileText className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" /><p className="text-text-muted">No posts yet</p></div>
           )}
+        </div>
+      )}
+
+      {followListMode && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setFollowListMode(null)}>
+          <div className="bg-surface border border-border rounded-2xl w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
+              <h2 className="text-lg font-bold text-text-primary">{followListMode === "followers" ? "Followers" : "Following"}</h2>
+              <button onClick={() => setFollowListMode(null)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
+                <X className="w-5 h-5 text-text-muted" />
+              </button>
+            </div>
+            <div className="overflow-y-auto">
+              {(followListMode === "followers" ? followers : following).length > 0 ? (
+                (followListMode === "followers" ? followers : following).map((row) => {
+                  const targetId = followListMode === "followers" ? row.followerId : row.followedId;
+                  const targetName = followListMode === "followers" ? row.followerName : row.followedName;
+                  const targetPhoto = followListMode === "followers" ? row.followerPhoto : row.followedPhoto;
+                  return (
+                    <Link
+                      key={row.id}
+                      href={`/user/${targetId}`}
+                      onClick={() => setFollowListMode(null)}
+                      className="flex items-center gap-3 p-4 border-b border-border last:border-b-0 hover:bg-surface-hover transition-colors"
+                    >
+                      <img
+                        src={targetPhoto || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"}
+                        alt={targetName}
+                        className="w-10 h-10 rounded-full object-cover"
+                      />
+                      <div className="text-sm font-medium text-text-primary">{targetName}</div>
+                    </Link>
+                  );
+                })
+              ) : (
+                <div className="text-center py-10 text-sm text-text-muted">No users found.</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

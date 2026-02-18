@@ -409,11 +409,12 @@ export default function CarDetailPage() {
                 </Link>
                 <button
                   onClick={ownerProfile.toggleFollow}
+                  disabled={ownerProfile.followBusy}
                   className={`flex items-center justify-center gap-1 flex-1 py-2 rounded-xl text-xs font-medium transition-colors ${
                     ownerProfile.isFollowing
                       ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger"
                       : "bg-primary text-white hover:bg-primary-hover"
-                  }`}
+                  } disabled:opacity-60`}
                 >
                   <UserPlus className="w-3 h-3" /> {ownerProfile.isFollowing ? "Following" : "Follow"}
                 </button>
