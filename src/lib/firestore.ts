@@ -220,6 +220,7 @@ export function subscribeCarComments(
         replyTo: data.replyTo || undefined,
         replyToName: data.replyToName || undefined,
         createdAt: tsToDate(data.createdAt),
+        authorCarTag: data.authorCarTag || undefined,
       } as Comment;
     });
     callback(comments);
@@ -235,13 +236,15 @@ export async function addCarComment(
     content: string;
     replyTo?: string;
     replyToName?: string;
+    authorCarTag?: { make: string; model: string; year: number; carId?: string };
   }
 ) {
   const firestore = ensureDb();
-  const { replyTo, replyToName, ...rest } = comment;
+  const { replyTo, replyToName, authorCarTag, ...rest } = comment;
   await addDoc(collection(firestore, "cars", carId, "comments"), {
     ...rest,
     ...(replyTo && { replyTo, replyToName: replyToName || "" }),
+    ...(authorCarTag && { authorCarTag }),
     likesCount: 0,
     createdAt: serverTimestamp(),
   });

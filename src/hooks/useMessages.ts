@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { isConfigured } from "@/lib/firebase";
 import {
   subscribeConversations,
   subscribeMessages,
@@ -13,24 +12,37 @@ import { mockConversations, mockDirectMessages } from "@/lib/mock-data";
 import type { Conversation, DirectMessage } from "@/types";
 
 export function useConversations() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
 
   useEffect(() => {
-    if (!useFirebase) {
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
+      setLoading(true);
+      return;
+    }
+
+    if (useMockData) {
       setConversations(mockConversations);
       setLoading(false);
       return;
     }
+
+    if (!user) {
+      setConversations([]);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
-    const unsub = subscribeConversations(user!.uid, (convos) => {
+    const unsub = subscribeConversations(user.uid, (convos) => {
       setConversations(convos);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase, user]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, useFirebase, user]);
 
   const startConversation = useCallback(
     async (
@@ -55,24 +67,37 @@ export function useConversations() {
 }
 
 export function useDirectMessages(conversationId: string) {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
 
   useEffect(() => {
-    if (!useFirebase) {
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
+      setLoading(true);
+      return;
+    }
+
+    if (useMockData) {
       setMessages(mockDirectMessages[conversationId] || []);
       setLoading(false);
       return;
     }
+
+    if (!user) {
+      setMessages([]);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     const unsub = subscribeMessages(conversationId, (msgs) => {
       setMessages(msgs);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase, conversationId, user]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, useFirebase, conversationId, user]);
 
   const sendMsg = useCallback(
     async (content: string) => {

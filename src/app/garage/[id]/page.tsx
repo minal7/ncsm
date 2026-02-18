@@ -324,6 +324,15 @@ export default function CarDetailPage() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2">
                           <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{comment.authorName}</Link>
+                          {comment.authorCarTag && (
+                            <Link
+                              href={comment.authorCarTag.carId ? `/garage/${comment.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`)}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
+                            >
+                              <Tag className="w-2.5 h-2.5" />
+                              {comment.authorCarTag.year} {comment.authorCarTag.make} {comment.authorCarTag.model}
+                            </Link>
+                          )}
                           <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
                         </div>
                         <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
@@ -343,6 +352,15 @@ export default function CarDetailPage() {
                             <div className="flex-1">
                               <div className="flex items-center gap-2">
                                 <Link href={`/user/${reply.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{reply.authorName}</Link>
+                                {reply.authorCarTag && (
+                                  <Link
+                                    href={reply.authorCarTag.carId ? `/garage/${reply.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${reply.authorCarTag.year} ${reply.authorCarTag.make} ${reply.authorCarTag.model}`)}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
+                                  >
+                                    <Tag className="w-2.5 h-2.5" />
+                                    {reply.authorCarTag.year} {reply.authorCarTag.make} {reply.authorCarTag.model}
+                                  </Link>
+                                )}
                                 <span className="text-xs text-text-muted">{formatDistanceToNow(reply.createdAt, { addSuffix: true })}</span>
                               </div>
                               <p className="text-sm text-text-secondary mt-0.5">{reply.content}</p>

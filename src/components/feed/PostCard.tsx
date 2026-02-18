@@ -177,7 +177,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
           </div>
         </div>
       )}
-      <CommentSection postId={post.id} commentCount={post.comments} carTag={post.carTag} />
+      <CommentSection postId={post.id} commentCount={post.comments} />
     </article>
   );
 }

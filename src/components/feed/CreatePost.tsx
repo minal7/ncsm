@@ -3,10 +3,10 @@
 import { useState, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { Image, Tag, Send, X, Loader2 } from "lucide-react";
+import { Image, Send, X, Loader2 } from "lucide-react";
 
 interface CreatePostProps {
-  onPost: (content: string, images: string[], carTag?: { make: string; model: string; year: number }) => Promise<void>;
+  onPost: (content: string, images: string[]) => Promise<void>;
 }
 
 export function CreatePost({ onPost }: CreatePostProps) {
@@ -14,8 +14,6 @@ export function CreatePost({ onPost }: CreatePostProps) {
   const { upload, uploading } = useImageUpload();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [content, setContent] = useState("");
-  const [showCarTag, setShowCarTag] = useState(false);
-  const [carTag, setCarTag] = useState({ make: "", model: "", year: "" });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
@@ -43,13 +41,8 @@ export function CreatePost({ onPost }: CreatePostProps) {
           imageFiles.map((f) => upload(f, "posts"))
         );
       }
-      const tag = carTag.make && carTag.model && carTag.year
-        ? { make: carTag.make, model: carTag.model, year: parseInt(carTag.year) }
-        : undefined;
-      await onPost(content.trim(), imageUrls, tag);
+      await onPost(content.trim(), imageUrls);
       setContent("");
-      setCarTag({ make: "", model: "", year: "" });
-      setShowCarTag(false);
       setImageFiles([]);
       setImagePreviews([]);
     } finally {
@@ -87,31 +80,12 @@ export function CreatePost({ onPost }: CreatePostProps) {
             </div>
           )}
 
-          {showCarTag && (
-            <div className="flex items-center gap-2 mt-2 p-2 bg-surface-hover rounded-xl animate-fade-in">
-              <Tag className="w-4 h-4 text-primary shrink-0" />
-              <input type="number" placeholder="Year" value={carTag.year} onChange={(e) => setCarTag({ ...carTag, year: e.target.value })}
-                className="w-16 bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none border-b border-border focus:border-primary" />
-              <input type="text" placeholder="Make" value={carTag.make} onChange={(e) => setCarTag({ ...carTag, make: e.target.value })}
-                className="flex-1 bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none border-b border-border focus:border-primary" />
-              <input type="text" placeholder="Model" value={carTag.model} onChange={(e) => setCarTag({ ...carTag, model: e.target.value })}
-                className="flex-1 bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none border-b border-border focus:border-primary" />
-              <button onClick={() => setShowCarTag(false)} className="p-1 rounded hover:bg-surface transition-colors">
-                <X className="w-3 h-3 text-text-muted" />
-              </button>
-            </div>
-          )}
-
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-border-light">
             <div className="flex items-center gap-1">
               <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleImageSelect} className="hidden" />
               <button onClick={() => fileInputRef.current?.click()}
                 className="p-2 rounded-lg hover:bg-surface-hover text-text-muted hover:text-primary transition-colors">
                 <Image className="w-4 h-4" />
-              </button>
-              <button onClick={() => setShowCarTag(!showCarTag)}
-                className={`p-2 rounded-lg transition-colors ${showCarTag ? "bg-primary/10 text-primary" : "hover:bg-surface-hover text-text-muted hover:text-primary"}`}>
-                <Tag className="w-4 h-4" />
               </button>
               {imagePreviews.length > 0 && (
                 <span className="text-[10px] text-text-muted ml-1">{imagePreviews.length}/4 photos</span>

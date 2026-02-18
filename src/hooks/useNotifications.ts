@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { isConfigured } from "@/lib/firebase";
 import {
   subscribeNotifications,
   markNotificationRead,
@@ -12,24 +11,37 @@ import { mockNotifications } from "@/lib/mock-data";
 import type { Notification } from "@/types";
 
 export function useNotifications() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
 
   useEffect(() => {
-    if (!useFirebase) {
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
+      setLoading(true);
+      return;
+    }
+
+    if (useMockData) {
       setNotifications(mockNotifications);
       setLoading(false);
       return;
     }
+
+    if (!user) {
+      setNotifications([]);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
-    const unsub = subscribeNotifications(user!.uid, (notifs) => {
+    const unsub = subscribeNotifications(user.uid, (notifs) => {
       setNotifications(notifs);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase, user]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
 
   const markRead = useCallback(
     async (notifId: string) => {

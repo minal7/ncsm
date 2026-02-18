@@ -127,7 +127,7 @@ export default function SettingsPage() {
                     <Car className="w-4 h-4 text-text-muted shrink-0" />
                     <div className="flex-1 min-w-0">
                       <span className="text-sm text-text-primary block">Display car (flair)</span>
-                      <span className="text-xs text-text-muted">Shown next to your name when you comment. Must be a car from your garage.</span>
+                      <span className="text-xs text-text-muted">Shown next to your name on posts, comments, and interactions. Must be a car from your garage.</span>
                     </div>
                     <select
                       value={displayCarId}

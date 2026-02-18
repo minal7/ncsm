@@ -13,7 +13,6 @@ import type { Comment } from "@/types";
 interface CommentSectionProps {
   postId: string;
   commentCount: number;
-  carTag?: { make: string; model: string; year: number; carId?: string };
 }
 
 function CommentLikeButton({
@@ -92,7 +91,7 @@ function useThreadedComments(comments: Comment[]) {
   }, [comments]);
 }
 
-export function CommentSection({ postId, commentCount, carTag }: CommentSectionProps) {
+export function CommentSection({ postId, commentCount }: CommentSectionProps) {
   const { user } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const { comments, postComment } = useComments(postId);
@@ -140,15 +139,6 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
               <div className="flex flex-wrap items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
                 <span>Replying to</span>
                 <span className="font-medium text-primary">{replyingTo.name}</span>
-                {carTag && (
-                  <Link
-                    href={carTag.carId ? `/garage/${carTag.carId}` : `/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
-                  >
-                    <Tag className="w-2.5 h-2.5" />
-                    {carTag.year} {carTag.make} {carTag.model}
-                  </Link>
-                )}
                 <button
                   onClick={() => {
                     setReplyingTo(null);
@@ -158,17 +148,6 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                 >
                   <X className="w-3 h-3" />
                 </button>
-              </div>
-            )}
-            {!replyingTo && carTag && (
-              <div className="flex items-center gap-2 mb-2">
-                <Link
-                  href={carTag.carId ? `/garage/${carTag.carId}` : `/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
-                  className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
-                >
-                  <Tag className="w-3 h-3" />
-                  {carTag.year} {carTag.make} {carTag.model}
-                </Link>
               </div>
             )}
             <div className="flex gap-2">

@@ -12,6 +12,7 @@ import {
   checkBookmarked,
   subscribeBookmarks,
   getUserLikedPostIds,
+  getUser,
 } from "@/lib/firestore";
 import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -80,7 +81,7 @@ export function usePosts() {
   }, [useFirebase, user]);
 
   const addPost = useCallback(
-    async (content: string, images: string[], carTag?: { make: string; model: string; year: number }) => {
+    async (content: string, images: string[]) => {
       if (!useFirebase || !user) {
         const newPost: Post = {
           id: `local_${Date.now()}`,
@@ -89,7 +90,7 @@ export function usePosts() {
           authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           content,
           images,
-          carTag,
+          carTag: undefined,
           likes: 0,
           comments: 0,
           isLiked: false,
@@ -98,13 +99,22 @@ export function usePosts() {
         setRawPosts((prev) => [newPost, ...prev]);
         return;
       }
+
+      let displayCar: Post["carTag"] | undefined;
+      try {
+        const profile = await getUser(user.uid);
+        displayCar = profile?.displayCar;
+      } catch {
+        // Keep flair optional if profile lookup fails.
+      }
+
       await createPost({
         authorId: user.uid,
         authorName: user.displayName || "User",
         authorPhoto: user.photoURL || "",
         content,
         images,
-        carTag,
+        carTag: displayCar,
       });
     },
     [useFirebase, user]

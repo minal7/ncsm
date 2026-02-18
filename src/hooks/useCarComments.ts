@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeCarComments, addCarComment } from "@/lib/firestore";
+import { subscribeCarComments, addCarComment, getUser } from "@/lib/firestore";
 import type { Comment } from "@/types";
 
 export function useCarComments(carId: string) {
@@ -28,6 +28,16 @@ export function useCarComments(carId: string) {
 
   const postComment = useCallback(
     async (content: string, replyTo?: string, replyToName?: string) => {
+      let authorCarTag: { make: string; model: string; year: number; carId?: string } | undefined;
+      if (user && useFirebase) {
+        try {
+          const profile = await getUser(user.uid);
+          authorCarTag = profile?.displayCar;
+        } catch {
+          // Keep flair optional if profile lookup fails.
+        }
+      }
+
       if (!useFirebase || !user) {
         const newComment: Comment = {
           id: `local_${Date.now()}`,
@@ -39,6 +49,7 @@ export function useCarComments(carId: string) {
           likes: 0,
           replyTo,
           replyToName,
+          authorCarTag,
           createdAt: new Date(),
         };
         setComments((prev) => [...prev, newComment]);
@@ -51,6 +62,7 @@ export function useCarComments(carId: string) {
         content,
         replyTo,
         replyToName,
+        authorCarTag,
       });
     },
     [useFirebase, user, carId]
