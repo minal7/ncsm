@@ -209,6 +209,8 @@ export function subscribeCarComments(
         authorPhoto: data.authorPhoto,
         content: data.content,
         likes: data.likesCount || 0,
+        replyTo: data.replyTo || undefined,
+        replyToName: data.replyToName || undefined,
         createdAt: tsToDate(data.createdAt),
       } as Comment;
     });

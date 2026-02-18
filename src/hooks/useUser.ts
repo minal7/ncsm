@@ -35,14 +35,16 @@ export function useUserProfile(uid: string) {
       setLoading(true);
       const userData = await getUser(uid);
       setProfile(userData);
-      if (currentUser) {
-        const following = await checkFollowing(currentUser.uid, uid);
+      const currentUid = currentUser?.uid;
+      if (currentUid) {
+        const following = await checkFollowing(currentUid, uid);
         setIsFollowing(following);
       }
       setLoading(false);
     };
     load();
-  }, [useFirebase, uid, currentUser]);
+    // Only re-fetch when viewed user or logged-in user identity changes, not on every auth context re-render
+  }, [useFirebase, uid, currentUser?.uid]);
 
   const toggleFollow = useCallback(async () => {
     const wasFollowing = isFollowing;

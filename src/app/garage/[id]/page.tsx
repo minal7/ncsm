@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
@@ -25,6 +25,7 @@ import {
   UserPlus,
   MapPin,
   Trash2,
+  Tag,
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 
@@ -129,6 +130,24 @@ export default function CarDetailPage() {
     setCommentText("");
     setReplyingTo(null);
   };
+
+  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
+    const roots = comments
+      .filter((c) => !c.replyTo)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    const byParent = new Map<string, typeof comments>();
+    for (const c of comments) {
+      if (c.replyTo) {
+        const list = byParent.get(c.replyTo) ?? [];
+        list.push(c);
+        byParent.set(c.replyTo, list);
+      }
+    }
+    for (const list of byParent.values()) {
+      list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    }
+    return { roots, byParent };
+  }, [comments]);
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -250,11 +269,22 @@ export default function CarDetailPage() {
 
             <div className="mb-6">
               {replyingTo && (
-                <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
-                  Replying to <span className="font-medium text-primary">{replyingTo.name}</span>
+                <div className="flex flex-wrap items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
+                  <span>Replying to</span>
+                  <span className="font-medium text-primary">{replyingTo.name}</span>
+                  <Link href={`/garage/${car.id}`} className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20">
+                    <Tag className="w-3 h-3" />{car.year} {car.make} {car.model}
+                  </Link>
                   <button onClick={() => { setReplyingTo(null); setCommentText(""); }} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
                     <span className="text-text-muted text-xs">✕</span>
                   </button>
+                </div>
+              )}
+              {!replyingTo && (
+                <div className="flex items-center gap-2 mb-2">
+                  <Link href={`/garage/${car.id}`} className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20">
+                    <Tag className="w-3.5 h-3.5" />{car.year} {car.make} {car.model}
+                  </Link>
                 </div>
               )}
               <div className="flex gap-3">
@@ -275,28 +305,52 @@ export default function CarDetailPage() {
             </div>
 
             <div className="space-y-4">
-              {comments.map((comment) => (
-                <div key={comment.id} className="flex gap-3">
-                  <Link href={`/user/${comment.authorId}`}>
-                    <img src={comment.authorPhoto} alt={comment.authorName} className="w-8 h-8 rounded-full object-cover shrink-0" />
-                  </Link>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{comment.authorName}</Link>
-                      <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
+              {rootComments.map((comment) => {
+                const replies = repliesByParent.get(comment.id) ?? [];
+                return (
+                  <div key={comment.id} className="space-y-3">
+                    <div className="flex gap-3">
+                      <Link href={`/user/${comment.authorId}`}>
+                        <img src={comment.authorPhoto} alt={comment.authorName} className="w-8 h-8 rounded-full object-cover shrink-0" />
+                      </Link>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{comment.authorName}</Link>
+                          <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
+                        </div>
+                        <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
+                        <div className="flex items-center gap-3 mt-1">
+                          <CarCommentLikeButton carId={car.id} commentId={comment.id} initialCount={comment.likes} />
+                          <button onClick={() => { setReplyingTo({ id: comment.id, name: comment.authorName }); setCommentText(""); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
+                        </div>
+                      </div>
                     </div>
-                    {comment.replyToName && (
-                      <span className="text-xs text-primary font-medium">@{comment.replyToName}</span>
+                    {replies.length > 0 && (
+                      <div className="ml-8 pl-4 border-l-2 border-border space-y-3">
+                        {replies.map((reply) => (
+                          <div key={reply.id} className="flex gap-3">
+                            <Link href={`/user/${reply.authorId}`}>
+                              <img src={reply.authorPhoto} alt={reply.authorName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                            </Link>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2">
+                                <Link href={`/user/${reply.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{reply.authorName}</Link>
+                                <span className="text-xs text-text-muted">{formatDistanceToNow(reply.createdAt, { addSuffix: true })}</span>
+                              </div>
+                              <p className="text-sm text-text-secondary mt-0.5">{reply.content}</p>
+                              <div className="flex items-center gap-3 mt-1">
+                                <CarCommentLikeButton carId={car.id} commentId={reply.id} initialCount={reply.likes} />
+                                <button onClick={() => { setReplyingTo({ id: reply.id, name: reply.authorName }); setCommentText(""); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
-                    <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <CarCommentLikeButton carId={car.id} commentId={comment.id} initialCount={comment.likes} />
-                      <button onClick={() => { setReplyingTo({ id: comment.id, name: comment.authorName }); setCommentText(`@${comment.authorName} `); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
-                    </div>
                   </div>
-                </div>
-              ))}
-              {comments.length === 0 && (
+                );
+              })}
+              {rootComments.length === 0 && (
                 <p className="text-sm text-text-muted text-center py-4">No comments yet. Be the first!</p>
               )}
             </div>
