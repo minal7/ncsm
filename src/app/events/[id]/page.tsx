@@ -1,0 +1,365 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
+import { isConfigured } from "@/lib/firebase";
+import { useEvents } from "@/hooks/useEvents";
+import { useCars } from "@/hooks/useCars";
+import { checkRsvp } from "@/lib/firestore";
+import {
+  ArrowLeft,
+  CalendarDays,
+  MapPin,
+  Clock,
+  Users,
+  Share2,
+  CheckCircle2,
+  Plus,
+  ExternalLink,
+  Car,
+  Star,
+  X,
+} from "lucide-react";
+import { format } from "date-fns";
+
+const categoryLabels: Record<string, string> = {
+  "car-show": "Car Show", "cars-and-coffee": "Cars & Coffee", "track-day": "Track Day",
+  cruise: "Cruise", auction: "Auction", "swap-meet": "Swap Meet", drift: "Drift",
+  "drag-race": "Drag Race", rally: "Rally", meetup: "Meetup",
+};
+
+export default function EventDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const { user, isDemoMode } = useAuth();
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const { events, rsvp: rsvpAction } = useEvents();
+  const { cars: allCars } = useCars();
+  const event = events.find((e) => e.id === params.id);
+
+  const [attending, setAttending] = useState(false);
+  const [attendeeCount, setAttendeeCount] = useState(event?.attendees || 0);
+  const [showRSVP, setShowRSVP] = useState(false);
+  const [rsvpStatus, setRsvpStatus] = useState<"going" | "interested" | "not-going">("not-going");
+  const [guestCount, setGuestCount] = useState(0);
+  const [selectedCars, setSelectedCars] = useState<string[]>([]);
+  const [rsvpNote, setRsvpNote] = useState("");
+  const [showShareToast, setShowShareToast] = useState(false);
+
+  useEffect(() => {
+    if (event) setAttendeeCount(event.attendees);
+  }, [event]);
+
+  useEffect(() => {
+    if (!useFirebase || !user || !event) return;
+
+    checkRsvp(event.id, user.uid).then((result) => {
+      if (result.attending) {
+        setAttending(true);
+        const data = result.data;
+        if (data?.status === "going" || data?.status === "interested") {
+          setRsvpStatus(data.status as "going" | "interested");
+        }
+        if (typeof data?.guestCount === "number") setGuestCount(data.guestCount);
+        if (Array.isArray(data?.carsToDisplay)) setSelectedCars(data.carsToDisplay as string[]);
+        if (typeof data?.note === "string") setRsvpNote(data.note);
+      }
+    }).catch(() => {});
+  }, [useFirebase, user, event]);
+
+  if (!event) {
+    return (
+      <div className="text-center py-20">
+        <CalendarDays className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
+        <h2 className="text-xl font-bold text-text-primary mb-2">Event Not Found</h2>
+        <p className="text-text-muted mb-4">This event doesn&apos;t exist or has been removed.</p>
+        <button onClick={() => router.push("/events")} className="px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-hover transition-colors">Back to Events</button>
+      </div>
+    );
+  }
+
+  const isPast = new Date(event.date) < new Date();
+  const spotsLeft = event.maxAttendees ? event.maxAttendees - attendeeCount : null;
+  const currentUid = user?.uid || "";
+  const myCars = allCars.filter((c) => c.ownerId === currentUid);
+
+  const handleRSVPSubmit = async () => {
+    await rsvpAction(event.id, {
+      status: rsvpStatus,
+      guestCount,
+      carsToDisplay: selectedCars,
+      note: rsvpNote || undefined,
+    });
+
+    if (rsvpStatus === "going" || rsvpStatus === "interested") {
+      if (!attending) setAttendeeCount((c) => c + 1);
+      setAttending(true);
+    } else {
+      if (attending) setAttendeeCount((c) => c - 1);
+      setAttending(false);
+    }
+    setShowRSVP(false);
+  };
+
+  const handleQuickAttend = async () => {
+    if (attending) {
+      await rsvpAction(event.id, {
+        status: "not-going",
+        guestCount: 0,
+        carsToDisplay: [],
+      });
+      setAttending(false);
+      setAttendeeCount((c) => c - 1);
+      setRsvpStatus("not-going");
+    } else {
+      setShowRSVP(true);
+    }
+  };
+
+  const handleShare = () => {
+    navigator.clipboard?.writeText(window.location.href);
+    setShowShareToast(true);
+    setTimeout(() => setShowShareToast(false), 2000);
+  };
+
+  const toggleCar = (carId: string) => {
+    setSelectedCars((prev) =>
+      prev.includes(carId) ? prev.filter((id) => id !== carId) : [...prev, carId]
+    );
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto">
+      <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary mb-4 transition-colors">
+        <ArrowLeft className="w-4 h-4" /> Back
+      </button>
+
+      <div className="relative rounded-2xl overflow-hidden mb-6">
+        <img src={event.image} alt={event.title} className="w-full aspect-[16/7] object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+        <div className="absolute bottom-4 left-4 right-4">
+          <span className="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-white/20 text-white glass mb-2">
+            {categoryLabels[event.category] || event.category}
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow-lg">{event.title}</h1>
+          <div className="flex items-center gap-3 mt-2 text-white/80 text-sm">
+            <div className="flex items-center gap-1"><MapPin className="w-4 h-4" /> {event.location}</div>
+            <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {format(event.date, "MMM d, yyyy")}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button onClick={handleQuickAttend} disabled={isPast} className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${isPast ? "bg-surface-hover text-text-muted cursor-not-allowed" : attending ? "bg-success/10 text-success border border-success/20 hover:bg-success/20" : "bg-primary text-white hover:bg-primary-hover"}`}>
+              {isPast ? "Event Ended" : attending ? (<><CheckCircle2 className="w-4 h-4" /> Attending</>) : (<><Plus className="w-4 h-4" /> RSVP</>)}
+            </button>
+            {attending && !isPast && (
+              <button onClick={() => setShowRSVP(true)} className="px-4 py-2.5 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
+                Edit RSVP
+              </button>
+            )}
+            <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
+              <Share2 className="w-4 h-4" /> Share
+            </button>
+          </div>
+
+          {showShareToast && (
+            <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated border border-border rounded-xl text-sm text-text-primary shadow-lg z-50 animate-fade-in">
+              Link copied to clipboard!
+            </div>
+          )}
+
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <h2 className="text-lg font-semibold text-text-primary mb-3">About This Event</h2>
+            <p className="text-sm text-text-secondary leading-relaxed">{event.description}</p>
+          </div>
+
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <h2 className="text-lg font-semibold text-text-primary mb-4">Event Details</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
+                <CalendarDays className="w-5 h-5 text-primary mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs text-text-muted">Date</div>
+                  <div className="text-sm font-medium text-text-primary">{format(event.date, "EEEE, MMMM d, yyyy")}</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
+                <Clock className="w-5 h-5 text-accent mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs text-text-muted">Time</div>
+                  <div className="text-sm font-medium text-text-primary">
+                    {format(event.date, "h:mm a")}{event.endDate && ` – ${format(event.endDate, "h:mm a")}`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
+                <MapPin className="w-5 h-5 text-danger mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs text-text-muted">Location</div>
+                  <div className="text-sm font-medium text-text-primary">{event.address}</div>
+                  {event.coordinates && (
+                    <a href={`https://maps.google.com/?q=${event.coordinates.lat},${event.coordinates.lng}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-primary hover:underline mt-1">
+                      Open in Maps <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
+                <Users className="w-5 h-5 text-secondary mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs text-text-muted">Attendees</div>
+                  <div className="text-sm font-medium text-text-primary">
+                    {attendeeCount.toLocaleString()}{event.maxAttendees ? ` / ${event.maxAttendees.toLocaleString()}` : ""} attending
+                  </div>
+                  {spotsLeft !== null && spotsLeft > 0 && spotsLeft < 50 && (
+                    <div className="text-xs text-warning mt-0.5">Only {spotsLeft} spots left!</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <h2 className="text-lg font-semibold text-text-primary mb-3">Organized By</h2>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-accent to-warning flex items-center justify-center">
+                <Star className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <div className="font-semibold text-sm text-text-primary">{event.organizer}</div>
+                <div className="text-xs text-text-muted">Event Organizer</div>
+              </div>
+            </div>
+          </div>
+
+          {event.tags.length > 0 && (
+            <div className="bg-surface border border-border rounded-2xl p-5">
+              <h2 className="text-lg font-semibold text-text-primary mb-3">Tags</h2>
+              <div className="flex flex-wrap gap-2">
+                {event.tags.map((tag) => (
+                  <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`} className="px-3 py-1.5 bg-surface-hover text-text-secondary text-sm rounded-full hover:bg-primary/10 hover:text-primary transition-colors">#{tag}</Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Your RSVP</h3>
+            {attending ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-success text-sm font-medium">
+                  <CheckCircle2 className="w-4 h-4" />
+                  {rsvpStatus === "interested" ? "Interested" : "Going"}
+                </div>
+                {guestCount > 0 && <div className="text-xs text-text-muted">+{guestCount} guest{guestCount > 1 ? "s" : ""}</div>}
+                {selectedCars.length > 0 && <div className="text-xs text-text-muted">{selectedCars.length} car{selectedCars.length > 1 ? "s" : ""} registered to display</div>}
+                <button onClick={() => setShowRSVP(true)} className="w-full py-2 mt-2 bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">Edit RSVP</button>
+              </div>
+            ) : (
+              <div>
+                <p className="text-sm text-text-muted mb-3">You haven&apos;t RSVP&apos;d yet</p>
+                <button onClick={() => setShowRSVP(true)} disabled={isPast} className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
+                  RSVP Now
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Event Info</h3>
+            <div className="space-y-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-text-muted">Attendees</span>
+                <span className="font-medium text-text-primary">{attendeeCount.toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-text-muted">Category</span>
+                <span className="font-medium text-text-primary">{categoryLabels[event.category] || event.category}</span>
+              </div>
+              {event.maxAttendees && (
+                <div className="flex items-center justify-between">
+                  <span className="text-text-muted">Capacity</span>
+                  <span className="font-medium text-text-primary">{event.maxAttendees.toLocaleString()}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {showRSVP && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowRSVP(false)}>
+          <div className="bg-surface border border-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <h2 className="text-lg font-bold text-text-primary">RSVP to Event</h2>
+              <button onClick={() => setShowRSVP(false)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors"><X className="w-5 h-5 text-text-muted" /></button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              <div>
+                <label className="text-sm font-medium text-text-primary mb-2 block">Are you going?</label>
+                <div className="flex gap-2">
+                  {(["going", "interested", "not-going"] as const).map((status) => (
+                    <button key={status} onClick={() => setRsvpStatus(status)} className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-all ${rsvpStatus === status ? status === "going" ? "bg-success/10 text-success border border-success/20" : status === "interested" ? "bg-accent/10 text-accent border border-accent/20" : "bg-danger/10 text-danger border border-danger/20" : "bg-surface-hover border border-border text-text-secondary hover:bg-border"}`}>
+                      {status === "going" ? "Going" : status === "interested" ? "Interested" : "Can't Go"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(rsvpStatus === "going" || rsvpStatus === "interested") && (
+                <>
+                  <div>
+                    <label className="text-sm font-medium text-text-primary mb-2 block">Additional Guests</label>
+                    <div className="flex items-center gap-3">
+                      <button onClick={() => setGuestCount(Math.max(0, guestCount - 1))} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors">−</button>
+                      <span className="text-sm font-medium text-text-primary w-8 text-center">{guestCount}</span>
+                      <button onClick={() => setGuestCount(guestCount + 1)} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors">+</button>
+                    </div>
+                  </div>
+
+                  {myCars.length > 0 && (
+                    <div>
+                      <label className="text-sm font-medium text-text-primary mb-2 block">Cars You&apos;re Bringing</label>
+                      <div className="space-y-2">
+                        {myCars.map((car) => (
+                          <button key={car.id} onClick={() => toggleCar(car.id)} className={`flex items-center gap-3 w-full p-3 rounded-xl text-left transition-all ${selectedCars.includes(car.id) ? "bg-primary/10 border border-primary/30" : "bg-surface-hover border border-border hover:bg-border"}`}>
+                            {car.images[0] && <img src={car.images[0]} alt={car.model} className="w-12 h-9 rounded-lg object-cover" />}
+                            <div className="flex-1">
+                              <div className="text-sm font-medium text-text-primary">{car.year} {car.make} {car.model}</div>
+                              {car.specs?.horsepower && <div className="text-xs text-text-muted">{car.specs.horsepower} HP</div>}
+                            </div>
+                            {selectedCars.includes(car.id) && <CheckCircle2 className="w-5 h-5 text-primary" />}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-sm font-medium text-text-primary mb-2 block">Note (optional)</label>
+                    <textarea value={rsvpNote} onChange={(e) => setRsvpNote(e.target.value)} placeholder="Anything the organizer should know..." className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none" rows={2} />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-5 border-t border-border flex gap-2">
+              <button onClick={() => setShowRSVP(false)} className="flex-1 py-2.5 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
+              <button onClick={handleRSVPSubmit} className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors">
+                {rsvpStatus === "not-going" ? "Update RSVP" : "Confirm RSVP"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

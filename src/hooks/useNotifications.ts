@@ -1,0 +1,58 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { isConfigured } from "@/lib/firebase";
+import {
+  subscribeNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from "@/lib/firestore";
+import { mockNotifications } from "@/lib/mock-data";
+import type { Notification } from "@/types";
+
+export function useNotifications() {
+  const { user, isDemoMode } = useAuth();
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+
+  useEffect(() => {
+    if (!useFirebase) {
+      setNotifications(mockNotifications);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const unsub = subscribeNotifications(user!.uid, (notifs) => {
+      setNotifications(notifs);
+      setLoading(false);
+    });
+    return () => unsub();
+  }, [useFirebase, user]);
+
+  const markRead = useCallback(
+    async (notifId: string) => {
+      if (!useFirebase) {
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+        );
+        return;
+      }
+      await markNotificationRead(notifId);
+    },
+    [useFirebase]
+  );
+
+  const markAllRead = useCallback(async () => {
+    if (!useFirebase || !user) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      return;
+    }
+    await markAllNotificationsRead(user.uid);
+  }, [useFirebase, user]);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  return { notifications, loading, markRead, markAllRead, unreadCount };
+}

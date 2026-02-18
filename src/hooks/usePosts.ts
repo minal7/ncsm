@@ -1,0 +1,173 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { isConfigured } from "@/lib/firebase";
+import {
+  subscribePosts,
+  createPost,
+  toggleLike,
+  checkLiked,
+  toggleBookmark,
+  checkBookmarked,
+  subscribeBookmarks,
+  getUserLikedPostIds,
+} from "@/lib/firestore";
+import { deleteDoc, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { mockPosts } from "@/lib/mock-data";
+import type { Post } from "@/types";
+
+export function usePosts() {
+  const { user, isDemoMode } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
+  const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Set<string>>(new Set());
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+
+  useEffect(() => {
+    if (!useFirebase) {
+      setPosts(mockPosts);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const unsub = subscribePosts((newPosts) => {
+      setPosts(newPosts);
+      setLoading(false);
+    });
+    return () => unsub();
+  }, [useFirebase]);
+
+  useEffect(() => {
+    if (!useFirebase || !user) return;
+
+    const unsub = subscribeBookmarks(user.uid, (ids) => {
+      setBookmarkedPostIds(new Set(ids));
+    });
+    return () => unsub();
+  }, [useFirebase, user]);
+
+  useEffect(() => {
+    if (!useFirebase || !user) return;
+
+    getUserLikedPostIds(user.uid).then((ids) => {
+      setLikedPostIds(new Set(ids));
+    }).catch(() => {});
+  }, [useFirebase, user]);
+
+  const addPost = useCallback(
+    async (content: string, images: string[], carTag?: { make: string; model: string; year: number }) => {
+      if (!useFirebase || !user) {
+        const newPost: Post = {
+          id: `local_${Date.now()}`,
+          authorId: "1",
+          authorName: "You",
+          authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
+          content,
+          images,
+          carTag,
+          likes: 0,
+          comments: 0,
+          isLiked: false,
+          createdAt: new Date(),
+        };
+        setPosts((prev) => [newPost, ...prev]);
+        return;
+      }
+      await createPost({
+        authorId: user.uid,
+        authorName: user.displayName || "User",
+        authorPhoto: user.photoURL || "",
+        content,
+        images,
+        carTag,
+      });
+    },
+    [useFirebase, user]
+  );
+
+  const likePost = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!useFirebase || !user) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId
+              ? { ...p, isLiked: !p.isLiked, likes: p.isLiked ? p.likes - 1 : p.likes + 1 }
+              : p
+          )
+        );
+        const post = posts.find((p) => p.id === postId);
+        return !post?.isLiked;
+      }
+      const nowLiked = await toggleLike("posts", postId, user.uid);
+      setLikedPostIds((prev) => {
+        const next = new Set(prev);
+        if (nowLiked) next.add(postId);
+        else next.delete(postId);
+        return next;
+      });
+      return nowLiked;
+    },
+    [useFirebase, user, posts]
+  );
+
+  const isPostLiked = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!useFirebase || !user) {
+        return posts.find((p) => p.id === postId)?.isLiked || false;
+      }
+      return checkLiked("posts", postId, user.uid);
+    },
+    [useFirebase, user, posts]
+  );
+
+  const bookmarkPost = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!useFirebase || !user) {
+        setBookmarkedPostIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(postId)) next.delete(postId);
+          else next.add(postId);
+          return next;
+        });
+        return !bookmarkedPostIds.has(postId);
+      }
+      return toggleBookmark(user.uid, postId);
+    },
+    [useFirebase, user, bookmarkedPostIds]
+  );
+
+  const isBookmarked = useCallback(
+    (postId: string): boolean => {
+      return bookmarkedPostIds.has(postId);
+    },
+    [bookmarkedPostIds]
+  );
+
+  const removePost = useCallback(
+    async (postId: string) => {
+      if (!useFirebase || !user || !db) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+        return;
+      }
+      await deleteDoc(doc(db, "posts", postId));
+    },
+    [useFirebase, user]
+  );
+
+  return {
+    posts,
+    loading,
+    addPost,
+    likePost,
+    isPostLiked,
+    bookmarkPost,
+    isBookmarked,
+    likedPostIds,
+    bookmarkedPostIds,
+    removePost,
+  };
+}

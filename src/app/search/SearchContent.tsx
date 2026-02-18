@@ -1,0 +1,166 @@
+"use client";
+
+import { useState, useMemo, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
+import { isConfigured } from "@/lib/firebase";
+import { getAllUsers } from "@/lib/firestore";
+import { mockUsers } from "@/lib/mock-data";
+import { useCars } from "@/hooks/useCars";
+import { usePosts } from "@/hooks/usePosts";
+import { useEvents } from "@/hooks/useEvents";
+import { PostCard } from "@/components/feed/PostCard";
+import { CarCard } from "@/components/garage/CarCard";
+import { EventCard } from "@/components/events/EventCard";
+import { Search, Users, Car, CalendarDays, FileText } from "lucide-react";
+import type { User } from "@/types";
+
+type SearchTab = "all" | "cars" | "people" | "posts" | "events";
+
+export function SearchContent() {
+  const searchParams = useSearchParams();
+  const { user, isDemoMode } = useAuth();
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const initialQuery = searchParams.get("q") || "";
+  const [query, setQuery] = useState(initialQuery);
+  const [activeTab, setActiveTab] = useState<SearchTab>("all");
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const { cars: allCars } = useCars();
+  const { posts: allPosts } = usePosts();
+  const { events: allEvents } = useEvents();
+
+  useEffect(() => {
+    if (useFirebase) {
+      getAllUsers().then(setAllUsers).catch(() => {});
+    } else {
+      setAllUsers(mockUsers);
+    }
+  }, [useFirebase]);
+
+  const results = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    if (!q) return { users: [], cars: [], posts: [], events: [] };
+
+    const users = allUsers.filter(
+      (u) => u.displayName.toLowerCase().includes(q) || u.bio?.toLowerCase().includes(q) || u.location?.toLowerCase().includes(q)
+    );
+    const cars = allCars.filter(
+      (c) => c.make.toLowerCase().includes(q) || c.model.toLowerCase().includes(q) || c.ownerName.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.color.toLowerCase().includes(q)
+    );
+    const posts = allPosts.filter(
+      (p) => p.content.toLowerCase().includes(q) || p.authorName.toLowerCase().includes(q) || p.carTag?.make.toLowerCase().includes(q) || p.carTag?.model.toLowerCase().includes(q)
+    );
+    const events = allEvents.filter(
+      (e) => e.title.toLowerCase().includes(q) || e.description.toLowerCase().includes(q) || e.location.toLowerCase().includes(q) || e.tags.some((t) => t.toLowerCase().includes(q))
+    );
+
+    return { users, cars, posts, events };
+  }, [query, allUsers, allCars, allPosts, allEvents]);
+
+  const totalResults = results.users.length + results.cars.length + results.posts.length + results.events.length;
+
+  const tabs: { value: SearchTab; label: string; icon: typeof Search; count: number }[] = [
+    { value: "all", label: "All", icon: Search, count: totalResults },
+    { value: "cars", label: "Cars", icon: Car, count: results.cars.length },
+    { value: "people", label: "People", icon: Users, count: results.users.length },
+    { value: "posts", label: "Posts", icon: FileText, count: results.posts.length },
+    { value: "events", label: "Events", icon: CalendarDays, count: results.events.length },
+  ];
+
+  return (
+    <div className="max-w-4xl mx-auto">
+      <div className="mb-6">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search cars, people, events, posts..."
+            className="w-full pl-12 pr-4 py-3.5 bg-surface border border-border rounded-2xl text-base text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+            autoFocus
+          />
+        </div>
+      </div>
+
+      {query.trim() && (
+        <>
+          <div className="flex gap-1 mb-6 overflow-x-auto pb-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.value ? "bg-primary text-white" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
+                  <Icon className="w-3.5 h-3.5" /> {tab.label} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-sm text-text-muted mb-4">{totalResults} result{totalResults !== 1 ? "s" : ""} for &quot;{query}&quot;</p>
+
+          {(activeTab === "all" || activeTab === "people") && results.users.length > 0 && (
+            <div className="mb-8">
+              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">People</h2>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {results.users.map((u) => (
+                  <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface border border-border rounded-xl hover:bg-surface-hover transition-colors">
+                    <img src={u.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt={u.displayName} className="w-12 h-12 rounded-full object-cover" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-text-primary truncate">{u.displayName}</div>
+                      {u.bio && <div className="text-xs text-text-muted truncate">{u.bio}</div>}
+                      <div className="text-xs text-text-muted mt-0.5">{u.carsCount} cars &middot; {u.followersCount.toLocaleString()} followers</div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === "all" || activeTab === "cars") && results.cars.length > 0 && (
+            <div className="mb-8">
+              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Cars</h2>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {results.cars.map((car) => <CarCard key={car.id} car={car} />)}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === "all" || activeTab === "posts") && results.posts.length > 0 && (
+            <div className="mb-8">
+              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Posts</h2>}
+              <div className="max-w-2xl space-y-4">
+                {results.posts.map((post) => <PostCard key={post.id} post={post} />)}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === "all" || activeTab === "events") && results.events.length > 0 && (
+            <div className="mb-8">
+              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Events</h2>}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {results.events.map((event) => <EventCard key={event.id} event={event} />)}
+              </div>
+            </div>
+          )}
+
+          {totalResults === 0 && (
+            <div className="text-center py-16">
+              <Search className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
+              <h3 className="text-lg font-semibold text-text-primary mb-1">No results found</h3>
+              <p className="text-sm text-text-muted">Try different keywords or filters</p>
+            </div>
+          )}
+        </>
+      )}
+
+      {!query.trim() && (
+        <div className="text-center py-16">
+          <Search className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
+          <h3 className="text-lg font-semibold text-text-primary mb-1">Search NCSM</h3>
+          <p className="text-sm text-text-muted">Find cars, people, events, and posts</p>
+        </div>
+      )}
+    </div>
+  );
+}

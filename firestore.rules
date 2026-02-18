@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: check if the user is authenticated
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    // Helper: check if the user is the document owner
+    function isOwner(uid) {
+      return isAuth() && request.auth.uid == uid;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId);
+      allow delete: if isOwner(userId);
+    }
+
+    // Posts collection
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isAuth() && request.resource.data.authorId == request.auth.uid;
+      // Author can update anything; others can only update counters
+      allow update: if isAuth() && (
+        resource.data.authorId == request.auth.uid ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["likesCount", "commentsCount"])
+      );
+      allow delete: if isAuth() && resource.data.authorId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read: if true;
+        allow write: if isOwner(userId);
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isAuth() && request.resource.data.authorId == request.auth.uid;
+        allow update: if isAuth() && resource.data.authorId == request.auth.uid;
+        allow delete: if isAuth() && resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // Cars collection
+    match /cars/{carId} {
+      allow read: if true;
+      allow create: if isAuth() && request.resource.data.ownerId == request.auth.uid;
+      // Owner can update anything; others can only update likesCount
+      allow update: if isAuth() && (
+        resource.data.ownerId == request.auth.uid ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["likesCount"])
+      );
+      allow delete: if isAuth() && resource.data.ownerId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read: if true;
+        allow write: if isOwner(userId);
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isAuth() && request.resource.data.authorId == request.auth.uid;
+        allow update: if isAuth() && resource.data.authorId == request.auth.uid;
+        allow delete: if isAuth() && resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // Events collection
+    match /events/{eventId} {
+      allow read: if true;
+      allow create: if isAuth();
+      // Organizer can update anything; others can only update attendeesCount
+      allow update: if isAuth() && (
+        resource.data.organizer.id == request.auth.uid ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["attendeesCount"])
+      );
+
+      match /rsvps/{userId} {
+        allow read: if true;
+        allow write: if isOwner(userId);
+      }
+    }
+
+    // Follows collection
+    match /follows/{followId} {
+      allow read: if true;
+      allow create: if isAuth() && request.resource.data.followerId == request.auth.uid;
+      allow delete: if isAuth() && resource.data.followerId == request.auth.uid;
+    }
+
+    // Conversations collection
+    match /conversations/{conversationId} {
+      allow read: if isAuth() && request.auth.uid in resource.data.participants;
+      allow create: if isAuth();
+      allow update: if isAuth() && request.auth.uid in resource.data.participants;
+
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isAuth();
+        allow create: if isAuth();
+      }
+    }
+
+    // Notifications collection
+    match /notifications/{notifId} {
+      allow read: if isAuth() && resource.data.userId == request.auth.uid;
+      allow create: if isAuth();
+      allow update: if isAuth() && resource.data.userId == request.auth.uid;
+    }
+  }
+}

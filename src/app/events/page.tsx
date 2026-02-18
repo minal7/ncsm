@@ -1,0 +1,234 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { EventCard } from "@/components/events/EventCard";
+import { useEvents } from "@/hooks/useEvents";
+import { EventCategory } from "@/types";
+import {
+  CalendarDays,
+  MapPin,
+  Search,
+  Filter,
+  ChevronRight,
+} from "lucide-react";
+import { format, isAfter, isBefore, addMonths } from "date-fns";
+
+const categories: { value: EventCategory | "all"; label: string }[] = [
+  { value: "all", label: "All Events" },
+  { value: "cars-and-coffee", label: "Cars & Coffee" },
+  { value: "car-show", label: "Car Shows" },
+  { value: "track-day", label: "Track Days" },
+  { value: "cruise", label: "Cruises" },
+  { value: "drift", label: "Drift" },
+  { value: "swap-meet", label: "Swap Meets" },
+  { value: "drag-race", label: "Drag Racing" },
+  { value: "rally", label: "Rally" },
+  { value: "meetup", label: "Meetups" },
+];
+
+type TimeFilter = "upcoming" | "this-week" | "this-month" | "all";
+
+export default function EventsPage() {
+  const { events: allEvents } = useEvents();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("upcoming");
+  const [showFilters, setShowFilters] = useState(false);
+
+  const filteredEvents = useMemo(() => {
+    let events = [...allEvents];
+    const now = new Date();
+
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      events = events.filter(
+        (event) =>
+          event.title.toLowerCase().includes(q) ||
+          event.description.toLowerCase().includes(q) ||
+          event.location.toLowerCase().includes(q) ||
+          event.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
+    }
+
+    if (selectedCategory !== "all") {
+      events = events.filter((event) => event.category === selectedCategory);
+    }
+
+    switch (timeFilter) {
+      case "upcoming":
+        events = events.filter((e) => isAfter(e.date, now));
+        break;
+      case "this-week":
+        const nextWeek = new Date(now);
+        nextWeek.setDate(nextWeek.getDate() + 7);
+        events = events.filter(
+          (e) => isAfter(e.date, now) && isBefore(e.date, nextWeek)
+        );
+        break;
+      case "this-month":
+        events = events.filter(
+          (e) => isAfter(e.date, now) && isBefore(e.date, addMonths(now, 1))
+        );
+        break;
+    }
+
+    events.sort((a, b) => a.date.getTime() - b.date.getTime());
+
+    return events;
+  }, [allEvents, searchQuery, selectedCategory, timeFilter]);
+
+  const attendingEvents = allEvents.filter((e) => e.isAttending);
+
+  return (
+    <div>
+      {/* Header */}
+      <div className="mb-6">
+        <div className="flex items-center gap-3 mb-1">
+          <div className="p-2 bg-accent/10 rounded-xl">
+            <CalendarDays className="w-6 h-6 text-accent" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-text-primary">Car Events</h1>
+            <p className="text-sm text-text-muted">
+              Discover car meetups, shows, and track days near you
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Your Events Quick View */}
+      {attendingEvents.length > 0 && (
+        <div className="mb-6 bg-gradient-to-r from-primary/10 to-accent/10 border border-primary/20 rounded-2xl p-4">
+          <h2 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 text-primary" />
+            Your Upcoming Events
+          </h2>
+          <div className="space-y-2">
+            {attendingEvents.slice(0, 3).map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center gap-3 bg-surface/50 rounded-xl p-3"
+              >
+                <div className="text-center bg-surface rounded-lg px-2 py-1 min-w-[50px]">
+                  <div className="text-[10px] font-bold text-primary uppercase">
+                    {format(event.date, "MMM")}
+                  </div>
+                  <div className="text-sm font-bold text-text-primary">
+                    {format(event.date, "dd")}
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-text-primary truncate">
+                    {event.title}
+                  </p>
+                  <div className="flex items-center gap-1 text-xs text-text-muted">
+                    <MapPin className="w-3 h-3" />
+                    {event.location}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Search & Filters */}
+      <div className="space-y-4 mb-6">
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
+            <input
+              type="text"
+              placeholder="Search events, locations, tags..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+            />
+          </div>
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`p-2.5 rounded-xl border transition-colors ${
+              showFilters
+                ? "bg-primary/10 border-primary text-primary"
+                : "bg-surface border-border text-text-muted hover:bg-surface-hover"
+            }`}
+          >
+            <Filter className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Time filter pills */}
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          {(
+            [
+              { value: "upcoming", label: "Upcoming" },
+              { value: "this-week", label: "This Week" },
+              { value: "this-month", label: "This Month" },
+              { value: "all", label: "All Time" },
+            ] as const
+          ).map((option) => (
+            <button
+              key={option.value}
+              onClick={() => setTimeFilter(option.value)}
+              className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+                timeFilter === option.value
+                  ? "bg-primary text-white"
+                  : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Expandable Category Filters */}
+        {showFilters && (
+          <div className="bg-surface border border-border rounded-xl p-4 animate-fade-in">
+            <label className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-3 block">
+              Category
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {categories.map((cat) => (
+                <button
+                  key={cat.value}
+                  onClick={() => setSelectedCategory(cat.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    selectedCategory === cat.value
+                      ? "bg-primary text-white"
+                      : "bg-surface-hover text-text-secondary hover:bg-border"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Results */}
+      <div className="mb-4 text-sm text-text-muted">
+        {filteredEvents.length} events found
+      </div>
+
+      {filteredEvents.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredEvents.map((event) => (
+            <EventCard key={event.id} event={event} />
+          ))}
+        </div>
+      ) : (
+        <div className="text-center py-16">
+          <CalendarDays className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
+          <h3 className="text-lg font-semibold text-text-primary mb-1">
+            No events found
+          </h3>
+          <p className="text-sm text-text-muted">
+            Try adjusting your filters or check back later
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

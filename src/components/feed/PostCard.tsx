@@ -1,0 +1,172 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import { Post } from "@/types";
+import { useAuth } from "@/contexts/AuthContext";
+import { isConfigured } from "@/lib/firebase";
+import { toggleLike, checkLiked, toggleBookmark, checkBookmarked } from "@/lib/firestore";
+import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Tag, Trash2, Flag, Link2, ExternalLink } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
+import { CommentSection } from "./CommentSection";
+
+interface PostCardProps {
+  post: Post;
+  onDelete?: (postId: string) => void;
+}
+
+export function PostCard({ post, onDelete }: PostCardProps) {
+  const { user, isDemoMode } = useAuth();
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const [liked, setLiked] = useState(post.isLiked || false);
+  const [likeCount, setLikeCount] = useState(post.likes);
+  const [saved, setSaved] = useState(false);
+  const [showShareToast, setShowShareToast] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const isOwner = user?.uid === post.authorId;
+
+  useEffect(() => {
+    if (useFirebase && user) {
+      checkLiked("posts", post.id, user.uid).then(setLiked).catch(() => {});
+      checkBookmarked(user.uid, post.id).then(setSaved).catch(() => {});
+    }
+  }, [useFirebase, user, post.id]);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setShowMenu(false);
+    };
+    if (showMenu) document.addEventListener("click", handleClick);
+    return () => document.removeEventListener("click", handleClick);
+  }, [showMenu]);
+
+  const handleLike = async () => {
+    if (useFirebase && user) {
+      const nowLiked = await toggleLike("posts", post.id, user.uid);
+      setLiked(nowLiked);
+      setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
+    } else {
+      setLiked(!liked);
+      setLikeCount(liked ? likeCount - 1 : likeCount + 1);
+    }
+  };
+
+  const handleBookmark = async () => {
+    if (useFirebase && user) {
+      const nowSaved = await toggleBookmark(user.uid, post.id);
+      setSaved(nowSaved);
+    } else {
+      setSaved(!saved);
+    }
+  };
+
+  const handleShare = () => {
+    const url = `${window.location.origin}/post/${post.id}`;
+    navigator.clipboard?.writeText(url);
+    setShowShareToast(true);
+    setTimeout(() => setShowShareToast(false), 2000);
+  };
+
+  const handleDelete = () => {
+    if (onDelete) onDelete(post.id);
+    setShowDeleteConfirm(false);
+    setShowMenu(false);
+  };
+
+  return (
+    <article className="bg-surface border border-border rounded-2xl overflow-hidden card-hover animate-fade-in">
+      <div className="flex items-center gap-3 p-4 pb-3">
+        <Link href={`/user/${post.authorId}`}>
+          <img src={post.authorPhoto} alt={post.authorName}
+            className="w-10 h-10 rounded-full bg-surface-hover object-cover ring-2 ring-border hover:ring-primary/50 transition-all" />
+        </Link>
+        <div className="flex-1 min-w-0">
+          <Link href={`/user/${post.authorId}`} className="font-semibold text-sm text-text-primary truncate hover:underline block">{post.authorName}</Link>
+          <Link href={`/post/${post.id}`} className="text-xs text-text-muted hover:underline">{formatDistanceToNow(post.createdAt, { addSuffix: true })}</Link>
+        </div>
+        <div className="relative" ref={menuRef}>
+          <button onClick={() => setShowMenu(!showMenu)} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
+            <MoreHorizontal className="w-4 h-4 text-text-muted" />
+          </button>
+          {showMenu && (
+            <div className="absolute right-0 top-full mt-1 w-48 bg-surface border border-border rounded-xl shadow-lg z-20 py-1 animate-fade-in">
+              <button onClick={handleShare} className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover transition-colors">
+                <Link2 className="w-4 h-4" /> Copy Link
+              </button>
+              <Link href={`/post/${post.id}`} className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover transition-colors">
+                <ExternalLink className="w-4 h-4" /> View Post
+              </Link>
+              {isOwner && (
+                <>
+                  <div className="border-t border-border my-1" />
+                  <button onClick={() => { setShowDeleteConfirm(true); setShowMenu(false); }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-danger hover:bg-danger/10 transition-colors">
+                    <Trash2 className="w-4 h-4" /> Delete Post
+                  </button>
+                </>
+              )}
+              {!isOwner && (
+                <>
+                  <div className="border-t border-border my-1" />
+                  <button className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover transition-colors">
+                    <Flag className="w-4 h-4" /> Report Post
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="px-4 pb-3">
+        <p className="text-sm text-text-primary leading-relaxed">{post.content}</p>
+        {post.carTag && (
+          <Link href={`/garage?q=${encodeURIComponent(`${post.carTag.year} ${post.carTag.make} ${post.carTag.model}`)}`}
+            className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20 transition-colors">
+            <Tag className="w-3 h-3" />{post.carTag.year} {post.carTag.make} {post.carTag.model}
+          </Link>
+        )}
+      </div>
+      {post.images.length > 0 && (
+        <div className="relative">
+          <img src={post.images[0]} alt="Post image" className="w-full aspect-[16/10] object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
+        </div>
+      )}
+      <div className="flex items-center justify-between p-4 pt-3">
+        <div className="flex items-center gap-1">
+          <button onClick={handleLike}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${liked ? "text-danger bg-danger/10" : "text-text-secondary hover:bg-surface-hover"}`}>
+            <Heart className={`w-4 h-4 transition-all ${liked ? "fill-danger scale-110" : ""}`} />{likeCount}
+          </button>
+          <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
+            <MessageCircle className="w-4 h-4" />{post.comments}
+          </button>
+          <button onClick={handleShare} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
+            <Share2 className="w-4 h-4" />
+          </button>
+        </div>
+        <button onClick={handleBookmark} className={`p-1.5 rounded-lg transition-all ${saved ? "text-accent bg-accent/10" : "text-text-muted hover:bg-surface-hover"}`}>
+          <Bookmark className={`w-4 h-4 ${saved ? "fill-accent" : ""}`} />
+        </button>
+      </div>
+      {showShareToast && (
+        <div className="mx-4 mb-3 px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs text-text-primary text-center animate-fade-in">
+          Post link copied to clipboard!
+        </div>
+      )}
+      {showDeleteConfirm && (
+        <div className="mx-4 mb-4 p-4 bg-danger/5 border border-danger/20 rounded-xl animate-fade-in">
+          <p className="text-sm text-text-primary font-medium mb-3">Delete this post? This can&apos;t be undone.</p>
+          <div className="flex gap-2">
+            <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
+            <button onClick={handleDelete} className="flex-1 py-2 bg-danger text-white rounded-lg text-xs font-medium hover:bg-danger/90 transition-colors">Delete</button>
+          </div>
+        </div>
+      )}
+      <CommentSection postId={post.id} commentCount={post.comments} />
+    </article>
+  );
+}
