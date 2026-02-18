@@ -191,8 +191,12 @@ export default function ConversationPage() {
   }, [cleanupCall]);
 
   useEffect(() => {
+    if (activeCall?.type !== "video") {
+      attachStreamToElement(localVideoRef.current, null, true).catch(() => {});
+      return;
+    }
     attachStreamToElement(localVideoRef.current, localStream, true).catch(() => {});
-  }, [localStream]);
+  }, [localStream, activeCall?.id, activeCall?.type]);
 
   useEffect(() => {
     if (activeCall?.type === "video") {

@@ -77,6 +77,22 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: st
   });
 }
 
+function normalizeBucketName(value: string): string {
+  return value.replace(/^gs:\/\//, "").trim();
+}
+
+function describeUploadError(err: unknown): string {
+  if (err && typeof err === "object") {
+    const code = "code" in err ? String((err as { code?: unknown }).code || "") : "";
+    const message = "message" in err ? String((err as { message?: unknown }).message || "") : "";
+    if (code || message) {
+      return [code, message].filter(Boolean).join(": ");
+    }
+  }
+  if (err instanceof Error) return err.message;
+  return "unknown upload error";
+}
+
 export async function signInWithGoogle(): Promise<User | null> {
   if (!auth || !googleProvider) {
     console.warn("Firebase is not configured. Using demo mode.");
@@ -124,9 +140,7 @@ export function onAuthChanged(callback: (user: User | null) => void) {
 
 export async function uploadImage(file: File, path: string): Promise<string> {
   if (!storage) throw new Error("Firebase Storage is not configured.");
-  if (!firebaseConfig.storageBucket) {
-    throw new Error("Firebase Storage bucket is not configured.");
-  }
+  if (!app) throw new Error("Firebase app is not initialized.");
   const lowerName = file.name.toLowerCase();
   const inferredType =
     file.type ||
@@ -137,20 +151,39 @@ export async function uploadImage(file: File, path: string): Promise<string> {
       : lowerName.endsWith(".gif")
       ? "image/gif"
       : "image/jpeg");
-  const storageRef = ref(storage, path);
-  await withTimeout(
-    uploadBytes(storageRef, file, {
-      contentType: inferredType,
-      cacheControl: "public,max-age=31536000",
-    }),
-    45000,
-    "Image upload timed out. Check your network and storage rules."
+  const configuredBucket = normalizeBucketName(firebaseConfig.storageBucket);
+  const candidateBuckets = Array.from(
+    new Set(
+      [configuredBucket, `${firebaseConfig.projectId}.appspot.com`, `${firebaseConfig.projectId}.firebasestorage.app`]
+        .map(normalizeBucketName)
+        .filter(Boolean)
+    )
   );
-  return withTimeout(
-    getDownloadURL(storageRef),
-    15000,
-    "Upload finished but download URL could not be fetched."
-  );
+
+  let lastError: unknown = null;
+  for (const bucket of candidateBuckets) {
+    const targetStorage = bucket === configuredBucket ? storage : getStorage(app, `gs://${bucket}`);
+    const storageRef = ref(targetStorage, path);
+    try {
+      await withTimeout(
+        uploadBytes(storageRef, file, {
+          contentType: inferredType,
+          cacheControl: "public,max-age=31536000",
+        }),
+        25000,
+        `Image upload timed out for bucket ${bucket}.`
+      );
+      return await withTimeout(
+        getDownloadURL(storageRef),
+        10000,
+        `Upload finished but URL fetch timed out for bucket ${bucket}.`
+      );
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw new Error(`Image upload failed across all storage buckets: ${describeUploadError(lastError)}`);
 }
 
 export {
