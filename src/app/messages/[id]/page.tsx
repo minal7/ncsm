@@ -19,12 +19,55 @@ import type { CallSession } from "@/types";
 import { ArrowLeft, Send, Image as ImageIcon, Phone, Video, PhoneOff, Lock, Loader2 } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
 
+const DEFAULT_STUN_SERVERS = [
+  "stun:stun.l.google.com:19302",
+  "stun:stun1.l.google.com:19302",
+];
+
+function parseIceUrls(raw: string | undefined, fallback: string[] = []): string[] {
+  const value = (raw || "").trim();
+  if (!value) return fallback;
+  return value.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+const stunUrls = parseIceUrls(process.env.NEXT_PUBLIC_WEBRTC_STUN_URLS, DEFAULT_STUN_SERVERS);
+const turnUrls = parseIceUrls(process.env.NEXT_PUBLIC_WEBRTC_TURN_URLS);
+const turnUsername = process.env.NEXT_PUBLIC_WEBRTC_TURN_USERNAME || "";
+const turnCredential = process.env.NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL || "";
+
+const ICE_SERVERS: RTCIceServer[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
+if (turnUrls.length > 0) {
+  ICE_SERVERS.push(
+    turnUsername && turnCredential
+      ? { urls: turnUrls, username: turnUsername, credential: turnCredential }
+      : { urls: turnUrls }
+  );
+}
+
 const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ],
+  iceServers: ICE_SERVERS,
 };
+
+function getCallErrorMessage(err: unknown, mode: "start" | "answer"): string {
+  if (err instanceof DOMException) {
+    if (err.name === "NotAllowedError") {
+      return "Microphone/camera access is blocked. Allow permissions in your browser settings and try again.";
+    }
+    if (err.name === "NotFoundError") {
+      return "No microphone/camera device was found.";
+    }
+    if (err.name === "NotReadableError") {
+      return "Microphone/camera is already in use by another app.";
+    }
+    return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: ${err.message}`;
+  }
+  if (err instanceof Error && err.message) {
+    return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: ${err.message}`;
+  }
+  return mode === "start"
+    ? "Unable to start call. Please check camera/microphone permissions."
+    : "Unable to answer call.";
+}
 
 export default function ConversationPage() {
   const params = useParams();
@@ -140,7 +183,10 @@ export default function ConversationPage() {
   }, [cleanupCall]);
 
   const createPeerConnection = useCallback(
-    (callId: string, role: "caller" | "callee", stream: MediaStream) => {
+    (
+      stream: MediaStream,
+      onLocalCandidate: (candidate: RTCIceCandidateInit) => void
+    ) => {
       const pc = new RTCPeerConnection(RTC_CONFIG);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       pc.ontrack = (event) => {
@@ -149,7 +195,7 @@ export default function ConversationPage() {
       };
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
-        addCallCandidate(callId, role, event.candidate.toJSON()).catch(() => {});
+        onLocalCandidate(event.candidate.toJSON());
       };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed" || pc.connectionState === "closed") {
@@ -174,12 +220,21 @@ export default function ConversationPage() {
           audio: true,
           video: type === "video",
         });
-        const tempPc = new RTCPeerConnection(RTC_CONFIG);
-        stream.getTracks().forEach((track) => tempPc.addTrack(track, stream));
-        const offer = await tempPc.createOffer();
-        await tempPc.setLocalDescription(offer);
 
-        const callId = await createCallOffer({
+        let callId = "";
+        const queuedCandidates: RTCIceCandidateInit[] = [];
+        const pc = createPeerConnection(stream, (candidate) => {
+          if (!callId) {
+            queuedCandidates.push(candidate);
+            return;
+          }
+          addCallCandidate(callId, "caller", candidate).catch(() => {});
+        });
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        callId = await createCallOffer({
           conversationId: convId,
           callerId: user.uid,
           calleeId: conversation.participantId,
@@ -187,10 +242,13 @@ export default function ConversationPage() {
           offer,
         });
 
-        tempPc.close();
-
-        const pc = createPeerConnection(callId, "caller", stream);
-        await pc.setLocalDescription(offer);
+        if (queuedCandidates.length > 0) {
+          await Promise.all(
+            queuedCandidates.map((candidate) =>
+              addCallCandidate(callId, "caller", candidate).catch(() => {})
+            )
+          );
+        }
 
         if (remoteCandidatesUnsubRef.current) remoteCandidatesUnsubRef.current();
         remoteCandidatesUnsubRef.current = subscribeCallCandidates(callId, "callee", (candidate) => {
@@ -209,8 +267,8 @@ export default function ConversationPage() {
           offer,
           createdAt: new Date(),
         });
-      } catch {
-        setCallError("Unable to start call. Please check camera/microphone permissions.");
+      } catch (err) {
+        setCallError(getCallErrorMessage(err, "start"));
         cleanupCall();
       } finally {
         setIsCallConnecting(false);
@@ -229,7 +287,9 @@ export default function ConversationPage() {
         audio: true,
         video: incomingCall.type === "video",
       });
-      const pc = createPeerConnection(incomingCall.id, "callee", stream);
+      const pc = createPeerConnection(stream, (candidate) => {
+        addCallCandidate(incomingCall.id, "callee", candidate).catch(() => {});
+      });
       await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -244,8 +304,8 @@ export default function ConversationPage() {
       watchCall(incomingCall.id);
       setActiveCall({ ...incomingCall, status: "active", answer });
       setIncomingCall(null);
-    } catch {
-      setCallError("Unable to answer call.");
+    } catch (err) {
+      setCallError(getCallErrorMessage(err, "answer"));
       cleanupCall();
     } finally {
       setIsCallConnecting(false);

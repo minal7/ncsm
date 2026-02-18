@@ -63,6 +63,12 @@ NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
 # Google Gemini API (server-side only)
 GEMINI_API_KEY=your_gemini_key
+
+# WebRTC (recommended for reliable calls in production)
+NEXT_PUBLIC_WEBRTC_STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+NEXT_PUBLIC_WEBRTC_TURN_URLS=turn:global.turn.provider.com:3478?transport=udp,turn:global.turn.provider.com:3478?transport=tcp
+NEXT_PUBLIC_WEBRTC_TURN_USERNAME=your_turn_username
+NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL=your_turn_password
 ```
 
 3. **Set up Firebase:**
@@ -85,6 +91,14 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) to see the app.
+
+### Voice/Video Calling (TURN)
+
+For production-grade WebRTC reliability across carrier NATs and restrictive networks, configure a TURN provider and set:
+
+- `NEXT_PUBLIC_WEBRTC_TURN_URLS`
+- `NEXT_PUBLIC_WEBRTC_TURN_USERNAME`
+- `NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL`
 
 ### Demo Mode
 
