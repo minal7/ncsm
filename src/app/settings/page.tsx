@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import {
   Settings, User, Bell, Shield, Palette, LogOut, ChevronRight,
-  Moon, Sun, Monitor, Globe, Lock, Eye, EyeOff, Trash2,
+  Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useCars } from "@/hooks/useCars";
+import { getUser, createOrUpdateUser, clearUserDisplayCar } from "@/lib/firestore";
+import { isConfigured } from "@/lib/firebase";
 
 type SettingsSection = "account" | "notifications" | "privacy" | "appearance";
 
@@ -15,6 +18,7 @@ export default function SettingsPage() {
   const { user, logOut, isDemoMode } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
+  const { cars } = useCars();
   const [activeSection, setActiveSection] = useState<SettingsSection>("account");
   const [notifSettings, setNotifSettings] = useState({
     likes: true, comments: true, follows: true, events: true, messages: true, email: false,
@@ -23,6 +27,47 @@ export default function SettingsPage() {
     profilePublic: true, showLocation: true, showEmail: false, allowDMs: true,
   });
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [displayCarId, setDisplayCarId] = useState<string>("");
+  const [displayCarSaving, setDisplayCarSaving] = useState(false);
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const userCars = user ? cars.filter((c) => c.ownerId === user.uid) : [];
+
+  useEffect(() => {
+    if (!useFirebase || !user) return;
+    getUser(user.uid).then((profile) => {
+      if (profile?.displayCar) {
+        const match = userCars.find(
+          (c) =>
+            c.year === profile.displayCar!.year &&
+            c.make === profile.displayCar!.make &&
+            c.model === profile.displayCar!.model
+        );
+        setDisplayCarId(match?.id ?? "");
+      } else {
+        setDisplayCarId("");
+      }
+    }).catch(() => {});
+  }, [useFirebase, user?.uid, userCars.length]);
+
+  const handleDisplayCarChange = async (carId: string) => {
+    setDisplayCarId(carId);
+    if (!useFirebase || !user) return;
+    setDisplayCarSaving(true);
+    try {
+      if (!carId) {
+        await clearUserDisplayCar(user.uid);
+        return;
+      }
+      const car = userCars.find((c) => c.id === carId);
+      if (car) {
+        await createOrUpdateUser(user.uid, {
+          displayCar: { make: car.make, model: car.model, year: car.year },
+        });
+      }
+    } finally {
+      setDisplayCarSaving(false);
+    }
+  };
 
   const handleLogout = async () => {
     await logOut();
@@ -77,6 +122,29 @@ export default function SettingsPage() {
                   <div className="flex items-center gap-2"><Globe className="w-4 h-4 text-text-muted" /><span className="text-sm text-text-primary">Language</span></div>
                   <span className="text-sm text-text-muted">English</span>
                 </div>
+                {useFirebase && (
+                  <div className="flex items-center gap-3 p-3 bg-surface-hover rounded-xl">
+                    <Car className="w-4 h-4 text-text-muted shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-sm text-text-primary block">Display car (flair)</span>
+                      <span className="text-xs text-text-muted">Shown next to your name when you comment. Must be a car from your garage.</span>
+                    </div>
+                    <select
+                      value={displayCarId}
+                      onChange={(e) => handleDisplayCarChange(e.target.value)}
+                      disabled={displayCarSaving}
+                      className="bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50 min-w-[140px]"
+                    >
+                      <option value="">None</option>
+                      {userCars.map((car) => (
+                        <option key={car.id} value={car.id}>
+                          {car.year} {car.make} {car.model}
+                        </option>
+                      ))}
+                    </select>
+                    {displayCarSaving && <span className="text-xs text-text-muted">Saving…</span>}
+                  </div>
+                )}
                 {isDemoMode && (
                   <div className="p-3 bg-warning/10 border border-warning/20 rounded-xl">
                     <p className="text-sm text-warning font-medium">Demo Mode Active</p>

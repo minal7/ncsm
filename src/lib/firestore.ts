@@ -21,6 +21,7 @@ import {
   arrayUnion,
   arrayRemove,
   Timestamp,
+  deleteField,
   type Unsubscribe,
 } from "firebase/firestore";
 import type {
@@ -150,21 +151,22 @@ export function subscribeComments(
   return onSnapshot(q, (snap) => {
     const comments = snap.docs.map((d) => {
       const data = d.data();
-      return {
-        id: d.id,
-        postId,
-        authorId: data.authorId,
-        authorName: data.authorName,
-        authorPhoto: data.authorPhoto,
-        content: data.content,
-        likes: data.likesCount || 0,
-        replyTo: data.replyTo || undefined,
-        replyToName: data.replyToName || undefined,
-        createdAt: tsToDate(data.createdAt),
-      } as Comment;
-    });
-    callback(comments);
+    return {
+      id: d.id,
+      postId,
+      authorId: data.authorId,
+      authorName: data.authorName,
+      authorPhoto: data.authorPhoto,
+      content: data.content,
+      likes: data.likesCount || 0,
+      replyTo: data.replyTo || undefined,
+      replyToName: data.replyToName || undefined,
+      createdAt: tsToDate(data.createdAt),
+      authorCarTag: data.authorCarTag || undefined,
+    } as Comment;
   });
+  callback(comments);
+});
 }
 
 export async function addComment(
@@ -176,13 +178,15 @@ export async function addComment(
     content: string;
     replyTo?: string;
     replyToName?: string;
+    authorCarTag?: { make: string; model: string; year: number };
   }
 ) {
   const firestore = ensureDb();
-  const { replyTo, replyToName, ...rest } = comment;
+  const { replyTo, replyToName, authorCarTag, ...rest } = comment;
   await addDoc(collection(firestore, "posts", postId, "comments"), {
     ...rest,
     ...(replyTo && { replyTo, replyToName: replyToName || "" }),
+    ...(authorCarTag && { authorCarTag }),
     likesCount: 0,
     createdAt: serverTimestamp(),
   });
@@ -427,6 +431,7 @@ export async function getUser(uid: string): Promise<User | null> {
     carsCount: data.carsCount || 0,
     followersCount: data.followersCount || 0,
     followingCount: data.followingCount || 0,
+    displayCar: data.displayCar || undefined,
   } as User;
 }
 
@@ -457,6 +462,13 @@ export async function createOrUpdateUser(uid: string, data: Partial<User>) {
     { ...data, updatedAt: serverTimestamp() },
     { merge: true }
   );
+}
+
+export async function clearUserDisplayCar(uid: string) {
+  const firestore = ensureDb();
+  await updateDoc(doc(firestore, "users", uid), {
+    displayCar: deleteField(),
+  } as Record<string, unknown>);
 }
 
 export async function toggleFollow(

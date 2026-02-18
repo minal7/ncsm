@@ -222,13 +222,22 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                     </Link>
                     <div className="flex-1 min-w-0">
                       <div className="bg-surface-hover rounded-xl px-3 py-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <Link
                             href={`/user/${comment.authorId}`}
                             className="text-xs font-semibold text-text-primary hover:underline"
                           >
                             {comment.authorName}
                           </Link>
+                          {comment.authorCarTag && (
+                            <Link
+                              href={`/garage?car=${encodeURIComponent(`${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`)}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
+                            >
+                              <Tag className="w-2.5 h-2.5" />
+                              {comment.authorCarTag.year} {comment.authorCarTag.make} {comment.authorCarTag.model}
+                            </Link>
+                          )}
                           <span className="text-[10px] text-text-muted">
                             {formatDistanceToNow(comment.createdAt, {
                               addSuffix: true,
@@ -269,13 +278,22 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                           </Link>
                           <div className="flex-1 min-w-0">
                             <div className="bg-surface-hover rounded-xl px-3 py-2">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <Link
                                   href={`/user/${reply.authorId}`}
                                   className="text-xs font-semibold text-text-primary hover:underline"
                                 >
                                   {reply.authorName}
                                 </Link>
+                                {reply.authorCarTag && (
+                                  <Link
+                                    href={`/garage?car=${encodeURIComponent(`${reply.authorCarTag.year} ${reply.authorCarTag.make} ${reply.authorCarTag.model}`)}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
+                                  >
+                                    <Tag className="w-2.5 h-2.5" />
+                                    {reply.authorCarTag.year} {reply.authorCarTag.make} {reply.authorCarTag.model}
+                                  </Link>
+                                )}
                                 <span className="text-[10px] text-text-muted">
                                   {formatDistanceToNow(reply.createdAt, {
                                     addSuffix: true,

@@ -9,6 +9,8 @@ export interface User {
   carsCount: number;
   followersCount: number;
   followingCount: number;
+  /** Flair shown next to name in comments; must be one of the user's garage cars (set in settings). */
+  displayCar?: { make: string; model: string; year: number };
 }
 
 export interface Car {
@@ -63,6 +65,8 @@ export interface Comment {
   replyTo?: string;
   replyToName?: string;
   createdAt: Date;
+  /** Commenter's flair (their display car from garage). */
+  authorCarTag?: { make: string; model: string; year: number };
 }
 
 export interface CarEvent {

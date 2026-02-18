@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import {
@@ -20,6 +20,7 @@ export function useUserProfile(uid: string) {
   const [isFollowing, setIsFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && !isDemoMode && !!currentUser;
+  const toggledFollowRef = useRef(false);
 
   useEffect(() => {
     if (!uid) {
@@ -43,7 +44,7 @@ export function useUserProfile(uid: string) {
       const currentUid = currentUser?.uid;
       if (currentUid) {
         const following = await checkFollowing(currentUid, uid);
-        setIsFollowing(following);
+        if (!toggledFollowRef.current) setIsFollowing(following);
       }
       setLoading(false);
     };
@@ -53,6 +54,7 @@ export function useUserProfile(uid: string) {
 
   const toggleFollow = useCallback(async () => {
     const wasFollowing = isFollowing;
+    toggledFollowRef.current = true;
     setIsFollowing(!wasFollowing);
     if (profile) {
       setProfile({
@@ -63,7 +65,10 @@ export function useUserProfile(uid: string) {
       });
     }
 
-    if (!useFirebase || !currentUser) return;
+    if (!useFirebase || !currentUser) {
+      toggledFollowRef.current = false;
+      return;
+    }
 
     try {
       const serverResult = await firestoreToggleFollow(currentUser.uid, uid);
@@ -82,6 +87,7 @@ export function useUserProfile(uid: string) {
           );
         }
       }
+      toggledFollowRef.current = false;
     } catch {
       setIsFollowing(wasFollowing);
       if (profile) {
@@ -96,6 +102,7 @@ export function useUserProfile(uid: string) {
             : prev
         );
       }
+      toggledFollowRef.current = false;
     }
   }, [useFirebase, currentUser, uid, isFollowing, profile]);
 
