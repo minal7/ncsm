@@ -27,7 +27,7 @@ export function useCarComments(carId: string) {
   }, [useFirebase, carId]);
 
   const postComment = useCallback(
-    async (content: string) => {
+    async (content: string, replyTo?: string, replyToName?: string) => {
       if (!useFirebase || !user) {
         const newComment: Comment = {
           id: `local_${Date.now()}`,
@@ -37,6 +37,8 @@ export function useCarComments(carId: string) {
           authorPhoto: user?.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           content,
           likes: 0,
+          replyTo,
+          replyToName,
           createdAt: new Date(),
         };
         setComments((prev) => [...prev, newComment]);
@@ -47,6 +49,8 @@ export function useCarComments(carId: string) {
         authorName: user.displayName || "User",
         authorPhoto: user.photoURL || "",
         content,
+        replyTo,
+        replyToName,
       });
     },
     [useFirebase, user, carId]

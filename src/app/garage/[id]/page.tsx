@@ -9,6 +9,7 @@ import { toggleLike, checkLiked, getUser } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
+import { useUserProfile } from "@/hooks/useUser";
 import type { User } from "@/types";
 import { mockUsers } from "@/lib/mock-data";
 import {
@@ -29,6 +30,38 @@ import {
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 
+function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: string; commentId: string; initialCount: number }) {
+  const { user, isDemoMode } = useAuth();
+  const fbActive = isConfigured && !isDemoMode && !!user;
+  const [liked, setLiked] = useState(false);
+  const [count, setCount] = useState(initialCount);
+
+  useEffect(() => {
+    if (fbActive && user) {
+      checkLiked(`cars/${carId}/comments`, commentId, user.uid).then(setLiked).catch(() => {});
+    }
+  }, [fbActive, user, carId, commentId]);
+
+  return (
+    <button
+      onClick={async () => {
+        if (fbActive && user) {
+          const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid);
+          setLiked(nowLiked);
+          setCount((c) => (nowLiked ? c + 1 : c - 1));
+        } else {
+          setLiked(!liked);
+          setCount((c) => (liked ? c - 1 : c + 1));
+        }
+      }}
+      className={`flex items-center gap-1 text-xs transition-colors ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}
+    >
+      <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
+      {count > 0 ? count : "Like"}
+    </button>
+  );
+}
+
 export default function CarDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -40,12 +73,14 @@ export default function CarDetailPage() {
   const carId = car?.id || (params.id as string);
   const { comments, postComment } = useCarComments(carId);
   const { startConversation } = useConversations();
+  const ownerProfile = useUserProfile(car?.ownerId || "");
 
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(car?.likes || 0);
   const [owner, setOwner] = useState<User | null>(null);
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
+  const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     if (car) setLikeCount(car.likes);
@@ -101,8 +136,9 @@ export default function CarDetailPage() {
 
   const handleComment = async () => {
     if (!commentText.trim()) return;
-    await postComment(commentText.trim());
+    await postComment(commentText.trim(), replyingTo?.id, replyingTo?.name);
     setCommentText("");
+    setReplyingTo(null);
   };
 
   return (
@@ -223,19 +259,29 @@ export default function CarDetailPage() {
           <div className="bg-surface border border-border rounded-2xl p-5">
             <h2 className="text-lg font-semibold text-text-primary mb-4">Comments ({comments.length})</h2>
 
-            <div className="flex gap-3 mb-6">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0 overflow-hidden">
-                {user?.photoURL ? (
-                  <img src={user.photoURL} alt="You" className="w-8 h-8 rounded-full object-cover" />
-                ) : (
-                  <span className="text-white text-xs font-bold">U</span>
-                )}
-              </div>
-              <div className="flex-1 flex gap-2">
-                <input type="text" value={commentText} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleComment()} placeholder="Add a comment..." className="flex-1 bg-surface-hover border border-border rounded-xl px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
-                <button onClick={handleComment} disabled={!commentText.trim()} className="p-2 bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-all">
-                  <Send className="w-4 h-4" />
-                </button>
+            <div className="mb-6">
+              {replyingTo && (
+                <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
+                  Replying to <span className="font-medium text-primary">{replyingTo.name}</span>
+                  <button onClick={() => { setReplyingTo(null); setCommentText(""); }} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
+                    <span className="text-text-muted text-xs">✕</span>
+                  </button>
+                </div>
+              )}
+              <div className="flex gap-3">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0 overflow-hidden">
+                  {user?.photoURL ? (
+                    <img src={user.photoURL} alt="You" className="w-8 h-8 rounded-full object-cover" />
+                  ) : (
+                    <span className="text-white text-xs font-bold">U</span>
+                  )}
+                </div>
+                <div className="flex-1 flex gap-2">
+                  <input type="text" value={commentText} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleComment()} placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : "Add a comment..."} className="flex-1 bg-surface-hover border border-border rounded-xl px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                  <button onClick={handleComment} disabled={!commentText.trim()} className="p-2 bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-all">
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -250,10 +296,14 @@ export default function CarDetailPage() {
                       <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{comment.authorName}</Link>
                       <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
                     </div>
+                    {comment.replyToName && (
+                      <span className="text-xs text-primary font-medium">@{comment.replyToName}</span>
+                    )}
                     <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
-                    <button className="flex items-center gap-1 text-xs text-text-muted hover:text-danger mt-1 transition-colors">
-                      <Heart className="w-3 h-3" /> {comment.likes}
-                    </button>
+                    <div className="flex items-center gap-3 mt-1">
+                      <CarCommentLikeButton carId={car.id} commentId={comment.id} initialCount={comment.likes} />
+                      <button onClick={() => { setReplyingTo({ id: comment.id, name: comment.authorName }); setCommentText(`@${comment.authorName} `); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -288,8 +338,15 @@ export default function CarDetailPage() {
                 <Link href={`/user/${owner.uid}`} className="flex-1 py-2 text-center bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">
                   View Profile
                 </Link>
-                <button className="flex items-center justify-center gap-1 flex-1 py-2 bg-primary text-white rounded-xl text-xs font-medium hover:bg-primary-hover transition-colors">
-                  <UserPlus className="w-3 h-3" /> Follow
+                <button
+                  onClick={ownerProfile.toggleFollow}
+                  className={`flex items-center justify-center gap-1 flex-1 py-2 rounded-xl text-xs font-medium transition-colors ${
+                    ownerProfile.isFollowing
+                      ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger"
+                      : "bg-primary text-white hover:bg-primary-hover"
+                  }`}
+                >
+                  <UserPlus className="w-3 h-3" /> {ownerProfile.isFollowing ? "Following" : "Follow"}
                 </button>
               </div>
             </div>

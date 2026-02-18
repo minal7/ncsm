@@ -8,8 +8,11 @@ import { Flame, Clock, TrendingUp, Loader2 } from "lucide-react";
 
 type FeedFilter = "trending" | "latest" | "hot";
 
+const POSTS_PER_PAGE = 10;
+
 export default function FeedPage() {
   const [filter, setFilter] = useState<FeedFilter>("trending");
+  const [visibleCount, setVisibleCount] = useState(POSTS_PER_PAGE);
   const { posts, loading, addPost, removePost } = usePosts();
 
   const sortedPosts = [...posts].sort((a, b) => {
@@ -17,6 +20,9 @@ export default function FeedPage() {
     if (filter === "hot") return b.comments - a.comments;
     return b.likes - a.likes;
   });
+
+  const visiblePosts = sortedPosts.slice(0, visibleCount);
+  const hasMore = visibleCount < sortedPosts.length;
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -46,15 +52,18 @@ export default function FeedPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {sortedPosts.map((post) => (
+          {visiblePosts.map((post) => (
             <PostCard key={post.id} post={post} onDelete={removePost} />
           ))}
         </div>
       )}
 
-      {!loading && sortedPosts.length > 0 && (
+      {!loading && hasMore && (
         <div className="text-center mt-8">
-          <button className="px-6 py-2.5 bg-surface border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
+          <button
+            onClick={() => setVisibleCount((c) => c + POSTS_PER_PAGE)}
+            className="px-6 py-2.5 bg-surface border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors"
+          >
             Load More Posts
           </button>
         </div>

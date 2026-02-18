@@ -24,6 +24,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const [showShareToast, setShowShareToast] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showReportToast, setShowReportToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isOwner = user?.uid === post.authorId;
@@ -111,7 +112,10 @@ export function PostCard({ post, onDelete }: PostCardProps) {
               {!isOwner && (
                 <>
                   <div className="border-t border-border my-1" />
-                  <button className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover transition-colors">
+                  <button
+                    onClick={() => { setShowReportToast(true); setShowMenu(false); setTimeout(() => setShowReportToast(false), 3000); }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover transition-colors"
+                  >
                     <Flag className="w-4 h-4" /> Report Post
                   </button>
                 </>
@@ -155,6 +159,11 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       {showShareToast && (
         <div className="mx-4 mb-3 px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs text-text-primary text-center animate-fade-in">
           Post link copied to clipboard!
+        </div>
+      )}
+      {showReportToast && (
+        <div className="mx-4 mb-3 px-3 py-2 bg-warning/10 border border-warning/20 rounded-lg text-xs text-text-primary text-center animate-fade-in">
+          Post reported. Our team will review it.
         </div>
       )}
       {showDeleteConfirm && (

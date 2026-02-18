@@ -28,16 +28,18 @@ export function useComments(postId: string) {
   }, [useFirebase, postId]);
 
   const postComment = useCallback(
-    async (content: string) => {
+    async (content: string, replyTo?: string, replyToName?: string) => {
       if (!useFirebase || !user) {
         const newComment: Comment = {
           id: `local_${Date.now()}`,
           postId,
-          authorId: "1",
+          authorId: user?.uid || "1",
           authorName: user?.displayName || "You",
           authorPhoto: user?.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           content,
           likes: 0,
+          replyTo,
+          replyToName,
           createdAt: new Date(),
         };
         setComments((prev) => [...prev, newComment]);
@@ -48,6 +50,8 @@ export function useComments(postId: string) {
         authorName: user.displayName || "User",
         authorPhoto: user.photoURL || "",
         content,
+        replyTo,
+        replyToName,
       });
     },
     [useFirebase, user, postId]

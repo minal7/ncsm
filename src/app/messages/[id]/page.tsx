@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConversations, useDirectMessages } from "@/hooks/useMessages";
-import { ArrowLeft, Send, Image, MoreVertical, Phone, Video } from "lucide-react";
+import { ArrowLeft, Send, Image, Phone, Video } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
 
 export default function ConversationPage() {
@@ -17,8 +17,14 @@ export default function ConversationPage() {
   const conversation = conversations.find((c) => c.id === convId);
   const { messages, sendMessage } = useDirectMessages(convId);
   const [newMessage, setNewMessage] = useState("");
+  const [comingSoon, setComingSoon] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const currentUserId = user?.uid || "1";
+
+  const showComingSoon = () => {
+    setComingSoon(true);
+    setTimeout(() => setComingSoon(false), 2000);
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -59,9 +65,8 @@ export default function ConversationPage() {
           </div>
         </Link>
         <div className="flex items-center gap-1">
-          <button className="p-2 rounded-lg hover:bg-surface-hover transition-colors"><Phone className="w-4 h-4 text-text-muted" /></button>
-          <button className="p-2 rounded-lg hover:bg-surface-hover transition-colors"><Video className="w-4 h-4 text-text-muted" /></button>
-          <button className="p-2 rounded-lg hover:bg-surface-hover transition-colors"><MoreVertical className="w-4 h-4 text-text-muted" /></button>
+          <button onClick={showComingSoon} className="p-2 rounded-lg hover:bg-surface-hover transition-colors" title="Coming soon"><Phone className="w-4 h-4 text-text-muted" /></button>
+          <button onClick={showComingSoon} className="p-2 rounded-lg hover:bg-surface-hover transition-colors" title="Coming soon"><Video className="w-4 h-4 text-text-muted" /></button>
         </div>
       </div>
       <div className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
@@ -85,9 +90,14 @@ export default function ConversationPage() {
         })}
         <div ref={messagesEndRef} />
       </div>
+      {comingSoon && (
+        <div className="text-center py-1">
+          <span className="text-xs text-text-muted bg-surface-hover px-3 py-1 rounded-full">Coming soon</span>
+        </div>
+      )}
       <div className="shrink-0 pt-3 border-t border-border">
         <div className="flex items-end gap-2 bg-surface border border-border rounded-2xl p-2">
-          <button className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0"><Image className="w-5 h-5" /></button>
+          <button onClick={showComingSoon} className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0" title="Coming soon"><Image className="w-5 h-5" /></button>
           <textarea value={newMessage} onChange={(e) => setNewMessage(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             placeholder="Type a message..." className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />

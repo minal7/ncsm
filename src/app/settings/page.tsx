@@ -22,6 +22,7 @@ export default function SettingsPage() {
   const [privacySettings, setPrivacySettings] = useState({
     profilePublic: true, showLocation: true, showEmail: false, allowDMs: true,
   });
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const handleLogout = async () => {
     await logOut();
@@ -84,9 +85,20 @@ export default function SettingsPage() {
                 )}
               </div>
               <div className="pt-4 border-t border-border">
-                <button className="flex items-center gap-2 text-sm text-danger hover:text-danger/80 transition-colors">
-                  <Trash2 className="w-4 h-4" /> Delete Account
-                </button>
+                {!showDeleteConfirm ? (
+                  <button onClick={() => setShowDeleteConfirm(true)} className="flex items-center gap-2 text-sm text-danger hover:text-danger/80 transition-colors">
+                    <Trash2 className="w-4 h-4" /> Delete Account
+                  </button>
+                ) : (
+                  <div className="p-4 bg-danger/5 border border-danger/20 rounded-xl animate-fade-in">
+                    <p className="text-sm text-text-primary font-medium mb-1">Are you sure?</p>
+                    <p className="text-xs text-text-muted mb-3">This will permanently delete your account and all data. This cannot be undone.</p>
+                    <div className="flex gap-2">
+                      <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
+                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-lg text-xs font-medium hover:bg-danger/90 transition-colors">Delete Account</button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

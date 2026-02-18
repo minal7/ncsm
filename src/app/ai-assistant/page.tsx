@@ -215,7 +215,7 @@ export default function AIAssistantPage() {
 
       {/* Input */}
       <div className="shrink-0 bg-surface border border-border rounded-2xl p-3 flex items-end gap-2">
-        <button className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0 mb-0.5">
+        <button onClick={() => alert("Car photo identification coming soon!")} className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0 mb-0.5" title="Identify car from photo">
           <Camera className="w-5 h-5" />
         </button>
         <textarea

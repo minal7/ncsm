@@ -60,6 +60,8 @@ export interface Comment {
   authorPhoto: string;
   content: string;
   likes: number;
+  replyTo?: string;
+  replyToName?: string;
   createdAt: Date;
 }
 
