@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState, useMemo, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { CarCard } from "@/components/garage/CarCard";
 import { AddCarModal, type NewCarData } from "@/components/garage/AddCarModal";
 import { useCars } from "@/hooks/useCars";
@@ -13,18 +13,34 @@ const makes = ["All", "Toyota", "Nissan", "BMW", "Ford", "Dodge", "Chevrolet", "
 
 function GarageContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { cars: allCars, loading, addCar } = useCars();
-  const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || searchParams.get("car") || "");
   const [selectedMake, setSelectedMake] = useState("All");
   const [sortBy, setSortBy] = useState<SortOption>("popular");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showFilters, setShowFilters] = useState(false);
   const [showAddCar, setShowAddCar] = useState(false);
+  const [redirected, setRedirected] = useState(false);
 
   useEffect(() => {
-    const q = searchParams.get("q");
+    const q = searchParams.get("q") || searchParams.get("car");
     if (q) setSearchQuery(q);
   }, [searchParams]);
+
+  useEffect(() => {
+    const carQuery = searchParams.get("car");
+    if (!carQuery || loading || redirected || allCars.length === 0) return;
+    const terms = carQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = allCars.filter((car) => {
+      const searchable = `${car.year} ${car.make} ${car.model}`.toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+    if (matches.length === 1) {
+      setRedirected(true);
+      router.replace(`/garage/${matches[0].id}`);
+    }
+  }, [searchParams, allCars, loading, redirected, router]);
 
   const handleAddCar = async (data: NewCarData) => {
     const specs: Record<string, unknown> = {};

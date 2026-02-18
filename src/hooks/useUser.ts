@@ -45,27 +45,50 @@ export function useUserProfile(uid: string) {
   }, [useFirebase, uid, currentUser]);
 
   const toggleFollow = useCallback(async () => {
-    if (!useFirebase || !currentUser) {
-      setIsFollowing((prev) => !prev);
-      if (profile) {
-        setProfile({
-          ...profile,
-          followersCount: isFollowing
-            ? profile.followersCount - 1
-            : profile.followersCount + 1,
-        });
-      }
-      return;
-    }
-    const nowFollowing = await firestoreToggleFollow(currentUser.uid, uid);
-    setIsFollowing(nowFollowing);
+    const wasFollowing = isFollowing;
+    setIsFollowing(!wasFollowing);
     if (profile) {
       setProfile({
         ...profile,
-        followersCount: nowFollowing
-          ? profile.followersCount + 1
-          : profile.followersCount - 1,
+        followersCount: wasFollowing
+          ? profile.followersCount - 1
+          : profile.followersCount + 1,
       });
+    }
+
+    if (!useFirebase || !currentUser) return;
+
+    try {
+      const serverResult = await firestoreToggleFollow(currentUser.uid, uid);
+      if (serverResult !== !wasFollowing) {
+        setIsFollowing(serverResult);
+        if (profile) {
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  followersCount: serverResult
+                    ? prev.followersCount + 1
+                    : prev.followersCount - 1,
+                }
+              : prev
+          );
+        }
+      }
+    } catch {
+      setIsFollowing(wasFollowing);
+      if (profile) {
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                followersCount: wasFollowing
+                  ? prev.followersCount + 1
+                  : prev.followersCount - 1,
+              }
+            : prev
+        );
+      }
     }
   }, [useFirebase, currentUser, uid, isFollowing, profile]);
 

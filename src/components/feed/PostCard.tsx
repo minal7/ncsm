@@ -85,7 +85,15 @@ export function PostCard({ post, onDelete }: PostCardProps) {
             className="w-10 h-10 rounded-full bg-surface-hover object-cover ring-2 ring-border hover:ring-primary/50 transition-all" />
         </Link>
         <div className="flex-1 min-w-0">
-          <Link href={`/user/${post.authorId}`} className="font-semibold text-sm text-text-primary truncate hover:underline block">{post.authorName}</Link>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link href={`/user/${post.authorId}`} className="font-semibold text-sm text-text-primary truncate hover:underline">{post.authorName}</Link>
+            {post.carTag && (
+              <Link href={`/garage?car=${encodeURIComponent(`${post.carTag.year} ${post.carTag.make} ${post.carTag.model}`)}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20 transition-colors">
+                <Tag className="w-2.5 h-2.5" />{post.carTag.year} {post.carTag.make} {post.carTag.model}
+              </Link>
+            )}
+          </div>
           <Link href={`/post/${post.id}`} className="text-xs text-text-muted hover:underline">{formatDistanceToNow(post.createdAt, { addSuffix: true })}</Link>
         </div>
         <div className="relative" ref={menuRef}>
@@ -126,12 +134,6 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       </div>
       <div className="px-4 pb-3">
         <p className="text-sm text-text-primary leading-relaxed">{post.content}</p>
-        {post.carTag && (
-          <Link href={`/garage?q=${encodeURIComponent(`${post.carTag.year} ${post.carTag.make} ${post.carTag.model}`)}`}
-            className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20 transition-colors">
-            <Tag className="w-3 h-3" />{post.carTag.year} {post.carTag.make} {post.carTag.model}
-          </Link>
-        )}
       </div>
       {post.images.length > 0 && (
         <div className="relative">
