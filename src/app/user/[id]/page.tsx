@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useUserProfile } from "@/hooks/useUser";
 import { useCars } from "@/hooks/useCars";
 import { usePosts } from "@/hooks/usePosts";
+import { useConversations } from "@/hooks/useMessages";
 import { PostCard } from "@/components/feed/PostCard";
 import { CarCard } from "@/components/garage/CarCard";
 import {
@@ -30,6 +31,7 @@ export default function UserProfilePage() {
   const { profile: user, isFollowing, loading, toggleFollow } = useUserProfile(uid);
   const { cars: allCars } = useCars();
   const { posts: allPosts } = usePosts();
+  const { startConversation } = useConversations();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
 
   if (loading) {
@@ -66,9 +68,19 @@ export default function UserProfilePage() {
             <img src={user.photoURL} alt={user.displayName} className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-surface bg-surface-hover object-cover" />
           </div>
           <div className="flex justify-end pt-3 mb-8 sm:mb-4 gap-2">
-            <Link href={`/messages/conv_${user.uid}`} className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors">
+            <button
+              onClick={async () => {
+                const convId = await startConversation(
+                  user.uid,
+                  user.displayName,
+                  user.photoURL
+                );
+                router.push(`/messages/${convId}`);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors"
+            >
               <MessageCircle className="w-3.5 h-3.5" /> Message
-            </Link>
+            </button>
             <button onClick={toggleFollow} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${isFollowing ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20" : "bg-primary text-white hover:bg-primary-hover"}`}>
               {isFollowing ? (<><UserCheck className="w-3.5 h-3.5" /> Following</>) : (<><UserPlus className="w-3.5 h-3.5" /> Follow</>)}
             </button>

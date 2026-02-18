@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
 import { useConversations, useDirectMessages } from "@/hooks/useMessages";
 import { ArrowLeft, Send, Image, MoreVertical, Phone, Video } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
@@ -10,13 +11,14 @@ import { format, isToday, isYesterday } from "date-fns";
 export default function ConversationPage() {
   const params = useParams();
   const router = useRouter();
+  const { user } = useAuth();
   const convId = params.id as string;
   const { conversations } = useConversations();
   const conversation = conversations.find((c) => c.id === convId);
   const { messages, sendMessage } = useDirectMessages(convId);
   const [newMessage, setNewMessage] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const currentUserId = "1";
+  const currentUserId = user?.uid || "1";
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

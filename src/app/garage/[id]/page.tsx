@@ -8,6 +8,7 @@ import { isConfigured } from "@/lib/firebase";
 import { toggleLike, checkLiked, getUser } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
+import { useConversations } from "@/hooks/useMessages";
 import type { User } from "@/types";
 import { mockUsers } from "@/lib/mock-data";
 import {
@@ -38,6 +39,7 @@ export default function CarDetailPage() {
 
   const carId = car?.id || (params.id as string);
   const { comments, postComment } = useCarComments(carId);
+  const { startConversation } = useConversations();
 
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(car?.likes || 0);
@@ -135,10 +137,20 @@ export default function CarDetailPage() {
               <Share2 className="w-4 h-4" />
               Share
             </button>
-            <Link href={`/messages/conv_${car.ownerId}`} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors">
+            <button
+              onClick={async () => {
+                const convId = await startConversation(
+                  car.ownerId,
+                  car.ownerName,
+                  car.ownerPhoto
+                );
+                router.push(`/messages/${convId}`);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors"
+            >
               <MessageCircle className="w-4 h-4" />
               Message Owner
-            </Link>
+            </button>
             {user?.uid === car.ownerId && (
               <button onClick={async () => { if (confirm("Delete this car? This cannot be undone.")) { await removeCar(car.id); router.push("/garage"); } }}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-danger/10 text-danger border border-danger/20 hover:bg-danger/20 transition-colors">
