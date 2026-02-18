@@ -59,6 +59,24 @@ if (isConfigured) {
   googleProvider = new GoogleAuthProvider();
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(errorMessage));
+    }, timeoutMs);
+
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 export async function signInWithGoogle(): Promise<User | null> {
   if (!auth || !googleProvider) {
     console.warn("Firebase is not configured. Using demo mode.");
@@ -106,6 +124,9 @@ export function onAuthChanged(callback: (user: User | null) => void) {
 
 export async function uploadImage(file: File, path: string): Promise<string> {
   if (!storage) throw new Error("Firebase Storage is not configured.");
+  if (!firebaseConfig.storageBucket) {
+    throw new Error("Firebase Storage bucket is not configured.");
+  }
   const lowerName = file.name.toLowerCase();
   const inferredType =
     file.type ||
@@ -117,11 +138,19 @@ export async function uploadImage(file: File, path: string): Promise<string> {
       ? "image/gif"
       : "image/jpeg");
   const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file, {
-    contentType: inferredType,
-    cacheControl: "public,max-age=31536000",
-  });
-  return getDownloadURL(storageRef);
+  await withTimeout(
+    uploadBytes(storageRef, file, {
+      contentType: inferredType,
+      cacheControl: "public,max-age=31536000",
+    }),
+    45000,
+    "Image upload timed out. Check your network and storage rules."
+  );
+  return withTimeout(
+    getDownloadURL(storageRef),
+    15000,
+    "Upload finished but download URL could not be fetched."
+  );
 }
 
 export {

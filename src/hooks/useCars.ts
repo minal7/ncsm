@@ -18,24 +18,39 @@ import { mockCars } from "@/lib/mock-data";
 import type { Car } from "@/types";
 
 export function useCars() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [cars, setCars] = useState<Car[]>([]);
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
 
   useEffect(() => {
-    if (!useFirebase) {
-      setCars(mockCars);
-      setLoading(false);
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
       return;
     }
-    setLoading(true);
+
+    if (useMockData) {
+      const timer = setTimeout(() => {
+        setCars(mockCars);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    if (!user) {
+      const timer = setTimeout(() => {
+        setCars([]);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
     const unsub = subscribeCars((newCars) => {
       setCars(newCars);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
 
   const addCar = useCallback(
     async (data: {

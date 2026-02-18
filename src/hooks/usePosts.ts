@@ -9,7 +9,6 @@ import {
   toggleLike,
   checkLiked,
   toggleBookmark,
-  checkBookmarked,
   subscribeBookmarks,
   getUserLikedPostIds,
   getUser,
@@ -21,12 +20,13 @@ import type { Post } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
 export function usePosts() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Set<string>>(new Set());
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
   const { cars } = useCars();
 
   // Enrich posts: fill in carTag.carId from loaded cars when missing
@@ -49,19 +49,32 @@ export function usePosts() {
   }, [rawPosts, cars]);
 
   useEffect(() => {
-    if (!useFirebase) {
-      setRawPosts(mockPosts);
-      setLoading(false);
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
       return;
     }
 
-    setLoading(true);
+    if (useMockData) {
+      const timer = setTimeout(() => {
+        setRawPosts(mockPosts);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    if (!user) {
+      const timer = setTimeout(() => {
+        setRawPosts([]);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
     const unsub = subscribePosts((newPosts) => {
       setRawPosts(newPosts);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
 
   useEffect(() => {
     if (!useFirebase || !user) return;

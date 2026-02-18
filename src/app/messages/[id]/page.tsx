@@ -101,15 +101,17 @@ async function attachStreamToElement(
   element: HTMLMediaElement | null,
   stream: MediaStream | null,
   muted: boolean
-) {
-  if (!element) return;
+) : Promise<boolean> {
+  if (!element) return false;
   element.srcObject = stream;
   element.muted = muted;
-  if (!stream) return;
+  if (!stream) return true;
   try {
     await element.play();
+    return true;
   } catch {
     // Some mobile browsers delay autoplay; keep stream attached and retry on user gesture.
+    return false;
   }
 }
 
@@ -133,6 +135,7 @@ export default function ConversationPage() {
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [callError, setCallError] = useState<string>("");
   const [uploadError, setUploadError] = useState("");
+  const [needsPlaybackGesture, setNeedsPlaybackGesture] = useState(false);
   const [isCallConnecting, setIsCallConnecting] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -180,6 +183,7 @@ export default function ConversationPage() {
     setActiveCall(null);
     setIncomingCall(null);
     setIsCallConnecting(false);
+    setNeedsPlaybackGesture(false);
   }, [clearCallSubscriptions]);
 
   useEffect(() => {
@@ -187,13 +191,22 @@ export default function ConversationPage() {
   }, [cleanupCall]);
 
   useEffect(() => {
-    attachStreamToElement(localVideoRef.current, localStream, true);
+    attachStreamToElement(localVideoRef.current, localStream, true).catch(() => {});
   }, [localStream]);
 
   useEffect(() => {
-    attachStreamToElement(remoteVideoRef.current, remoteStream, true);
-    attachStreamToElement(remoteAudioRef.current, remoteStream, false);
-  }, [remoteStream]);
+    if (activeCall?.type === "video") {
+      attachStreamToElement(remoteAudioRef.current, null, false).catch(() => {});
+      attachStreamToElement(remoteVideoRef.current, remoteStream, false)
+        .then((ok) => setNeedsPlaybackGesture(!ok))
+        .catch(() => setNeedsPlaybackGesture(true));
+      return;
+    }
+    attachStreamToElement(remoteVideoRef.current, null, true).catch(() => {});
+    attachStreamToElement(remoteAudioRef.current, remoteStream, false)
+      .then((ok) => setNeedsPlaybackGesture(!ok))
+      .catch(() => setNeedsPlaybackGesture(true));
+  }, [remoteStream, activeCall?.type]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -236,15 +249,18 @@ export default function ConversationPage() {
       setRemoteStream(remoteStreamRef.current);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       pc.ontrack = (event) => {
+        const incomingStream = event.streams[0];
+        if (incomingStream) {
+          remoteStreamRef.current = incomingStream;
+          setRemoteStream(incomingStream);
+          return;
+        }
         const activeRemote = remoteStreamRef.current ?? new MediaStream();
         remoteStreamRef.current = activeRemote;
         if (!activeRemote.getTracks().some((track) => track.id === event.track.id)) {
           activeRemote.addTrack(event.track);
         }
-        // Force state update when new tracks are attached so video/audio elements rebind reliably.
-        const nextRemote = new MediaStream(activeRemote.getTracks());
-        remoteStreamRef.current = nextRemote;
-        setRemoteStream(nextRemote);
+        setRemoteStream(activeRemote);
       };
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
@@ -388,6 +404,19 @@ export default function ConversationPage() {
     cleanupCall();
   }, [activeCall, user, cleanupCall]);
 
+  const resumeCallPlayback = useCallback(async () => {
+    setNeedsPlaybackGesture(false);
+    try {
+      if (activeCall?.type === "video") {
+        await remoteVideoRef.current?.play();
+      } else {
+        await remoteAudioRef.current?.play();
+      }
+    } catch {
+      setNeedsPlaybackGesture(true);
+    }
+  }, [activeCall?.type]);
+
   if (!conversation) {
     return (
       <div className="text-center py-20">
@@ -515,6 +544,14 @@ export default function ConversationPage() {
               <div className="text-sm font-medium text-text-primary">{conversation.participantName}</div>
               <div className="text-xs text-text-muted mt-1">Voice call connected</div>
             </div>
+          )}
+          {needsPlaybackGesture && (
+            <button
+              onClick={resumeCallPlayback}
+              className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-border bg-surface-hover text-text-secondary hover:text-text-primary"
+            >
+              Tap to enable call audio
+            </button>
           )}
           <audio ref={remoteAudioRef} autoPlay />
         </div>

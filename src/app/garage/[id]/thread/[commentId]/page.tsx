@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@/contexts/AuthContext";
 import { useCarComments } from "@/hooks/useCarComments";
+import { isConfigured } from "@/lib/firebase";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
+import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
 import type { Comment } from "@/types";
-import { ArrowLeft, Tag } from "lucide-react";
+import { ArrowLeft, Tag, Send, Heart, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 const MAX_THREAD_DEPTH = 4;
@@ -30,16 +33,71 @@ function CommentFlairTag({ comment }: { comment: Comment }) {
   );
 }
 
+function ThreadCommentLikeButton({
+  carId,
+  comment,
+}: {
+  carId: string;
+  comment: Comment;
+}) {
+  const { user, isDemoMode } = useAuth();
+  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const [liked, setLiked] = useState(false);
+  const [count, setCount] = useState(comment.likes);
+  const collectionPath = `cars/${carId}/comments`;
+
+  useEffect(() => {
+    if (!useFirebase || !user) return;
+    checkLiked(collectionPath, comment.id, user.uid)
+      .then(setLiked)
+      .catch(() => {});
+  }, [useFirebase, user, collectionPath, comment.id]);
+
+  const handleLike = async () => {
+    if (!useFirebase || !user) {
+      setLiked((prev) => !prev);
+      setCount((prev) => (liked ? prev - 1 : prev + 1));
+      return;
+    }
+    const nowLiked = await toggleLike(collectionPath, comment.id, user.uid, {
+      userName: user.displayName || "User",
+      userPhoto: user.photoURL || "",
+    });
+    setLiked(nowLiked);
+    setCount((prev) => (nowLiked ? prev + 1 : prev - 1));
+    if (nowLiked && comment.authorId !== user.uid) {
+      createNotification({
+        userId: comment.authorId,
+        type: "like",
+        actorId: user.uid,
+        actorName: user.displayName || "User",
+        actorPhoto: user.photoURL || "",
+        message: "liked your car comment",
+        targetUrl: `/garage/${carId}/thread/${comment.id}`,
+      }).catch(() => {});
+    }
+  };
+
+  return (
+    <button onClick={handleLike} className={`flex items-center gap-1 text-[11px] ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}>
+      <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
+      {count > 0 ? count : "Like"}
+    </button>
+  );
+}
+
 function ThreadNode({
   comment,
   byParent,
   carId,
   depth,
+  onReply,
 }: {
   comment: Comment;
   byParent: Map<string, Comment[]>;
   carId: string;
   depth: number;
+  onReply: (id: string, name: string) => void;
 }) {
   const replies = byParent.get(comment.id) ?? [];
   const hideDeeper = depth >= MAX_THREAD_DEPTH;
@@ -68,13 +126,19 @@ function ThreadNode({
             </div>
             <p className="text-sm text-text-secondary mt-1">{comment.content}</p>
           </div>
+          <div className="flex items-center gap-3 mt-1 ml-1">
+            <ThreadCommentLikeButton carId={carId} comment={comment} />
+            <button onClick={() => onReply(comment.id, comment.authorName)} className="text-[11px] text-text-muted hover:text-text-secondary">
+              Reply
+            </button>
+          </div>
         </div>
       </div>
 
       {!hideDeeper && replies.length > 0 && (
         <div className="ml-8 pl-4 border-l-2 border-border space-y-3">
           {replies.map((reply) => (
-            <ThreadNode key={reply.id} comment={reply} byParent={byParent} carId={carId} depth={depth + 1} />
+            <ThreadNode key={reply.id} comment={reply} byParent={byParent} carId={carId} depth={depth + 1} onReply={onReply} />
           ))}
         </div>
       )}
@@ -111,10 +175,20 @@ export default function CarThreadPage() {
   const router = useRouter();
   const carId = params.id as string;
   const commentId = params.commentId as string;
-  const { comments, loading } = useCarComments(carId);
+  const { comments, loading, postComment } = useCarComments(carId);
+  const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
+  const [replyText, setReplyText] = useState("");
 
   const { byId, byParent } = useMemo(() => buildCommentIndex(comments), [comments]);
   const rootComment = byId.get(commentId);
+
+  const handleReplySubmit = async () => {
+    if (!replyText.trim() || !rootComment) return;
+    const target = replyingTo || { id: rootComment.id, name: rootComment.authorName };
+    await postComment(replyText.trim(), target.id, target.name);
+    setReplyText("");
+    setReplyingTo(null);
+  };
 
   if (loading) {
     return (
@@ -155,7 +229,39 @@ export default function CarThreadPage() {
 
       <div className="bg-surface border border-border rounded-2xl p-4">
         <h1 className="text-sm font-semibold text-text-primary mb-4">Thread View (4 levels per page)</h1>
-        <ThreadNode comment={rootComment} byParent={byParent} carId={carId} depth={0} />
+
+        <div className="mb-4">
+          {replyingTo && (
+            <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
+              <span>Replying to</span>
+              <span className="font-medium text-primary">{replyingTo.name}</span>
+              <button onClick={() => setReplyingTo(null)} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleReplySubmit()}
+              placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : `Reply to ${rootComment.authorName}...`}
+              className="flex-1 bg-surface-hover border border-border rounded-lg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
+            />
+            <button onClick={handleReplySubmit} disabled={!replyText.trim()} className="p-2 bg-primary text-white rounded-lg hover:bg-primary-hover disabled:opacity-40">
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <ThreadNode
+          comment={rootComment}
+          byParent={byParent}
+          carId={carId}
+          depth={0}
+          onReply={(id, name) => setReplyingTo({ id, name })}
+        />
       </div>
     </div>
   );
