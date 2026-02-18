@@ -48,7 +48,35 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: ICE_SERVERS,
 };
 
+function waitForIceGatheringComplete(pc: RTCPeerConnection, timeoutMs = 4000): Promise<void> {
+  if (pc.iceGatheringState === "complete") {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      pc.removeEventListener("icegatheringstatechange", onChange);
+      resolve();
+    };
+    const onChange = () => {
+      if (pc.iceGatheringState === "complete") {
+        finish();
+      }
+    };
+    pc.addEventListener("icegatheringstatechange", onChange);
+    window.setTimeout(finish, timeoutMs);
+  });
+}
+
 function getCallErrorMessage(err: unknown, mode: "start" | "answer"): string {
+  if (err instanceof Error) {
+    const message = err.message || "";
+    if (/insufficient permissions|permission-denied/i.test(message)) {
+      return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: call signaling is not permitted. Deploy Firestore rules and try again.`;
+    }
+  }
   if (err instanceof DOMException) {
     if (err.name === "NotAllowedError") {
       return "Microphone/camera access is blocked. Allow permissions in your browser settings and try again.";
@@ -233,13 +261,18 @@ export default function ConversationPage() {
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+        await waitForIceGatheringComplete(pc);
+        const finalOffer = pc.localDescription;
+        if (!finalOffer) {
+          throw new Error("Unable to gather network candidates for the call offer.");
+        }
 
         callId = await createCallOffer({
           conversationId: convId,
           callerId: user.uid,
           calleeId: conversation.participantId,
           type,
-          offer,
+          offer: finalOffer,
         });
 
         if (queuedCandidates.length > 0) {
@@ -264,7 +297,7 @@ export default function ConversationPage() {
           calleeId: conversation.participantId,
           type,
           status: "ringing",
-          offer,
+          offer: finalOffer,
           createdAt: new Date(),
         });
       } catch (err) {
@@ -293,7 +326,12 @@ export default function ConversationPage() {
       await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await answerCall(incomingCall.id, answer);
+      await waitForIceGatheringComplete(pc);
+      const finalAnswer = pc.localDescription;
+      if (!finalAnswer) {
+        throw new Error("Unable to gather network candidates for the call answer.");
+      }
+      await answerCall(incomingCall.id, finalAnswer);
 
       if (remoteCandidatesUnsubRef.current) remoteCandidatesUnsubRef.current();
       remoteCandidatesUnsubRef.current = subscribeCallCandidates(incomingCall.id, "caller", (candidate) => {
@@ -302,7 +340,7 @@ export default function ConversationPage() {
       });
 
       watchCall(incomingCall.id);
-      setActiveCall({ ...incomingCall, status: "active", answer });
+      setActiveCall({ ...incomingCall, status: "active", answer: finalAnswer });
       setIncomingCall(null);
     } catch (err) {
       setCallError(getCallErrorMessage(err, "answer"));

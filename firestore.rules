@@ -19,6 +19,13 @@ service cloud.firestore {
 
     function isCallParticipant(callId) {
       return isAuth() && (
+        request.auth.uid == resource.data.callerId ||
+        request.auth.uid == resource.data.calleeId
+      );
+    }
+
+    function isCallParticipantByLookup(callId) {
+      return isAuth() && (
         request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.callerId ||
         request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.calleeId
       );
@@ -128,13 +135,13 @@ service cloud.firestore {
       allow delete: if false;
 
       match /callerCandidates/{candidateId} {
-        allow read: if isCallParticipant(callId);
-        allow create: if isCallParticipant(callId);
+        allow read: if isCallParticipantByLookup(callId);
+        allow create: if isCallParticipantByLookup(callId);
       }
 
       match /calleeCandidates/{candidateId} {
-        allow read: if isCallParticipant(callId);
-        allow create: if isCallParticipant(callId);
+        allow read: if isCallParticipantByLookup(callId);
+        allow create: if isCallParticipantByLookup(callId);
       }
     }
 

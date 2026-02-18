@@ -15,8 +15,8 @@ const staticNavItems = [
 
 export function MobileNav() {
   const pathname = usePathname();
-  const { conversations } = useConversations();
-  const msgUnread = conversations.reduce((sum, c) => sum + c.unread, 0);
+  const { conversations, loading: convLoading } = useConversations();
+  const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
 
   const navItems = staticNavItems.map((item) => {
     if (item.href === "/messages") return { ...item, badge: msgUnread };

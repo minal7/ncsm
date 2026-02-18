@@ -23,9 +23,10 @@ import {
 export function Navbar() {
   const { theme, setTheme, resolvedTheme } = useTheme();
   const { user, signIn, logOut, isDemoMode, setDemoMode, signingIn } = useAuth();
-  const { unreadCount: notifUnread } = useNotifications();
-  const { conversations } = useConversations();
-  const msgUnread = conversations.reduce((sum, c) => sum + c.unread, 0);
+  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications();
+  const { conversations, loading: convLoading } = useConversations();
+  const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
+  const notifBadge = notifLoading ? 0 : notifUnread;
   const [showDropdown, setShowDropdown] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [mounted, setMounted] = useState(false);
@@ -100,7 +101,7 @@ export function Navbar() {
 
                 <Link href="/notifications" className="p-2 rounded-xl hover:bg-surface-hover transition-colors relative">
                   <Bell className="w-5 h-5 text-text-secondary" />
-                  {notifUnread > 0 && (
+                  {notifBadge > 0 && (
                     <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-danger rounded-full border-2 border-surface" />
                   )}
                 </Link>

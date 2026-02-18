@@ -1,16 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { getUser } from "@/lib/firestore";
+import { getUser, subscribeFollowers, subscribeFollowing } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { usePosts } from "@/hooks/usePosts";
 import { mockUsers } from "@/lib/mock-data";
 import { PostCard } from "@/components/feed/PostCard";
 import { CarCard } from "@/components/garage/CarCard";
 import { EditProfileModal } from "@/components/profile/EditProfileModal";
-import type { User as UserType } from "@/types";
+import type { User as UserType, FollowRelation } from "@/types";
 import {
   MapPin,
   Calendar,
@@ -21,6 +22,7 @@ import {
   Camera,
   Edit3,
   Loader2,
+  X,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -34,6 +36,9 @@ export default function ProfilePage() {
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [profile, setProfile] = useState<UserType | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [followers, setFollowers] = useState<FollowRelation[]>([]);
+  const [following, setFollowing] = useState<FollowRelation[]>([]);
+  const [followListMode, setFollowListMode] = useState<"followers" | "following" | null>(null);
   const useFirebase = isConfigured && !isDemoMode && !!user;
 
   useEffect(() => {
@@ -66,9 +71,25 @@ export default function ProfilePage() {
   }, [useFirebase, user]);
 
   const currentUid = user?.uid || profile?.uid || "";
+  useEffect(() => {
+    if (!useFirebase || !currentUid) {
+      setFollowers([]);
+      setFollowing([]);
+      return;
+    }
+    const unsubFollowers = subscribeFollowers(currentUid, setFollowers);
+    const unsubFollowing = subscribeFollowing(currentUid, setFollowing);
+    return () => {
+      unsubFollowers();
+      unsubFollowing();
+    };
+  }, [useFirebase, currentUid]);
+
   const userCars = allCars.filter((car) => car.ownerId === currentUid);
   const userPosts = allPosts.filter((post) => post.authorId === currentUid);
   const likedPosts = allPosts.filter((p) => likedPostIds.has(p.id));
+  const followersCount = useFirebase ? followers.length : (profile?.followersCount || 0);
+  const followingCount = useFirebase ? following.length : (profile?.followingCount || 0);
 
   if (loadingProfile || !profile) {
     return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 text-primary animate-spin" /></div>;
@@ -143,18 +164,18 @@ export default function ProfilePage() {
                 </div>
                 <div className="text-xs text-text-muted">Cars</div>
               </div>
-              <div className="text-center">
+              <button onClick={() => setFollowListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
                 <div className="text-lg font-bold text-text-primary">
-                  {profile.followersCount.toLocaleString()}
+                  {followersCount.toLocaleString()}
                 </div>
                 <div className="text-xs text-text-muted">Followers</div>
-              </div>
-              <div className="text-center">
+              </button>
+              <button onClick={() => setFollowListMode("following")} className="text-center hover:opacity-80 transition-opacity">
                 <div className="text-lg font-bold text-text-primary">
-                  {profile.followingCount.toLocaleString()}
+                  {followingCount.toLocaleString()}
                 </div>
                 <div className="text-xs text-text-muted">Following</div>
-              </div>
+              </button>
             </div>
           </div>
         </div>
@@ -251,6 +272,45 @@ export default function ProfilePage() {
           setProfile((prev) => prev ? { ...prev, ...data } : prev);
         }}
       />
+
+      {followListMode && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setFollowListMode(null)}>
+          <div className="bg-surface border border-border rounded-2xl w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
+              <h2 className="text-lg font-bold text-text-primary">{followListMode === "followers" ? "Followers" : "Following"}</h2>
+              <button onClick={() => setFollowListMode(null)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
+                <X className="w-5 h-5 text-text-muted" />
+              </button>
+            </div>
+            <div className="overflow-y-auto">
+              {(followListMode === "followers" ? followers : following).length > 0 ? (
+                (followListMode === "followers" ? followers : following).map((row) => {
+                  const targetId = followListMode === "followers" ? row.followerId : row.followedId;
+                  const targetName = followListMode === "followers" ? row.followerName : row.followedName;
+                  const targetPhoto = followListMode === "followers" ? row.followerPhoto : row.followedPhoto;
+                  return (
+                    <Link
+                      key={row.id}
+                      href={`/user/${targetId}`}
+                      onClick={() => setFollowListMode(null)}
+                      className="flex items-center gap-3 p-4 border-b border-border last:border-b-0 hover:bg-surface-hover transition-colors"
+                    >
+                      <img
+                        src={targetPhoto || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"}
+                        alt={targetName}
+                        className="w-10 h-10 rounded-full object-cover"
+                      />
+                      <div className="text-sm font-medium text-text-primary">{targetName}</div>
+                    </Link>
+                  );
+                })
+              ) : (
+                <div className="text-center py-10 text-sm text-text-muted">No users found.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

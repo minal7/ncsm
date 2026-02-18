@@ -1,0 +1,109 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/contexts/AuthContext";
+import { useConversations } from "@/hooks/useMessages";
+import { endCall, subscribeIncomingCalls } from "@/lib/firestore";
+import type { CallSession } from "@/types";
+import { PhoneIncoming, PhoneOff, Phone } from "lucide-react";
+
+export function IncomingCallBanner() {
+  const { user, isDemoMode, isFirebaseConfigured } = useAuth();
+  const { conversations } = useConversations();
+  const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
+  const [dismissedCallId, setDismissedCallId] = useState<string>("");
+  const notifiedCallRef = useRef<string>("");
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
+
+  useEffect(() => {
+    if (!useFirebase || !user) {
+      return;
+    }
+    const unsub = subscribeIncomingCalls(user.uid, (calls) => {
+      setIncomingCall(calls[0] || null);
+    });
+    return () => unsub();
+  }, [useFirebase, user?.uid]);
+
+  const callerConversation = incomingCall
+    ? conversations.find((c) => c.id === incomingCall.conversationId)
+    : null;
+  const callerName = callerConversation?.participantName || "someone";
+
+  useEffect(() => {
+    if (!incomingCall) return;
+    if (notifiedCallRef.current === incomingCall.id) return;
+    notifiedCallRef.current = incomingCall.id;
+
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (document.visibilityState === "visible") return;
+
+    const showNotification = () => {
+      const notification = new Notification(
+        `Incoming ${incomingCall.type === "video" ? "video" : "voice"} call`,
+        { body: `From ${callerName}` }
+      );
+      notification.onclick = () => {
+        window.focus();
+        router.push(`/messages/${incomingCall.conversationId}`);
+      };
+    };
+
+    if (Notification.permission === "granted") {
+      showNotification();
+      return;
+    }
+    if (Notification.permission === "default") {
+      Notification.requestPermission()
+        .then((permission) => {
+          if (permission === "granted") {
+            showNotification();
+          }
+        })
+        .catch(() => {});
+    }
+  }, [incomingCall?.id, incomingCall?.type, incomingCall?.conversationId, callerName, router]);
+
+  if (!incomingCall || !user) return null;
+  if (dismissedCallId === incomingCall.id) return null;
+  if (pathname === `/messages/${incomingCall.conversationId}`) return null;
+
+  return (
+    <div className="fixed top-20 right-4 left-4 md:left-auto md:w-[360px] z-[60] rounded-2xl border border-primary/30 bg-surface shadow-xl p-3 animate-fade-in">
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <PhoneIncoming className="w-4 h-4" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-semibold text-text-primary">
+            Incoming {incomingCall.type === "video" ? "video" : "voice"} call
+          </div>
+          <div className="text-xs text-text-muted mt-0.5 truncate">{callerName}</div>
+          <div className="flex items-center gap-2 mt-2.5">
+            <button
+              onClick={async () => {
+                await endCall(incomingCall.id, user.uid, "declined").catch(() => {});
+                setDismissedCallId(incomingCall.id);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-surface-hover text-xs text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              Decline
+            </button>
+            <button
+              onClick={() => router.push(`/messages/${incomingCall.conversationId}`)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs hover:bg-primary-hover transition-colors"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              Open
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

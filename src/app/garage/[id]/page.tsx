@@ -5,11 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked } from "@/lib/firestore";
+import { toggleLike, checkLiked, getUser } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
+import type { Comment } from "@/types";
 import {
   ArrowLeft,
   Heart,
@@ -61,6 +62,96 @@ function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: strin
   );
 }
 
+function safeCommentTime(comment: { createdAt: unknown }): number {
+  const t = comment.createdAt;
+  if (t instanceof Date) return t.getTime();
+  if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+    return (t as { seconds: number }).seconds * 1000;
+  }
+  return 0;
+}
+
+function CommentFlairTag({ comment }: { comment: Comment }) {
+  if (!comment.authorCarTag) return null;
+  return (
+    <Link
+      href={
+        comment.authorCarTag.carId
+          ? `/garage/${comment.authorCarTag.carId}`
+          : `/garage?car=${encodeURIComponent(
+              `${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`
+            )}`
+      }
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
+    >
+      <Tag className="w-2.5 h-2.5" />
+      {comment.authorCarTag.year} {comment.authorCarTag.make} {comment.authorCarTag.model}
+    </Link>
+  );
+}
+
+function CarCommentThreadNode({
+  comment,
+  carId,
+  byParent,
+  depth,
+  onReply,
+}: {
+  comment: Comment;
+  carId: string;
+  byParent: Map<string, Comment[]>;
+  depth: number;
+  onReply: (id: string, name: string) => void;
+}) {
+  const replies = byParent.get(comment.id) ?? [];
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-3">
+        <Link href={`/user/${comment.authorId}`}>
+          <img
+            src={comment.authorPhoto}
+            alt={comment.authorName}
+            className={`${depth === 0 ? "w-8 h-8" : "w-7 h-7"} rounded-full object-cover shrink-0`}
+          />
+        </Link>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">
+              {comment.authorName}
+            </Link>
+            <CommentFlairTag comment={comment} />
+            <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
+          </div>
+          <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
+          <div className="flex items-center gap-3 mt-1">
+            <CarCommentLikeButton carId={carId} commentId={comment.id} initialCount={comment.likes} />
+            <button
+              onClick={() => onReply(comment.id, comment.authorName)}
+              className="text-xs text-text-muted hover:text-text-secondary transition-colors"
+            >
+              Reply
+            </button>
+          </div>
+        </div>
+      </div>
+      {replies.length > 0 && (
+        <div className="ml-8 pl-4 border-l-2 border-border space-y-3">
+          {replies.map((reply) => (
+            <CarCommentThreadNode
+              key={reply.id}
+              comment={reply}
+              carId={carId}
+              byParent={byParent}
+              depth={depth + 1}
+              onReply={onReply}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CarDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -81,6 +172,7 @@ export default function CarDetailPage() {
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
+  const [currentUserCarTag, setCurrentUserCarTag] = useState<{ make: string; model: string; year: number; carId?: string } | null>(null);
 
   useEffect(() => {
     if (car) setLikeCount(car.likes);
@@ -92,19 +184,29 @@ export default function CarDetailPage() {
     }
   }, [useFirebase, user, car]);
 
-  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
-    const safeTime = (c: { createdAt: unknown }) => {
-      const t = c.createdAt;
-      if (t instanceof Date) return t.getTime();
-      if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
-        return (t as { seconds: number }).seconds * 1000;
-      }
-      return 0;
+  useEffect(() => {
+    if (!useFirebase || !user) {
+      setCurrentUserCarTag(null);
+      return;
+    }
+    let cancelled = false;
+    getUser(user.uid)
+      .then((profile) => {
+        if (!cancelled) setCurrentUserCarTag(profile?.displayCar || null);
+      })
+      .catch(() => {
+        if (!cancelled) setCurrentUserCarTag(null);
+      });
+    return () => {
+      cancelled = true;
     };
+  }, [useFirebase, user?.uid]);
+
+  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
     const roots = comments
       .filter((c) => !c.replyTo)
-      .sort((a, b) => safeTime(a) - safeTime(b));
-    const byParent = new Map<string, typeof comments>();
+      .sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
+    const byParent = new Map<string, Comment[]>();
     for (const c of comments) {
       if (c.replyTo) {
         const list = byParent.get(c.replyTo) ?? [];
@@ -113,7 +215,7 @@ export default function CarDetailPage() {
       }
     }
     for (const list of byParent.values()) {
-      list.sort((a, b) => safeTime(a) - safeTime(b));
+      list.sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
     }
     return { roots, byParent };
   }, [comments]);
@@ -280,18 +382,25 @@ export default function CarDetailPage() {
                 <div className="flex flex-wrap items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
                   <span>Replying to</span>
                   <span className="font-medium text-primary">{replyingTo.name}</span>
-                  <Link href={`/garage/${car.id}`} className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20">
-                    <Tag className="w-3 h-3" />{car.year} {car.make} {car.model}
-                  </Link>
                   <button onClick={() => { setReplyingTo(null); setCommentText(""); }} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
                     <span className="text-text-muted text-xs">✕</span>
                   </button>
                 </div>
               )}
-              {!replyingTo && (
+              {!replyingTo && currentUserCarTag && (
                 <div className="flex items-center gap-2 mb-2">
-                  <Link href={`/garage/${car.id}`} className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20">
-                    <Tag className="w-3.5 h-3.5" />{car.year} {car.make} {car.model}
+                  <Link
+                    href={
+                      currentUserCarTag.carId
+                        ? `/garage/${currentUserCarTag.carId}`
+                        : `/garage?car=${encodeURIComponent(
+                            `${currentUserCarTag.year} ${currentUserCarTag.make} ${currentUserCarTag.model}`
+                          )}`
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20"
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    {currentUserCarTag.year} {currentUserCarTag.make} {currentUserCarTag.model}
                   </Link>
                 </div>
               )}
@@ -313,69 +422,19 @@ export default function CarDetailPage() {
             </div>
 
             <div className="space-y-4">
-              {rootComments.map((comment) => {
-                const replies = repliesByParent.get(comment.id) ?? [];
-                return (
-                  <div key={comment.id} className="space-y-3">
-                    <div className="flex gap-3">
-                      <Link href={`/user/${comment.authorId}`}>
-                        <img src={comment.authorPhoto} alt={comment.authorName} className="w-8 h-8 rounded-full object-cover shrink-0" />
-                      </Link>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Link href={`/user/${comment.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{comment.authorName}</Link>
-                          {comment.authorCarTag && (
-                            <Link
-                              href={comment.authorCarTag.carId ? `/garage/${comment.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`)}`}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
-                            >
-                              <Tag className="w-2.5 h-2.5" />
-                              {comment.authorCarTag.year} {comment.authorCarTag.make} {comment.authorCarTag.model}
-                            </Link>
-                          )}
-                          <span className="text-xs text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
-                        </div>
-                        <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
-                        <div className="flex items-center gap-3 mt-1">
-                          <CarCommentLikeButton carId={car.id} commentId={comment.id} initialCount={comment.likes} />
-                          <button onClick={() => { setReplyingTo({ id: comment.id, name: comment.authorName }); setCommentText(""); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
-                        </div>
-                      </div>
-                    </div>
-                    {replies.length > 0 && (
-                      <div className="ml-8 pl-4 border-l-2 border-border space-y-3">
-                        {replies.map((reply) => (
-                          <div key={reply.id} className="flex gap-3">
-                            <Link href={`/user/${reply.authorId}`}>
-                              <img src={reply.authorPhoto} alt={reply.authorName} className="w-7 h-7 rounded-full object-cover shrink-0" />
-                            </Link>
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2">
-                                <Link href={`/user/${reply.authorId}`} className="text-sm font-medium text-text-primary hover:underline">{reply.authorName}</Link>
-                                {reply.authorCarTag && (
-                                  <Link
-                                    href={reply.authorCarTag.carId ? `/garage/${reply.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${reply.authorCarTag.year} ${reply.authorCarTag.make} ${reply.authorCarTag.model}`)}`}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
-                                  >
-                                    <Tag className="w-2.5 h-2.5" />
-                                    {reply.authorCarTag.year} {reply.authorCarTag.make} {reply.authorCarTag.model}
-                                  </Link>
-                                )}
-                                <span className="text-xs text-text-muted">{formatDistanceToNow(reply.createdAt, { addSuffix: true })}</span>
-                              </div>
-                              <p className="text-sm text-text-secondary mt-0.5">{reply.content}</p>
-                              <div className="flex items-center gap-3 mt-1">
-                                <CarCommentLikeButton carId={car.id} commentId={reply.id} initialCount={reply.likes} />
-                                <button onClick={() => { setReplyingTo({ id: reply.id, name: reply.authorName }); setCommentText(""); }} className="text-xs text-text-muted hover:text-text-secondary transition-colors">Reply</button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {rootComments.map((comment) => (
+                <CarCommentThreadNode
+                  key={comment.id}
+                  comment={comment}
+                  carId={car.id}
+                  byParent={repliesByParent}
+                  depth={0}
+                  onReply={(id, name) => {
+                    setReplyingTo({ id, name });
+                    setCommentText("");
+                  }}
+                />
+              ))}
               {rootComments.length === 0 && (
                 <p className="text-sm text-text-muted text-center py-4">No comments yet. Be the first!</p>
               )}

@@ -41,12 +41,13 @@ const trendingTags = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { unreadCount: notifUnread } = useNotifications();
-  const { conversations } = useConversations();
-  const msgUnread = conversations.reduce((sum, c) => sum + c.unread, 0);
+  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications();
+  const { conversations, loading: convLoading } = useConversations();
+  const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
+  const notifBadge = notifLoading ? 0 : notifUnread;
 
   const navItems = staticNavItems.map((item) => {
-    if (item.href === "/notifications") return { ...item, badge: notifUnread };
+    if (item.href === "/notifications") return { ...item, badge: notifBadge };
     if (item.href === "/messages") return { ...item, badge: msgUnread };
     return { ...item, badge: 0 };
   });

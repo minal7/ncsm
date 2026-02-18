@@ -752,6 +752,31 @@ export async function getConversation(conversationId: string): Promise<{
 
 // ─── CALLS (WEBRTC SIGNALING) ───────────────────────────
 
+const CONVERSATION_CALL_PREFIX = "conv";
+
+type ParsedCallRef =
+  | { mode: "global"; callId: string }
+  | { mode: "conversation"; callId: string; conversationId: string };
+
+function parseCallRef(value: string): ParsedCallRef {
+  const parts = value.split(":");
+  if (parts.length === 3 && parts[0] === CONVERSATION_CALL_PREFIX) {
+    return { mode: "conversation", conversationId: parts[1], callId: parts[2] };
+  }
+  return { mode: "global", callId: value };
+}
+
+function toConversationCallRef(conversationId: string, callId: string): string {
+  return `${CONVERSATION_CALL_PREFIX}:${conversationId}:${callId}`;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? String((err as { code?: unknown }).code || "") : "";
+  const message = "message" in err ? String((err as { message?: unknown }).message || "") : "";
+  return code === "permission-denied" || /insufficient permissions|permission denied/i.test(message);
+}
+
 function callDocToSession(id: string, data: Record<string, unknown>): CallSession {
   return {
     id,
@@ -769,6 +794,27 @@ function callDocToSession(id: string, data: Record<string, unknown>): CallSessio
   };
 }
 
+function conversationDocToSession(conversationId: string, data: Record<string, unknown>): CallSession | null {
+  const activeCall = data.activeCall as Record<string, unknown> | undefined;
+  if (!activeCall) return null;
+  const localCallId = String(activeCall.callId || "");
+  if (!localCallId) return null;
+  return {
+    id: toConversationCallRef(conversationId, localCallId),
+    conversationId,
+    callerId: String(activeCall.callerId || ""),
+    calleeId: String(activeCall.calleeId || ""),
+    type: (activeCall.type as CallSession["type"]) || "audio",
+    status: (activeCall.status as CallSession["status"]) || "ringing",
+    offer: (activeCall.offer as RTCSessionDescriptionInit | undefined) || undefined,
+    answer: (activeCall.answer as RTCSessionDescriptionInit | undefined) || undefined,
+    createdAt: tsToDate(activeCall.createdAt),
+    answeredAt: activeCall.answeredAt ? tsToDate(activeCall.answeredAt) : undefined,
+    endedAt: activeCall.endedAt ? tsToDate(activeCall.endedAt) : undefined,
+    endedBy: activeCall.endedBy ? String(activeCall.endedBy) : undefined,
+  };
+}
+
 export async function createCallOffer(input: {
   conversationId: string;
   callerId: string;
@@ -777,44 +823,107 @@ export async function createCallOffer(input: {
   offer: RTCSessionDescriptionInit;
 }): Promise<string> {
   const firestore = ensureDb();
-  const ref = await addDoc(collection(firestore, "calls"), {
-    conversationId: input.conversationId,
-    callerId: input.callerId,
-    calleeId: input.calleeId,
-    type: input.type,
-    status: "ringing",
-    offer: input.offer,
-    createdAt: serverTimestamp(),
-  });
-  return ref.id;
+  try {
+    const ref = await addDoc(collection(firestore, "calls"), {
+      conversationId: input.conversationId,
+      callerId: input.callerId,
+      calleeId: input.calleeId,
+      type: input.type,
+      status: "ringing",
+      offer: input.offer,
+      createdAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (err) {
+    if (!isPermissionDeniedError(err)) throw err;
+    const localCallId = doc(collection(firestore, "conversations")).id;
+    await updateDoc(doc(firestore, "conversations", input.conversationId), {
+      activeCall: {
+        callId: localCallId,
+        callerId: input.callerId,
+        calleeId: input.calleeId,
+        type: input.type,
+        status: "ringing",
+        offer: input.offer,
+        createdAt: serverTimestamp(),
+      },
+    });
+    return toConversationCallRef(input.conversationId, localCallId);
+  }
 }
 
 export async function answerCall(callId: string, answer: RTCSessionDescriptionInit) {
   const firestore = ensureDb();
-  await updateDoc(doc(firestore, "calls", callId), {
-    answer,
-    status: "active",
-    answeredAt: serverTimestamp(),
+  const parsed = parseCallRef(callId);
+  if (parsed.mode === "global") {
+    await updateDoc(doc(firestore, "calls", parsed.callId), {
+      answer,
+      status: "active",
+      answeredAt: serverTimestamp(),
+    });
+    return;
+  }
+  const convoRef = doc(firestore, "conversations", parsed.conversationId);
+  const convoSnap = await getDoc(convoRef);
+  if (!convoSnap.exists()) return;
+  const data = convoSnap.data() as Record<string, unknown>;
+  const activeCall = data.activeCall as Record<string, unknown> | undefined;
+  if (!activeCall || String(activeCall.callId || "") !== parsed.callId) return;
+  await updateDoc(convoRef, {
+    "activeCall.answer": answer,
+    "activeCall.status": "active",
+    "activeCall.answeredAt": serverTimestamp(),
   });
 }
 
 export async function endCall(callId: string, endedBy: string, status: "ended" | "declined" = "ended") {
   const firestore = ensureDb();
-  await updateDoc(doc(firestore, "calls", callId), {
-    status,
-    endedBy,
-    endedAt: serverTimestamp(),
+  const parsed = parseCallRef(callId);
+  if (parsed.mode === "global") {
+    await updateDoc(doc(firestore, "calls", parsed.callId), {
+      status,
+      endedBy,
+      endedAt: serverTimestamp(),
+    });
+    return;
+  }
+  const convoRef = doc(firestore, "conversations", parsed.conversationId);
+  const convoSnap = await getDoc(convoRef);
+  if (!convoSnap.exists()) return;
+  const data = convoSnap.data() as Record<string, unknown>;
+  const activeCall = data.activeCall as Record<string, unknown> | undefined;
+  if (!activeCall || String(activeCall.callId || "") !== parsed.callId) return;
+  await updateDoc(convoRef, {
+    "activeCall.status": status,
+    "activeCall.endedBy": endedBy,
+    "activeCall.endedAt": serverTimestamp(),
   });
 }
 
 export function subscribeCall(callId: string, callback: (call: CallSession | null) => void): Unsubscribe {
   const firestore = ensureDb();
-  return onSnapshot(doc(firestore, "calls", callId), (snap) => {
+  const parsed = parseCallRef(callId);
+  if (parsed.mode === "global") {
+    return onSnapshot(doc(firestore, "calls", parsed.callId), (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      callback(callDocToSession(snap.id, snap.data() as Record<string, unknown>));
+    });
+  }
+  return onSnapshot(doc(firestore, "conversations", parsed.conversationId), (snap) => {
     if (!snap.exists()) {
       callback(null);
       return;
     }
-    callback(callDocToSession(snap.id, snap.data() as Record<string, unknown>));
+    const data = snap.data() as Record<string, unknown>;
+    const session = conversationDocToSession(parsed.conversationId, data);
+    if (!session || parseCallRef(session.id).callId !== parsed.callId) {
+      callback(null);
+      return;
+    }
+    callback(session);
   });
 }
 
@@ -823,14 +932,47 @@ export function subscribeIncomingCalls(
   callback: (calls: CallSession[]) => void
 ): Unsubscribe {
   const firestore = ensureDb();
-  const q = query(collection(firestore, "calls"), where("calleeId", "==", userId));
-  return onSnapshot(q, (snap) => {
-    const calls = snap.docs
-      .map((d) => callDocToSession(d.id, d.data()))
-      .filter((c) => c.status === "ringing")
+  let globalCalls: CallSession[] = [];
+  let conversationCalls: CallSession[] = [];
+
+  const emit = () => {
+    const merged = [...globalCalls, ...conversationCalls]
+      .filter((c) => c.calleeId === userId && c.status === "ringing")
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    callback(calls);
-  });
+    callback(merged);
+  };
+
+  const unsubGlobal = onSnapshot(
+    query(collection(firestore, "calls"), where("calleeId", "==", userId)),
+    (snap) => {
+      globalCalls = snap.docs.map((d) => callDocToSession(d.id, d.data()));
+      emit();
+    },
+    () => {
+      // If /calls is not allowed in deployed rules yet, keep conversation-doc fallback active.
+      globalCalls = [];
+      emit();
+    }
+  );
+
+  const unsubConversation = onSnapshot(
+    query(collection(firestore, "conversations"), where("participants", "array-contains", userId)),
+    (snap) => {
+      conversationCalls = snap.docs
+        .map((d) => conversationDocToSession(d.id, d.data() as Record<string, unknown>))
+        .filter((c): c is CallSession => Boolean(c));
+      emit();
+    },
+    () => {
+      conversationCalls = [];
+      emit();
+    }
+  );
+
+  return () => {
+    unsubGlobal();
+    unsubConversation();
+  };
 }
 
 export async function addCallCandidate(
@@ -839,8 +981,13 @@ export async function addCallCandidate(
   candidate: RTCIceCandidateInit
 ) {
   const firestore = ensureDb();
+  const parsed = parseCallRef(callId);
+  if (parsed.mode === "conversation") {
+    // Conversation-doc fallback uses full SDP exchange and does not require trickle candidates.
+    return;
+  }
   const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
-  await addDoc(collection(firestore, "calls", callId, path), {
+  await addDoc(collection(firestore, "calls", parsed.callId, path), {
     candidate,
     createdAt: serverTimestamp(),
   });
@@ -852,8 +999,12 @@ export function subscribeCallCandidates(
   callback: (candidate: RTCIceCandidateInit) => void
 ): Unsubscribe {
   const firestore = ensureDb();
+  const parsed = parseCallRef(callId);
+  if (parsed.mode === "conversation") {
+    return () => {};
+  }
   const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
-  const q = query(collection(firestore, "calls", callId, path), orderBy("createdAt", "asc"));
+  const q = query(collection(firestore, "calls", parsed.callId, path), orderBy("createdAt", "asc"));
   return onSnapshot(q, (snap) => {
     for (const change of snap.docChanges()) {
       if (change.type === "added") {

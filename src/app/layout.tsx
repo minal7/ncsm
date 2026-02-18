@@ -5,6 +5,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { Navbar } from "@/components/layout/Navbar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { IncomingCallBanner } from "@/components/calls/IncomingCallBanner";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -38,6 +39,7 @@ export default function RootLayout({
           <AuthProvider>
             <div className="min-h-screen bg-background">
               <Navbar />
+              <IncomingCallBanner />
               <div className="flex">
                 <Sidebar />
                 <main className="flex-1 pb-20 md:pb-0 md:ml-64 min-h-[calc(100vh-64px)]">
