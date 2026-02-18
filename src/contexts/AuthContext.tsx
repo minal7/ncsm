@@ -14,6 +14,8 @@ import {
   signInWithGoogleAccessToken,
   signOut,
   onAuthChanged,
+  updateAuthProfile,
+  getCurrentAuthUser,
   isConfigured,
   type User,
 } from "@/lib/firebase";
@@ -34,6 +36,7 @@ interface AuthContextType {
   isNewUser: boolean;
   setIsNewUser: (val: boolean) => void;
   authError: string | null;
+  refreshUserFromProfile: (data: { displayName?: string; photoURL?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -50,22 +53,36 @@ const AuthContext = createContext<AuthContextType>({
   isNewUser: false,
   setIsNewUser: () => {},
   authError: null,
+  refreshUserFromProfile: async () => {},
 });
+
+function cloneUser(user: User): User {
+  return Object.assign(Object.create(Object.getPrototypeOf(user)), user) as User;
+}
 
 async function syncUserProfile(firebaseUser: User): Promise<boolean> {
   try {
     const existingProfile = await getUser(firebaseUser.uid);
     const profileIsNew = !existingProfile;
+    const displayName = (existingProfile?.displayName ?? firebaseUser.displayName ?? "").trim() || "User";
+    const photoURL = existingProfile?.photoURL ?? firebaseUser.photoURL ?? "";
 
     await createOrUpdateUser(firebaseUser.uid, {
       uid: firebaseUser.uid,
-      displayName: firebaseUser.displayName || "User",
+      displayName,
       email: firebaseUser.email || "",
-      photoURL: firebaseUser.photoURL || "",
+      photoURL,
       ...(profileIsNew
         ? { joinedAt: new Date(), followersCount: 0, followingCount: 0, carsCount: 0 }
         : {}),
     });
+
+    if (
+      (firebaseUser.displayName || "") !== displayName ||
+      (firebaseUser.photoURL || "") !== photoURL
+    ) {
+      await updateAuthProfile({ displayName, photoURL }).catch(() => {});
+    }
 
     return profileIsNew;
   } catch (err) {
@@ -76,34 +93,38 @@ async function syncUserProfile(firebaseUser: User): Promise<boolean> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isConfigured);
   const [signingIn, setSigningIn] = useState(false);
-  const [isDemoMode, setDemoMode] = useState(false);
+  const [isDemoMode, setDemoMode] = useState(!isConfigured);
   const [isNewUser, setIsNewUser] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isConfigured) {
-      setLoading(false);
-      setDemoMode(true);
-      return;
-    }
+    if (!isConfigured) return;
 
     const unsubscribe = onAuthChanged((firebaseUser) => {
-      setUser(firebaseUser);
+      setUser(firebaseUser ? cloneUser(firebaseUser) : null);
       setLoading(false);
+      if (!firebaseUser) return;
+      void syncUserProfile(firebaseUser)
+        .then(() => {
+          const latestUser = getCurrentAuthUser() || firebaseUser;
+          setUser(cloneUser(latestUser));
+        })
+        .catch(() => {});
     });
     return () => unsubscribe();
   }, []);
 
+  const userId = user?.uid;
   useEffect(() => {
-    if (!isConfigured || !user) return;
+    if (!isConfigured || !userId) return;
     let cancelled = false;
     const syncE2EEKey = async () => {
       try {
-        const { publicKey } = await ensureLocalE2EEKeyPair(user.uid);
+        const { publicKey } = await ensureLocalE2EEKeyPair(userId);
         if (cancelled) return;
-        await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey });
+        await createOrUpdateUser(userId, { e2eePublicKey: publicKey });
       } catch {
         // Encryption key sync is best effort.
       }
@@ -112,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid]);
+  }, [userId]);
 
   const signIn = useCallback(async (): Promise<{ user: User | null; isNew: boolean }> => {
     if (!isConfigured) {
@@ -124,11 +145,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const firebaseUser = await signInWithGoogle();
       if (firebaseUser) {
-        setUser(firebaseUser);
         const profileIsNew = await syncUserProfile(firebaseUser);
+        const latestUser = getCurrentAuthUser() || firebaseUser;
+        setUser(cloneUser(latestUser));
         setIsNewUser(profileIsNew);
         setSigningIn(false);
-        return { user: firebaseUser, isNew: profileIsNew };
+        return { user: latestUser, isNew: profileIsNew };
       }
       setSigningIn(false);
       return { user: null, isNew: false };
@@ -164,11 +186,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const firebaseUser = await signInWithGoogleIdToken(idToken);
         if (firebaseUser) {
-          setUser(firebaseUser);
           const profileIsNew = await syncUserProfile(firebaseUser);
+          const latestUser = getCurrentAuthUser() || firebaseUser;
+          setUser(cloneUser(latestUser));
           setIsNewUser(profileIsNew);
           setSigningIn(false);
-          return { user: firebaseUser, isNew: profileIsNew };
+          return { user: latestUser, isNew: profileIsNew };
         }
         setSigningIn(false);
         return { user: null, isNew: false };
@@ -194,11 +217,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const firebaseUser = await signInWithGoogleAccessToken(accessToken);
         if (firebaseUser) {
-          setUser(firebaseUser);
           const profileIsNew = await syncUserProfile(firebaseUser);
+          const latestUser = getCurrentAuthUser() || firebaseUser;
+          setUser(cloneUser(latestUser));
           setIsNewUser(profileIsNew);
           setSigningIn(false);
-          return { user: firebaseUser, isNew: profileIsNew };
+          return { user: latestUser, isNew: profileIsNew };
         }
         setSigningIn(false);
         return { user: null, isNew: false };
@@ -225,6 +249,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshUserFromProfile = useCallback(
+    async (data: { displayName?: string; photoURL?: string }) => {
+      if (!isConfigured || !userId) return;
+      const refreshed = await updateAuthProfile(data);
+      setUser(cloneUser(refreshed));
+    },
+    [userId]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -241,6 +274,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isNewUser,
         setIsNewUser,
         authError,
+        refreshUserFromProfile,
       }}
     >
       {children}

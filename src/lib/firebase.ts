@@ -6,6 +6,8 @@ import {
   signInWithCredential,
   signOut as firebaseSignOut,
   onAuthStateChanged,
+  updateProfile as firebaseUpdateProfile,
+  reload as reloadAuthUser,
   type User,
   type Auth,
 } from "firebase/auth";
@@ -149,6 +151,20 @@ export function onAuthChanged(callback: (user: User | null) => void) {
     return () => {};
   }
   return onAuthStateChanged(auth, callback);
+}
+
+export function getCurrentAuthUser(): User | null {
+  if (!auth) return null;
+  return auth.currentUser;
+}
+
+export async function updateAuthProfile(data: { displayName?: string; photoURL?: string }): Promise<User> {
+  if (!auth || !auth.currentUser) {
+    throw new Error("No authenticated user to update.");
+  }
+  await firebaseUpdateProfile(auth.currentUser, data);
+  await reloadAuthUser(auth.currentUser);
+  return auth.currentUser;
 }
 
 export async function uploadImage(file: File, path: string): Promise<string> {

@@ -19,7 +19,7 @@ interface EditProfileModalProps {
 }
 
 export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditProfileModalProps) {
-  const { user } = useAuth();
+  const { user, refreshUserFromProfile } = useAuth();
   const { upload, uploading } = useImageUpload();
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState(currentData);
@@ -57,6 +57,10 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
           displayName: updatedData.displayName,
           bio: updatedData.bio,
           location: updatedData.location,
+          photoURL,
+        });
+        await refreshUserFromProfile({
+          displayName: updatedData.displayName,
           photoURL,
         });
       }

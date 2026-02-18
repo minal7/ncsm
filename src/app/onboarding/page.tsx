@@ -8,7 +8,7 @@ import { useImageUpload } from "@/hooks/useImageUpload";
 import { Car, Camera, MapPin, FileText, ArrowRight, Loader2, CheckCircle2 } from "lucide-react";
 
 export default function OnboardingPage() {
-  const { user, isNewUser, setIsNewUser, isDemoMode } = useAuth();
+  const { user, setIsNewUser, isDemoMode, refreshUserFromProfile } = useAuth();
   const router = useRouter();
   const { upload, uploading } = useImageUpload();
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -52,6 +52,10 @@ export default function OnboardingPage() {
           displayName: displayName.trim() || "User",
           bio,
           location,
+          photoURL,
+        });
+        await refreshUserFromProfile({
+          displayName: displayName.trim() || "User",
           photoURL,
         });
       }
