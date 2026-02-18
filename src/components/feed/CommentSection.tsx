@@ -64,11 +64,20 @@ function CommentLikeButton({
   );
 }
 
+function safeCommentTime(c: Comment): number {
+  const t = c.createdAt;
+  if (t instanceof Date) return t.getTime();
+  if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+    return (t as { seconds: number }).seconds * 1000;
+  }
+  return 0;
+}
+
 function useThreadedComments(comments: Comment[]) {
   return useMemo(() => {
     const roots = comments
       .filter((c) => !c.replyTo)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      .sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
     const byParent = new Map<string, Comment[]>();
     for (const c of comments) {
       if (c.replyTo) {
@@ -78,7 +87,7 @@ function useThreadedComments(comments: Comment[]) {
       }
     }
     for (const list of byParent.values()) {
-      list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      list.sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
     }
     return { roots, byParent };
   }, [comments]);

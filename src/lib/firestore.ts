@@ -43,6 +43,10 @@ function tsToDate(ts: unknown): Date {
   if (ts instanceof Timestamp) return ts.toDate();
   if (ts instanceof Date) return ts;
   if (typeof ts === "string" || typeof ts === "number") return new Date(ts);
+  // Firestore Timestamp serialized as plain object (e.g. after hydration or cross-boundary)
+  if (ts && typeof ts === "object" && "seconds" in ts && typeof (ts as { seconds: number }).seconds === "number") {
+    return new Date((ts as { seconds: number }).seconds * 1000);
+  }
   return new Date();
 }
 

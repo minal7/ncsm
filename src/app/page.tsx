@@ -15,8 +15,17 @@ export default function FeedPage() {
   const [visibleCount, setVisibleCount] = useState(POSTS_PER_PAGE);
   const { posts, loading, addPost, removePost } = usePosts();
 
+  const postTime = (p: { createdAt: unknown }) => {
+    const t = p.createdAt;
+    if (t instanceof Date) return t.getTime();
+    if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+      return (t as { seconds: number }).seconds * 1000;
+    }
+    return 0;
+  };
+
   const sortedPosts = [...posts].sort((a, b) => {
-    if (filter === "latest") return b.createdAt.getTime() - a.createdAt.getTime();
+    if (filter === "latest") return postTime(b) - postTime(a);
     if (filter === "hot") return b.comments - a.comments;
     return b.likes - a.likes;
   });

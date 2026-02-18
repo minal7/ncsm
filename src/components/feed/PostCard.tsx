@@ -135,7 +135,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       <div className="px-4 pb-3">
         <p className="text-sm text-text-primary leading-relaxed">{post.content}</p>
       </div>
-      {post.images.length > 0 && (
+      {post.images?.length > 0 && post.images[0] && (
         <div className="relative">
           <img src={post.images[0]} alt="Post image" className="w-full aspect-[16/10] object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />

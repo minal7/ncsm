@@ -73,9 +73,18 @@ function GarageContent() {
       cars = cars.filter((car) => car.make === selectedMake);
     }
 
+    const safeCarTime = (car: { createdAt: unknown }) => {
+      const t = car.createdAt;
+      if (t instanceof Date) return t.getTime();
+      if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+        return (t as { seconds: number }).seconds * 1000;
+      }
+      return 0;
+    };
+
     switch (sortBy) {
       case "latest":
-        cars.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        cars.sort((a, b) => safeCarTime(b) - safeCarTime(a));
         break;
       case "popular":
         cars.sort((a, b) => b.likes - a.likes);

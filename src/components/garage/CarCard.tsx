@@ -53,7 +53,7 @@ export function CarCard({ car }: CarCardProps) {
       <div className="bg-surface border border-border rounded-2xl overflow-hidden card-hover animate-fade-in group">
         <div className="relative overflow-hidden">
           <img
-            src={car.images[0]}
+            src={car.images?.[0] ?? "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80"}
             alt={`${car.year} ${car.make} ${car.model}`}
             className="w-full aspect-[16/10] object-cover group-hover:scale-105 transition-transform duration-500"
           />

@@ -132,9 +132,17 @@ export default function CarDetailPage() {
   };
 
   const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
+    const safeTime = (c: { createdAt: unknown }) => {
+      const t = c.createdAt;
+      if (t instanceof Date) return t.getTime();
+      if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+        return (t as { seconds: number }).seconds * 1000;
+      }
+      return 0;
+    };
     const roots = comments
       .filter((c) => !c.replyTo)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      .sort((a, b) => safeTime(a) - safeTime(b));
     const byParent = new Map<string, typeof comments>();
     for (const c of comments) {
       if (c.replyTo) {
@@ -144,7 +152,7 @@ export default function CarDetailPage() {
       }
     }
     for (const list of byParent.values()) {
-      list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      list.sort((a, b) => safeTime(a) - safeTime(b));
     }
     return { roots, byParent };
   }, [comments]);
@@ -157,7 +165,7 @@ export default function CarDetailPage() {
       </button>
 
       <div className="relative rounded-2xl overflow-hidden mb-6">
-        <img src={car.images[0]} alt={`${car.year} ${car.make} ${car.model}`} className="w-full aspect-[16/9] object-cover" />
+        <img src={car.images?.[0] ?? "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80"} alt={`${car.year} ${car.make} ${car.model}`} className="w-full aspect-[16/9] object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
         <div className="absolute bottom-4 left-4 right-4">
           <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow-lg">
@@ -401,7 +409,7 @@ export default function CarDetailPage() {
               <div className="space-y-3">
                 {ownerCars.map((otherCar) => (
                   <Link key={otherCar.id} href={`/garage/${otherCar.id}`} className="flex items-center gap-3 p-2 rounded-xl hover:bg-surface-hover transition-colors">
-                    <img src={otherCar.images[0]} alt={`${otherCar.year} ${otherCar.make} ${otherCar.model}`} className="w-16 h-12 rounded-lg object-cover" />
+                    <img src={otherCar.images?.[0] ?? "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=400&q=80"} alt={`${otherCar.year} ${otherCar.make} ${otherCar.model}`} className="w-16 h-12 rounded-lg object-cover" />
                     <div>
                       <div className="text-sm font-medium text-text-primary">{otherCar.year} {otherCar.make} {otherCar.model}</div>
                       {otherCar.specs?.horsepower && <div className="text-xs text-text-muted">{otherCar.specs.horsepower} HP</div>}

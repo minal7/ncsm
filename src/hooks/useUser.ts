@@ -22,6 +22,11 @@ export function useUserProfile(uid: string) {
   const useFirebase = isConfigured && !isDemoMode && !!currentUser;
 
   useEffect(() => {
+    if (!uid) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
     if (!useFirebase) {
       const mockUser = mockUsers.find((u) => u.uid === uid) || null;
       setProfile(mockUser);
