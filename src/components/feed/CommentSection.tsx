@@ -13,7 +13,7 @@ import type { Comment } from "@/types";
 interface CommentSectionProps {
   postId: string;
   commentCount: number;
-  carTag?: { make: string; model: string; year: number };
+  carTag?: { make: string; model: string; year: number; carId?: string };
 }
 
 function CommentLikeButton({
@@ -36,7 +36,7 @@ function CommentLikeButton({
     if (useFirebase && user) {
       checkLiked(collectionPath, commentId, user.uid)
         .then(setLiked)
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [useFirebase, user, collectionPath, commentId]);
 
@@ -54,9 +54,8 @@ function CommentLikeButton({
   return (
     <button
       onClick={handleLike}
-      className={`flex items-center gap-1 text-[10px] transition-colors ${
-        liked ? "text-danger" : "text-text-muted hover:text-danger"
-      }`}
+      className={`flex items-center gap-1 text-[10px] transition-colors ${liked ? "text-danger" : "text-text-muted hover:text-danger"
+        }`}
     >
       <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
       {count > 0 ? count : "Like"}
@@ -143,7 +142,7 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                 <span className="font-medium text-primary">{replyingTo.name}</span>
                 {carTag && (
                   <Link
-                    href={`/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
+                    href={carTag.carId ? `/garage/${carTag.carId}` : `/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
                     className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
                   >
                     <Tag className="w-2.5 h-2.5" />
@@ -164,7 +163,7 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
             {!replyingTo && carTag && (
               <div className="flex items-center gap-2 mb-2">
                 <Link
-                  href={`/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
+                  href={carTag.carId ? `/garage/${carTag.carId}` : `/garage?car=${encodeURIComponent(`${carTag.year} ${carTag.make} ${carTag.model}`)}`}
                   className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
                 >
                   <Tag className="w-3 h-3" />
@@ -231,7 +230,7 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                           </Link>
                           {comment.authorCarTag && (
                             <Link
-                              href={`/garage?car=${encodeURIComponent(`${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`)}`}
+                              href={comment.authorCarTag.carId ? `/garage/${comment.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`)}`}
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
                             >
                               <Tag className="w-2.5 h-2.5" />
@@ -287,7 +286,7 @@ export function CommentSection({ postId, commentCount, carTag }: CommentSectionP
                                 </Link>
                                 {reply.authorCarTag && (
                                   <Link
-                                    href={`/garage?car=${encodeURIComponent(`${reply.authorCarTag.year} ${reply.authorCarTag.make} ${reply.authorCarTag.model}`)}`}
+                                    href={reply.authorCarTag.carId ? `/garage/${reply.authorCarTag.carId}` : `/garage?car=${encodeURIComponent(`${reply.authorCarTag.year} ${reply.authorCarTag.make} ${reply.authorCarTag.model}`)}`}
                                     className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
                                   >
                                     <Tag className="w-2.5 h-2.5" />

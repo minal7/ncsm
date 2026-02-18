@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState, useMemo, useEffect } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CarCard } from "@/components/garage/CarCard";
 import { AddCarModal, type NewCarData } from "@/components/garage/AddCarModal";
 import { useCars } from "@/hooks/useCars";
@@ -13,34 +13,18 @@ const makes = ["All", "Toyota", "Nissan", "BMW", "Ford", "Dodge", "Chevrolet", "
 
 function GarageContent() {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const { cars: allCars, loading, addCar } = useCars();
-  const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || searchParams.get("car") || "");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
   const [selectedMake, setSelectedMake] = useState("All");
   const [sortBy, setSortBy] = useState<SortOption>("popular");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showFilters, setShowFilters] = useState(false);
   const [showAddCar, setShowAddCar] = useState(false);
-  const [redirected, setRedirected] = useState(false);
 
   useEffect(() => {
-    const q = searchParams.get("q") || searchParams.get("car");
+    const q = searchParams.get("q");
     if (q) setSearchQuery(q);
   }, [searchParams]);
-
-  useEffect(() => {
-    const carQuery = searchParams.get("car");
-    if (!carQuery || loading || redirected || allCars.length === 0) return;
-    const terms = carQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = allCars.filter((car) => {
-      const searchable = `${car.year} ${car.make} ${car.model}`.toLowerCase();
-      return terms.every((term) => searchable.includes(term));
-    });
-    if (matches.length === 1) {
-      setRedirected(true);
-      router.replace(`/garage/${matches[0].id}`);
-    }
-  }, [searchParams, allCars, loading, redirected, router]);
 
   const handleAddCar = async (data: NewCarData) => {
     const specs: Record<string, unknown> = {};
@@ -144,32 +128,29 @@ function GarageContent() {
           </div>
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className={`p-2.5 rounded-xl border transition-colors ${
-              showFilters
-                ? "bg-primary/10 border-primary text-primary"
-                : "bg-surface border-border text-text-muted hover:bg-surface-hover"
-            }`}
+            className={`p-2.5 rounded-xl border transition-colors ${showFilters
+              ? "bg-primary/10 border-primary text-primary"
+              : "bg-surface border-border text-text-muted hover:bg-surface-hover"
+              }`}
           >
             <SlidersHorizontal className="w-5 h-5" />
           </button>
           <div className="hidden sm:flex items-center gap-1 bg-surface border border-border rounded-xl p-1">
             <button
               onClick={() => setViewMode("grid")}
-              className={`p-1.5 rounded-lg transition-colors ${
-                viewMode === "grid"
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:text-text-secondary"
-              }`}
+              className={`p-1.5 rounded-lg transition-colors ${viewMode === "grid"
+                ? "bg-primary/10 text-primary"
+                : "text-text-muted hover:text-text-secondary"
+                }`}
             >
               <Grid3X3 className="w-4 h-4" />
             </button>
             <button
               onClick={() => setViewMode("list")}
-              className={`p-1.5 rounded-lg transition-colors ${
-                viewMode === "list"
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:text-text-secondary"
-              }`}
+              className={`p-1.5 rounded-lg transition-colors ${viewMode === "list"
+                ? "bg-primary/10 text-primary"
+                : "text-text-muted hover:text-text-secondary"
+                }`}
             >
               <LayoutList className="w-4 h-4" />
             </button>
@@ -187,11 +168,10 @@ function GarageContent() {
                   <button
                     key={make}
                     onClick={() => setSelectedMake(make)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                      selectedMake === make
-                        ? "bg-primary text-white"
-                        : "bg-surface-hover text-text-secondary hover:bg-border"
-                    }`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${selectedMake === make
+                      ? "bg-primary text-white"
+                      : "bg-surface-hover text-text-secondary hover:bg-border"
+                      }`}
                   >
                     {make}
                   </button>

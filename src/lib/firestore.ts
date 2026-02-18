@@ -89,7 +89,7 @@ export async function createPost(post: {
   authorPhoto: string;
   content: string;
   images: string[];
-  carTag?: { make: string; model: string; year: number };
+  carTag?: { make: string; model: string; year: number; carId?: string };
 }) {
   const firestore = ensureDb();
   const { carTag, ...rest } = post;
@@ -151,22 +151,22 @@ export function subscribeComments(
   return onSnapshot(q, (snap) => {
     const comments = snap.docs.map((d) => {
       const data = d.data();
-    return {
-      id: d.id,
-      postId,
-      authorId: data.authorId,
-      authorName: data.authorName,
-      authorPhoto: data.authorPhoto,
-      content: data.content,
-      likes: data.likesCount || 0,
-      replyTo: data.replyTo || undefined,
-      replyToName: data.replyToName || undefined,
-      createdAt: tsToDate(data.createdAt),
-      authorCarTag: data.authorCarTag || undefined,
-    } as Comment;
+      return {
+        id: d.id,
+        postId,
+        authorId: data.authorId,
+        authorName: data.authorName,
+        authorPhoto: data.authorPhoto,
+        content: data.content,
+        likes: data.likesCount || 0,
+        replyTo: data.replyTo || undefined,
+        replyToName: data.replyToName || undefined,
+        createdAt: tsToDate(data.createdAt),
+        authorCarTag: data.authorCarTag || undefined,
+      } as Comment;
+    });
+    callback(comments);
   });
-  callback(comments);
-});
 }
 
 export async function addComment(
@@ -178,7 +178,7 @@ export async function addComment(
     content: string;
     replyTo?: string;
     replyToName?: string;
-    authorCarTag?: { make: string; model: string; year: number };
+    authorCarTag?: { make: string; model: string; year: number; carId?: string };
   }
 ) {
   const firestore = ensureDb();

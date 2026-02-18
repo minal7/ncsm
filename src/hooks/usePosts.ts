@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import {
@@ -17,25 +17,46 @@ import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { mockPosts } from "@/lib/mock-data";
 import type { Post } from "@/types";
+import { useCars } from "@/hooks/useCars";
 
 export function usePosts() {
   const { user, isDemoMode } = useAuth();
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [rawPosts, setRawPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Set<string>>(new Set());
   const useFirebase = isConfigured && !isDemoMode && !!user;
+  const { cars } = useCars();
+
+  // Enrich posts: fill in carTag.carId from loaded cars when missing
+  const posts = useMemo(() => {
+    if (cars.length === 0) return rawPosts;
+    return rawPosts.map((post) => {
+      if (post.carTag && !post.carTag.carId) {
+        const match = cars.find(
+          (c) =>
+            c.year === post.carTag!.year &&
+            c.make === post.carTag!.make &&
+            c.model === post.carTag!.model
+        );
+        if (match) {
+          return { ...post, carTag: { ...post.carTag, carId: match.id } };
+        }
+      }
+      return post;
+    });
+  }, [rawPosts, cars]);
 
   useEffect(() => {
     if (!useFirebase) {
-      setPosts(mockPosts);
+      setRawPosts(mockPosts);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     const unsub = subscribePosts((newPosts) => {
-      setPosts(newPosts);
+      setRawPosts(newPosts);
       setLoading(false);
     });
     return () => unsub();
@@ -55,7 +76,7 @@ export function usePosts() {
 
     getUserLikedPostIds(user.uid).then((ids) => {
       setLikedPostIds(new Set(ids));
-    }).catch(() => {});
+    }).catch(() => { });
   }, [useFirebase, user]);
 
   const addPost = useCallback(
@@ -74,7 +95,7 @@ export function usePosts() {
           isLiked: false,
           createdAt: new Date(),
         };
-        setPosts((prev) => [newPost, ...prev]);
+        setRawPosts((prev) => [newPost, ...prev]);
         return;
       }
       await createPost({
@@ -92,7 +113,7 @@ export function usePosts() {
   const likePost = useCallback(
     async (postId: string): Promise<boolean> => {
       if (!useFirebase || !user) {
-        setPosts((prev) =>
+        setRawPosts((prev) =>
           prev.map((p) =>
             p.id === postId
               ? { ...p, isLiked: !p.isLiked, likes: p.isLiked ? p.likes - 1 : p.likes + 1 }
@@ -150,7 +171,7 @@ export function usePosts() {
   const removePost = useCallback(
     async (postId: string) => {
       if (!useFirebase || !user || !db) {
-        setPosts((prev) => prev.filter((p) => p.id !== postId));
+        setRawPosts((prev) => prev.filter((p) => p.id !== postId));
         return;
       }
       await deleteDoc(doc(db, "posts", postId));

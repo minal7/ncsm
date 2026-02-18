@@ -46,7 +46,7 @@ export default function SettingsPage() {
       } else {
         setDisplayCarId("");
       }
-    }).catch(() => {});
+    }).catch(() => { });
   }, [useFirebase, user?.uid, userCars.length]);
 
   const handleDisplayCarChange = async (carId: string) => {
@@ -61,7 +61,7 @@ export default function SettingsPage() {
       const car = userCars.find((c) => c.id === carId);
       if (car) {
         await createOrUpdateUser(user.uid, {
-          displayCar: { make: car.make, model: car.model, year: car.year },
+          displayCar: { make: car.make, model: car.model, year: car.year, carId: car.id },
         });
       }
     } finally {

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import { subscribeComments, addComment, getUser } from "@/lib/firestore";
 import { mockComments } from "@/lib/mock-data";
 import type { Comment } from "@/types";
+import { useCars } from "@/hooks/useCars";
 
 function matchPending(server: Comment, pending: Comment): boolean {
   return (
@@ -21,6 +22,26 @@ export function useComments(postId: string) {
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const pendingRef = useRef<Comment[]>([]);
+  const { cars } = useCars();
+
+  // Enrich comments: fill in authorCarTag.carId from loaded cars when missing
+  const enrichedComments = useMemo(() => {
+    if (cars.length === 0) return comments;
+    return comments.map((comment) => {
+      if (comment.authorCarTag && !comment.authorCarTag.carId) {
+        const match = cars.find(
+          (c) =>
+            c.year === comment.authorCarTag!.year &&
+            c.make === comment.authorCarTag!.make &&
+            c.model === comment.authorCarTag!.model
+        );
+        if (match) {
+          return { ...comment, authorCarTag: { ...comment.authorCarTag, carId: match.id } };
+        }
+      }
+      return comment;
+    });
+  }, [comments, cars]);
 
   useEffect(() => {
     if (!useFirebase) {
@@ -67,7 +88,7 @@ export function useComments(postId: string) {
         return;
       }
 
-      let authorCarTag: { make: string; model: string; year: number } | undefined;
+      let authorCarTag: { make: string; model: string; year: number; carId?: string } | undefined;
       try {
         const profile = await getUser(user.uid);
         authorCarTag = profile?.displayCar;
@@ -95,5 +116,5 @@ export function useComments(postId: string) {
     [useFirebase, user, postId]
   );
 
-  return { comments, loading, postComment };
+  return { comments: enrichedComments, loading, postComment };
 }

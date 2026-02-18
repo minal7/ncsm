@@ -31,8 +31,8 @@ export function PostCard({ post, onDelete }: PostCardProps) {
 
   useEffect(() => {
     if (useFirebase && user) {
-      checkLiked("posts", post.id, user.uid).then(setLiked).catch(() => {});
-      checkBookmarked(user.uid, post.id).then(setSaved).catch(() => {});
+      checkLiked("posts", post.id, user.uid).then(setLiked).catch(() => { });
+      checkBookmarked(user.uid, post.id).then(setSaved).catch(() => { });
     }
   }, [useFirebase, user, post.id]);
 
@@ -88,7 +88,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
           <div className="flex items-center gap-2 flex-wrap">
             <Link href={`/user/${post.authorId}`} className="font-semibold text-sm text-text-primary truncate hover:underline">{post.authorName}</Link>
             {post.carTag && (
-              <Link href={`/garage?car=${encodeURIComponent(`${post.carTag.year} ${post.carTag.make} ${post.carTag.model}`)}`}
+              <Link href={post.carTag.carId ? `/garage/${post.carTag.carId}` : `/garage?car=${encodeURIComponent(`${post.carTag.year} ${post.carTag.make} ${post.carTag.model}`)}`}
                 className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20 transition-colors">
                 <Tag className="w-2.5 h-2.5" />{post.carTag.year} {post.carTag.make} {post.carTag.model}
               </Link>

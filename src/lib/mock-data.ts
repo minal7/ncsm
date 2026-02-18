@@ -320,7 +320,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1632245889029-e406faaa34cd?w=800&q=80",
     ],
-    carTag: { make: "Toyota", model: "Supra MK4", year: 1994 },
+    carTag: { make: "Toyota", model: "Supra MK4", year: 1994, carId: "c1" },
     likes: 89,
     comments: 23,
     isLiked: false,
@@ -336,7 +336,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80",
     ],
-    carTag: { make: "Ford", model: "Mustang GT500", year: 1967 },
+    carTag: { make: "Ford", model: "Mustang GT500", year: 1967, carId: "c3" },
     likes: 234,
     comments: 56,
     isLiked: true,
@@ -352,7 +352,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=800&q=80",
     ],
-    carTag: { make: "Subaru", model: "WRX STI", year: 2006 },
+    carTag: { make: "Subaru", model: "WRX STI", year: 2006, carId: "c5" },
     likes: 67,
     comments: 18,
     isLiked: false,
@@ -368,7 +368,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=800&q=80",
     ],
-    carTag: { make: "Porsche", model: "911 Carrera S", year: 2022 },
+    carTag: { make: "Porsche", model: "911 Carrera S", year: 2022, carId: "c8" },
     likes: 156,
     comments: 34,
     isLiked: true,
@@ -384,7 +384,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1583121274602-3e2820c69888?w=800&q=80",
     ],
-    carTag: { make: "Chevrolet", model: "Impala", year: 1964 },
+    carTag: { make: "Chevrolet", model: "Impala", year: 1964, carId: "c6" },
     likes: 198,
     comments: 42,
     isLiked: false,
@@ -400,7 +400,7 @@ export const mockPosts: Post[] = [
     images: [
       "https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=800&q=80",
     ],
-    carTag: { make: "Dodge", model: "Challenger SRT Hellcat", year: 2023 },
+    carTag: { make: "Dodge", model: "Challenger SRT Hellcat", year: 2023, carId: "c7" },
     likes: 312,
     comments: 67,
     isLiked: true,
