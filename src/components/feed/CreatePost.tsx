@@ -17,6 +17,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [submitError, setSubmitError] = useState("");
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -34,6 +35,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
   const handleSubmit = async () => {
     if (!content.trim() || isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError("");
     try {
       let imageUrls: string[] = [];
       if (imageFiles.length > 0) {
@@ -45,6 +47,9 @@ export function CreatePost({ onPost }: CreatePostProps) {
       setContent("");
       setImageFiles([]);
       setImagePreviews([]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to upload images right now.";
+      setSubmitError(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -97,6 +102,9 @@ export function CreatePost({ onPost }: CreatePostProps) {
               {isSubmitting ? "Posting..." : uploading ? "Uploading..." : "Post"}
             </button>
           </div>
+          {submitError && (
+            <div className="mt-2 text-xs text-danger">{submitError}</div>
+          )}
         </div>
       </div>
     </div>

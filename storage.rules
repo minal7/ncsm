@@ -1,0 +1,34 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isImageUpload() {
+      return request.resource != null
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    match /{allPaths=**} {
+      allow read: if true;
+    }
+
+    match /avatars/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+    }
+
+    match /posts/{all=**} {
+      allow write: if isAuth() && isImageUpload();
+    }
+
+    match /cars/{all=**} {
+      allow write: if isAuth() && isImageUpload();
+    }
+
+    match /messages/{all=**} {
+      allow write: if isAuth() && isImageUpload();
+    }
+  }
+}

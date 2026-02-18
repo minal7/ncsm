@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { X, Upload, Plus, Trash2, Sparkles, Loader2, Image as ImageIcon } from "lucide-react";
+import { X, Upload, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 
 interface AddCarModalProps {
   isOpen: boolean;
@@ -37,6 +37,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [generatingDesc, setGeneratingDesc] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { upload, uploading } = useImageUpload();
 
@@ -95,6 +96,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
 
   const handleSubmit = async () => {
     setSubmitting(true);
+    setSubmitError("");
     try {
       let imageUrls: string[] = [];
       if (imageFiles.length > 0) {
@@ -108,6 +110,9 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
       setImagePreviews([]);
       setStep(1);
       onClose();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to upload car photos.";
+      setSubmitError(message);
     } finally {
       setSubmitting(false);
     }
@@ -281,6 +286,10 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
             </>
           )}
         </div>
+
+        {submitError && (
+          <div className="px-5 pb-1 text-xs text-danger">{submitError}</div>
+        )}
 
         <div className="p-5 border-t border-border flex gap-2">
           {step > 1 && (

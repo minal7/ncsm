@@ -3,10 +3,21 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeCarComments, addCarComment, getUser } from "@/lib/firestore";
+import {
+  subscribeCarComments,
+  addCarComment,
+  createNotification,
+  getUser,
+} from "@/lib/firestore";
 import type { Comment } from "@/types";
 
-export function useCarComments(carId: string) {
+type CarOwnerMeta = {
+  id: string;
+  name: string;
+  photo: string;
+};
+
+export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
   const { user, isDemoMode } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,8 +75,39 @@ export function useCarComments(carId: string) {
         replyToName,
         authorCarTag,
       });
+
+      const actorId = user.uid;
+      const actorName = user.displayName || "User";
+      const actorPhoto = user.photoURL || "";
+      const parentComment = replyTo
+        ? comments.find((comment) => comment.id === replyTo)
+        : undefined;
+
+      if (replyTo && parentComment && parentComment.authorId !== actorId) {
+        createNotification({
+          userId: parentComment.authorId,
+          type: "comment",
+          actorId,
+          actorName,
+          actorPhoto,
+          message: "replied to your car comment",
+          targetUrl: `/garage/${carId}/thread/${parentComment.id}`,
+        }).catch(() => {});
+      }
+
+      if (carOwner && carOwner.id !== actorId && (!parentComment || carOwner.id !== parentComment.authorId)) {
+        createNotification({
+          userId: carOwner.id,
+          type: "comment",
+          actorId,
+          actorName,
+          actorPhoto,
+          message: replyTo ? "replied in comments on your car" : "commented on your car",
+          targetUrl: `/garage/${carId}`,
+        }).catch(() => {});
+      }
     },
-    [useFirebase, user, carId]
+    [useFirebase, user, carId, comments, carOwner]
   );
 
   return { comments, loading, postComment };

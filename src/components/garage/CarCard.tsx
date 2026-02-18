@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Car } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification } from "@/lib/firestore";
 import {
   Heart,
   Gauge,
@@ -41,6 +41,17 @@ export function CarCard({ car }: CarCardProps) {
       });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
+      if (nowLiked && car.ownerId !== user.uid) {
+        createNotification({
+          userId: car.ownerId,
+          type: "like",
+          actorId: user.uid,
+          actorName: user.displayName || "User",
+          actorPhoto: user.photoURL || "",
+          message: "liked your car",
+          targetUrl: `/garage/${car.id}`,
+        }).catch(() => {});
+      }
     } else {
       setLiked(!liked);
       setLikeCount(liked ? likeCount - 1 : likeCount + 1);

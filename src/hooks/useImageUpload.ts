@@ -10,6 +10,12 @@ export function useImageUpload() {
 
   const upload = useCallback(
     async (file: File, path: string): Promise<string> => {
+      if (!file.type.startsWith("image/")) {
+        throw new Error("Only image uploads are supported.");
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error("Images must be 10MB or smaller.");
+      }
       if (!isConfigured) {
         return URL.createObjectURL(file);
       }

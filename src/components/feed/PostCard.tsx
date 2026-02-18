@@ -5,7 +5,13 @@ import Link from "next/link";
 import { Post } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, toggleBookmark, checkBookmarked } from "@/lib/firestore";
+import {
+  toggleLike,
+  checkLiked,
+  toggleBookmark,
+  checkBookmarked,
+  createNotification,
+} from "@/lib/firestore";
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Tag, Trash2, Flag, Link2, ExternalLink } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { CommentSection } from "./CommentSection";
@@ -52,6 +58,17 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
+      if (nowLiked && post.authorId !== user.uid) {
+        createNotification({
+          userId: post.authorId,
+          type: "like",
+          actorId: user.uid,
+          actorName: user.displayName || "User",
+          actorPhoto: user.photoURL || "",
+          message: "liked your post",
+          targetUrl: `/post/${post.id}`,
+        }).catch(() => {});
+      }
     } else {
       setLiked(!liked);
       setLikeCount(liked ? likeCount - 1 : likeCount + 1);
@@ -180,7 +197,15 @@ export function PostCard({ post, onDelete }: PostCardProps) {
           </div>
         </div>
       )}
-      <CommentSection postId={post.id} commentCount={post.comments} />
+      <CommentSection
+        postId={post.id}
+        commentCount={post.comments}
+        postAuthor={{
+          id: post.authorId,
+          name: post.authorName,
+          photo: post.authorPhoto,
+        }}
+      />
     </article>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { createOrUpdateUser } from "@/lib/firestore";
@@ -26,6 +26,13 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    setFormData(currentData);
+    setAvatarFile(null);
+    setAvatarPreview(null);
+  }, [currentData, isOpen]);
 
   if (!isOpen) return null;
 
@@ -38,6 +45,7 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
 
   const handleSave = async () => {
     setSaving(true);
+    setSaveError("");
     try {
       let photoURL = formData.photoURL;
       if (avatarFile) {
@@ -54,6 +62,9 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
       }
       onSave(updatedData);
       onClose();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to update profile.";
+      setSaveError(message);
     } finally {
       setSaving(false);
     }
@@ -114,6 +125,7 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
             {uploading ? "Uploading..." : saving ? "Saving..." : "Save Changes"}
           </button>
         </div>
+        {saveError && <div className="px-5 pb-4 text-xs text-danger">{saveError}</div>}
       </div>
     </div>
   );

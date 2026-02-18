@@ -106,8 +106,21 @@ export function onAuthChanged(callback: (user: User | null) => void) {
 
 export async function uploadImage(file: File, path: string): Promise<string> {
   if (!storage) throw new Error("Firebase Storage is not configured.");
+  const lowerName = file.name.toLowerCase();
+  const inferredType =
+    file.type ||
+    (lowerName.endsWith(".png")
+      ? "image/png"
+      : lowerName.endsWith(".webp")
+      ? "image/webp"
+      : lowerName.endsWith(".gif")
+      ? "image/gif"
+      : "image/jpeg");
   const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file);
+  await uploadBytes(storageRef, file, {
+    contentType: inferredType,
+    cacheControl: "public,max-age=31536000",
+  });
   return getDownloadURL(storageRef);
 }
 

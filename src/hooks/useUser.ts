@@ -9,6 +9,7 @@ import {
   createOrUpdateUser,
   subscribeFollowers,
   subscribeFollowing,
+  createNotification,
 } from "@/lib/firestore";
 import { mockUsers, mockCars, mockPosts } from "@/lib/mock-data";
 import type { User, Car, Post, FollowRelation } from "@/types";
@@ -113,6 +114,17 @@ export function useUserProfile(uid: string) {
         followedPhoto: profile.photoURL || "",
       });
       setIsFollowing(serverResult);
+      if (serverResult) {
+        createNotification({
+          userId: uid,
+          type: "follow",
+          actorId: currentUser.uid,
+          actorName: currentUser.displayName || "User",
+          actorPhoto: currentUser.photoURL || "",
+          message: "started following you",
+          targetUrl: `/user/${currentUser.uid}`,
+        }).catch(() => {});
+      }
     } finally {
       toggledFollowRef.current = false;
       setFollowBusy(false);

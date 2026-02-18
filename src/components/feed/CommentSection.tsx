@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useComments } from "@/hooks/useComments";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked } from "@/lib/firestore";
+import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
+import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import { Heart, Send, ChevronDown, ChevronUp, X, Tag } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Comment } from "@/types";
@@ -13,16 +14,25 @@ import type { Comment } from "@/types";
 interface CommentSectionProps {
   postId: string;
   commentCount: number;
+  postAuthor?: {
+    id: string;
+    name: string;
+    photo: string;
+  };
 }
+
+const MAX_INLINE_DEPTH = 3; // 0..3 = 4 levels shown inline
 
 function CommentLikeButton({
   postId,
   commentId,
   initialCount,
+  targetAuthor,
 }: {
   postId: string;
   commentId: string;
   initialCount: number;
+  targetAuthor: { id: string; name: string; photo: string };
 }) {
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
@@ -47,6 +57,17 @@ function CommentLikeButton({
       });
       setLiked(nowLiked);
       setCount((c) => (nowLiked ? c + 1 : c - 1));
+      if (nowLiked && targetAuthor.id !== user.uid) {
+        createNotification({
+          userId: targetAuthor.id,
+          type: "like",
+          actorId: user.uid,
+          actorName: user.displayName || "User",
+          actorPhoto: user.photoURL || "",
+          message: "liked your comment",
+          targetUrl: `/post/${postId}/thread/${commentId}`,
+        }).catch(() => {});
+      }
     } else {
       setLiked(!liked);
       setCount((c) => (liked ? c - 1 : c + 1));
@@ -64,40 +85,6 @@ function CommentLikeButton({
       {count > 0 ? count : "Like"}
     </button>
   );
-}
-
-function safeCommentTime(c: Comment): number {
-  const t = c.createdAt;
-  if (t instanceof Date) return t.getTime();
-  if (
-    t &&
-    typeof t === "object" &&
-    "seconds" in t &&
-    typeof (t as { seconds: number }).seconds === "number"
-  ) {
-    return (t as { seconds: number }).seconds * 1000;
-  }
-  return 0;
-}
-
-function useThreadedComments(comments: Comment[]) {
-  return useMemo(() => {
-    const roots = comments
-      .filter((c) => !c.replyTo)
-      .sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
-    const byParent = new Map<string, Comment[]>();
-    for (const c of comments) {
-      if (c.replyTo) {
-        const list = byParent.get(c.replyTo) ?? [];
-        list.push(c);
-        byParent.set(c.replyTo, list);
-      }
-    }
-    for (const list of byParent.values()) {
-      list.sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
-    }
-    return { roots, byParent };
-  }, [comments]);
 }
 
 function CommentFlairTag({ comment }: { comment: Comment }) {
@@ -136,6 +123,8 @@ function ThreadNode({
   const avatarClass = depth === 0 ? "w-7 h-7" : "w-6 h-6";
   const replyContainerClass =
     depth >= 2 ? "space-y-2 mt-2" : "ml-6 pl-3 border-l-2 border-border space-y-2";
+  const hideDeeper = depth >= MAX_INLINE_DEPTH;
+  const remainingCount = hideDeeper ? countDescendants(comment.id, byParent) : 0;
 
   return (
     <div className="space-y-2">
@@ -170,6 +159,7 @@ function ThreadNode({
               postId={postId}
               commentId={comment.id}
               initialCount={comment.likes}
+              targetAuthor={{ id: comment.authorId, name: comment.authorName, photo: comment.authorPhoto }}
             />
             <button
               onClick={() => onReply(comment.id, comment.authorName)}
@@ -181,7 +171,7 @@ function ThreadNode({
         </div>
       </div>
 
-      {replies.length > 0 && (
+      {replies.length > 0 && !hideDeeper && (
         <div className={replyContainerClass}>
           {replies.map((reply) => (
             <ThreadNode
@@ -195,21 +185,32 @@ function ThreadNode({
           ))}
         </div>
       )}
+
+      {hideDeeper && remainingCount > 0 && (
+        <div className="ml-8">
+          <Link
+            href={`/post/${postId}/thread/${comment.id}`}
+            className="inline-flex text-[11px] font-medium text-primary hover:underline"
+          >
+            View {remainingCount} more repl{remainingCount === 1 ? "y" : "ies"} in thread
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
 
-export function CommentSection({ postId, commentCount }: CommentSectionProps) {
+export function CommentSection({ postId, commentCount, postAuthor }: CommentSectionProps) {
   const { user } = useAuth();
   const [expanded, setExpanded] = useState(false);
-  const { comments, postComment } = useComments(postId);
+  const { comments, postComment } = useComments(postId, postAuthor);
   const [newComment, setNewComment] = useState("");
   const [replyingTo, setReplyingTo] = useState<{
     id: string;
     name: string;
   } | null>(null);
 
-  const { roots, byParent } = useThreadedComments(comments);
+  const { roots, byParent } = useMemo(() => buildCommentIndex(comments), [comments]);
 
   const handleSubmit = async () => {
     if (!newComment.trim()) return;

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeComments, addComment, getUser } from "@/lib/firestore";
+import { subscribeComments, addComment, createNotification, getUser } from "@/lib/firestore";
 import { mockComments } from "@/lib/mock-data";
 import type { Comment } from "@/types";
 import { useCars } from "@/hooks/useCars";
@@ -16,7 +16,13 @@ function matchPending(server: Comment, pending: Comment): boolean {
   );
 }
 
-export function useComments(postId: string) {
+type PostAuthorMeta = {
+  id: string;
+  name: string;
+  photo: string;
+};
+
+export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
   const { user, isDemoMode } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,8 +118,39 @@ export function useComments(postId: string) {
         replyToName,
         authorCarTag,
       });
+
+      const actorId = user.uid;
+      const actorName = user.displayName || "User";
+      const actorPhoto = user.photoURL || "";
+      const parentComment = replyTo
+        ? comments.find((comment) => comment.id === replyTo)
+        : undefined;
+
+      if (replyTo && parentComment && parentComment.authorId !== actorId) {
+        createNotification({
+          userId: parentComment.authorId,
+          type: "comment",
+          actorId,
+          actorName,
+          actorPhoto,
+          message: "replied to your comment",
+          targetUrl: `/post/${postId}/thread/${parentComment.id}`,
+        }).catch(() => {});
+      }
+
+      if (postAuthor && postAuthor.id !== actorId && (!parentComment || postAuthor.id !== parentComment.authorId)) {
+        createNotification({
+          userId: postAuthor.id,
+          type: "comment",
+          actorId,
+          actorName,
+          actorPhoto,
+          message: replyTo ? "replied in your post" : "commented on your post",
+          targetUrl: `/post/${postId}`,
+        }).catch(() => {});
+      }
     },
-    [useFirebase, user, postId]
+    [useFirebase, user, postId, comments, postAuthor]
   );
 
   return { comments: enrichedComments, loading, postComment };

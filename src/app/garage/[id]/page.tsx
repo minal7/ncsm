@@ -5,11 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, getUser } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification, getUser } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
+import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import type { Comment } from "@/types";
 import {
   ArrowLeft,
@@ -30,7 +31,19 @@ import {
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 
-function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: string; commentId: string; initialCount: number }) {
+const MAX_INLINE_DEPTH = 3;
+
+function CarCommentLikeButton({
+  carId,
+  commentId,
+  initialCount,
+  targetAuthor,
+}: {
+  carId: string;
+  commentId: string;
+  initialCount: number;
+  targetAuthor: { id: string; name: string; photo: string };
+}) {
   const { user, isDemoMode } = useAuth();
   const fbActive = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
@@ -52,6 +65,17 @@ function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: strin
           });
           setLiked(nowLiked);
           setCount((c) => (nowLiked ? c + 1 : c - 1));
+          if (nowLiked && targetAuthor.id !== user.uid) {
+            createNotification({
+              userId: targetAuthor.id,
+              type: "like",
+              actorId: user.uid,
+              actorName: user.displayName || "User",
+              actorPhoto: user.photoURL || "",
+              message: "liked your car comment",
+              targetUrl: `/garage/${carId}/thread/${commentId}`,
+            }).catch(() => {});
+          }
         } else {
           setLiked(!liked);
           setCount((c) => (liked ? c - 1 : c + 1));
@@ -63,15 +87,6 @@ function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: strin
       {count > 0 ? count : "Like"}
     </button>
   );
-}
-
-function safeCommentTime(comment: { createdAt: unknown }): number {
-  const t = comment.createdAt;
-  if (t instanceof Date) return t.getTime();
-  if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
-    return (t as { seconds: number }).seconds * 1000;
-  }
-  return 0;
 }
 
 function CommentFlairTag({ comment }: { comment: Comment }) {
@@ -107,6 +122,8 @@ function CarCommentThreadNode({
   onReply: (id: string, name: string) => void;
 }) {
   const replies = byParent.get(comment.id) ?? [];
+  const hideDeeper = depth >= MAX_INLINE_DEPTH;
+  const remainingCount = hideDeeper ? countDescendants(comment.id, byParent) : 0;
   const replyContainerClass =
     depth >= 2 ? "space-y-3 mt-2" : "ml-8 pl-4 border-l-2 border-border space-y-3";
   return (
@@ -129,7 +146,12 @@ function CarCommentThreadNode({
           </div>
           <p className="text-sm text-text-secondary mt-0.5">{comment.content}</p>
           <div className="flex items-center gap-3 mt-1">
-            <CarCommentLikeButton carId={carId} commentId={comment.id} initialCount={comment.likes} />
+            <CarCommentLikeButton
+              carId={carId}
+              commentId={comment.id}
+              initialCount={comment.likes}
+              targetAuthor={{ id: comment.authorId, name: comment.authorName, photo: comment.authorPhoto }}
+            />
             <button
               onClick={() => onReply(comment.id, comment.authorName)}
               className="text-xs text-text-muted hover:text-text-secondary transition-colors"
@@ -139,7 +161,7 @@ function CarCommentThreadNode({
           </div>
         </div>
       </div>
-      {replies.length > 0 && (
+      {replies.length > 0 && !hideDeeper && (
         <div className={replyContainerClass}>
           {replies.map((reply) => (
             <CarCommentThreadNode
@@ -151,6 +173,13 @@ function CarCommentThreadNode({
               onReply={onReply}
             />
           ))}
+        </div>
+      )}
+      {hideDeeper && remainingCount > 0 && (
+        <div className="ml-8">
+          <Link href={`/garage/${carId}/thread/${comment.id}`} className="text-xs font-medium text-primary hover:underline">
+            View {remainingCount} more repl{remainingCount === 1 ? "y" : "ies"} in thread
+          </Link>
         </div>
       )}
     </div>
@@ -166,7 +195,16 @@ export default function CarDetailPage() {
   const car = cars.find((c) => c.id === params.id);
 
   const carId = car?.id || (params.id as string);
-  const { comments, postComment } = useCarComments(carId);
+  const { comments, postComment } = useCarComments(
+    carId,
+    car
+      ? {
+          id: car.ownerId,
+          name: car.ownerName,
+          photo: car.ownerPhoto,
+        }
+      : undefined
+  );
   const { startConversation } = useConversations();
   const ownerProfile = useUserProfile(car?.ownerId || "");
 
@@ -207,23 +245,10 @@ export default function CarDetailPage() {
     };
   }, [useFirebase, user?.uid]);
 
-  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
-    const roots = comments
-      .filter((c) => !c.replyTo)
-      .sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
-    const byParent = new Map<string, Comment[]>();
-    for (const c of comments) {
-      if (c.replyTo) {
-        const list = byParent.get(c.replyTo) ?? [];
-        list.push(c);
-        byParent.set(c.replyTo, list);
-      }
-    }
-    for (const list of byParent.values()) {
-      list.sort((a, b) => safeCommentTime(a) - safeCommentTime(b));
-    }
-    return { roots, byParent };
-  }, [comments]);
+  const { roots: rootComments, byParent: repliesByParent } = useMemo(
+    () => buildCommentIndex(comments),
+    [comments]
+  );
 
   if (!car) {
     return (
@@ -248,6 +273,17 @@ export default function CarDetailPage() {
       });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
+      if (nowLiked && car.ownerId !== user.uid) {
+        createNotification({
+          userId: car.ownerId,
+          type: "like",
+          actorId: user.uid,
+          actorName: user.displayName || "User",
+          actorPhoto: user.photoURL || "",
+          message: "liked your car",
+          targetUrl: `/garage/${car.id}`,
+        }).catch(() => {});
+      }
     } else {
       setLiked(!liked);
       setLikeCount(liked ? likeCount - 1 : likeCount + 1);

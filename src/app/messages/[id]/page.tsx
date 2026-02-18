@@ -97,6 +97,22 @@ function getCallErrorMessage(err: unknown, mode: "start" | "answer"): string {
     : "Unable to answer call.";
 }
 
+async function attachStreamToElement(
+  element: HTMLMediaElement | null,
+  stream: MediaStream | null,
+  muted: boolean
+) {
+  if (!element) return;
+  element.srcObject = stream;
+  element.muted = muted;
+  if (!stream) return;
+  try {
+    await element.play();
+  } catch {
+    // Some mobile browsers delay autoplay; keep stream attached and retry on user gesture.
+  }
+}
+
 export default function ConversationPage() {
   const params = useParams();
   const router = useRouter();
@@ -116,6 +132,7 @@ export default function ConversationPage() {
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [callError, setCallError] = useState<string>("");
+  const [uploadError, setUploadError] = useState("");
   const [isCallConnecting, setIsCallConnecting] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -126,6 +143,7 @@ export default function ConversationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const callDocUnsubRef = useRef<(() => void) | null>(null);
   const remoteCandidatesUnsubRef = useRef<(() => void) | null>(null);
   const currentUserId = user?.uid || "1";
@@ -153,6 +171,10 @@ export default function ConversationPage() {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
     }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach((track) => track.stop());
+      remoteStreamRef.current = null;
+    }
     setLocalStream(null);
     setRemoteStream(null);
     setActiveCall(null);
@@ -165,18 +187,12 @@ export default function ConversationPage() {
   }, [cleanupCall]);
 
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStream;
-    }
+    attachStreamToElement(localVideoRef.current, localStream, true);
   }, [localStream]);
 
   useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-    }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = remoteStream;
-    }
+    attachStreamToElement(remoteVideoRef.current, remoteStream, true);
+    attachStreamToElement(remoteAudioRef.current, remoteStream, false);
   }, [remoteStream]);
 
   useEffect(() => {
@@ -216,10 +232,19 @@ export default function ConversationPage() {
       onLocalCandidate: (candidate: RTCIceCandidateInit) => void
     ) => {
       const pc = new RTCPeerConnection(RTC_CONFIG);
+      remoteStreamRef.current = new MediaStream();
+      setRemoteStream(remoteStreamRef.current);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       pc.ontrack = (event) => {
-        const streamValue = event.streams[0];
-        if (streamValue) setRemoteStream(streamValue);
+        const activeRemote = remoteStreamRef.current ?? new MediaStream();
+        remoteStreamRef.current = activeRemote;
+        if (!activeRemote.getTracks().some((track) => track.id === event.track.id)) {
+          activeRemote.addTrack(event.track);
+        }
+        // Force state update when new tracks are attached so video/audio elements rebind reliably.
+        const nextRemote = new MediaStream(activeRemote.getTracks());
+        remoteStreamRef.current = nextRemote;
+        setRemoteStream(nextRemote);
       };
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
@@ -384,9 +409,13 @@ export default function ConversationPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setSendingImage(true);
+    setUploadError("");
     try {
       const url = await upload(file, `messages/${convId}`);
       await sendMessage({ attachmentUrl: url, attachmentType: "image" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to upload image.";
+      setUploadError(message);
     } finally {
       setSendingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -469,16 +498,24 @@ export default function ConversationPage() {
               <PhoneOff className="w-3.5 h-3.5" /> End
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video rounded-lg bg-black/80 object-cover" />
-            {activeCall.type === "video" ? (
-              <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video rounded-lg bg-black/80 object-cover" />
-            ) : (
-              <div className="w-full aspect-video rounded-lg bg-surface-hover border border-border flex items-center justify-center text-sm text-text-muted">
-                Audio call connected
+          {activeCall.type === "video" ? (
+            <div className="relative rounded-xl overflow-hidden border border-border bg-black/80">
+              <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video object-cover" />
+              <div className="absolute bottom-3 right-3 w-28 sm:w-32 rounded-lg overflow-hidden border border-white/30 bg-black/80 shadow-lg">
+                <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video object-cover" />
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border bg-surface-hover px-4 py-8 text-center">
+              <img
+                src={conversation.participantPhoto || "https://api.dicebear.com/9.x/avataaars/svg?seed=Caller"}
+                alt={conversation.participantName}
+                className="w-16 h-16 rounded-full object-cover mx-auto mb-3 ring-2 ring-border"
+              />
+              <div className="text-sm font-medium text-text-primary">{conversation.participantName}</div>
+              <div className="text-xs text-text-muted mt-1">Voice call connected</div>
+            </div>
+          )}
           <audio ref={remoteAudioRef} autoPlay />
         </div>
       )}
@@ -538,6 +575,9 @@ export default function ConversationPage() {
             <Send className="w-4 h-4" />
           </button>
         </div>
+        {uploadError && (
+          <div className="mt-2 text-xs text-danger">{uploadError}</div>
+        )}
       </div>
     </div>
   );
