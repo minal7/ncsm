@@ -54,7 +54,11 @@ export function useEvents() {
         );
         return;
       }
-      await rsvpEvent(eventId, user.uid, data);
+      await rsvpEvent(eventId, user.uid, {
+        ...data,
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
     },
     [useFirebase, user]
   );

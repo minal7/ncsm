@@ -133,7 +133,10 @@ export function usePosts() {
         const post = posts.find((p) => p.id === postId);
         return !post?.isLiked;
       }
-      const nowLiked = await toggleLike("posts", postId, user.uid);
+      const nowLiked = await toggleLike("posts", postId, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
       setLikedPostIds((prev) => {
         const next = new Set(prev);
         if (nowLiked) next.add(postId);

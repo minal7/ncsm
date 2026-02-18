@@ -46,7 +46,10 @@ export function PostCard({ post, onDelete }: PostCardProps) {
 
   const handleLike = async () => {
     if (useFirebase && user) {
-      const nowLiked = await toggleLike("posts", post.id, user.uid);
+      const nowLiked = await toggleLike("posts", post.id, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
     } else {

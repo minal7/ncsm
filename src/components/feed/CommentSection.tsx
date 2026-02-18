@@ -41,7 +41,10 @@ function CommentLikeButton({
 
   const handleLike = async () => {
     if (useFirebase && user) {
-      const nowLiked = await toggleLike(collectionPath, commentId, user.uid);
+      const nowLiked = await toggleLike(collectionPath, commentId, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
       setLiked(nowLiked);
       setCount((c) => (nowLiked ? c + 1 : c - 1));
     } else {
@@ -131,6 +134,8 @@ function ThreadNode({
 }) {
   const replies = byParent.get(comment.id) ?? [];
   const avatarClass = depth === 0 ? "w-7 h-7" : "w-6 h-6";
+  const replyContainerClass =
+    depth >= 2 ? "space-y-2 mt-2" : "ml-6 pl-3 border-l-2 border-border space-y-2";
 
   return (
     <div className="space-y-2">
@@ -177,7 +182,7 @@ function ThreadNode({
       </div>
 
       {replies.length > 0 && (
-        <div className="ml-6 pl-3 border-l-2 border-border space-y-2">
+        <div className={replyContainerClass}>
           {replies.map((reply) => (
             <ThreadNode
               key={reply.id}

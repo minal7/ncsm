@@ -36,12 +36,13 @@ export default function SettingsPage() {
     if (!useFirebase || !user) return;
     getUser(user.uid).then((profile) => {
       if (profile?.displayCar) {
-        const match = userCars.find(
-          (c) =>
-            c.year === profile.displayCar!.year &&
-            c.make === profile.displayCar!.make &&
-            c.model === profile.displayCar!.model
-        );
+        const match = userCars.find((c) => c.id === profile.displayCar?.carId) ||
+          userCars.find(
+            (c) =>
+              c.year === profile.displayCar!.year &&
+              c.make === profile.displayCar!.make &&
+              c.model === profile.displayCar!.model
+          );
         setDisplayCarId(match?.id ?? "");
       } else {
         setDisplayCarId("");
@@ -132,7 +133,7 @@ export default function SettingsPage() {
                     <select
                       value={displayCarId}
                       onChange={(e) => handleDisplayCarChange(e.target.value)}
-                      disabled={displayCarSaving}
+                      disabled={displayCarSaving || userCars.length === 0}
                       className="bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50 min-w-[140px]"
                     >
                       <option value="">None</option>
@@ -143,6 +144,14 @@ export default function SettingsPage() {
                       ))}
                     </select>
                     {displayCarSaving && <span className="text-xs text-text-muted">Saving…</span>}
+                  </div>
+                )}
+                {useFirebase && userCars.length === 0 && (
+                  <div className="p-3 bg-primary/5 border border-primary/20 rounded-xl">
+                    <p className="text-sm text-text-primary">Add a car to your garage to pick a flair.</p>
+                    <button onClick={() => router.push("/garage")} className="mt-2 text-xs font-medium text-primary hover:underline">
+                      Go to Garage
+                    </button>
                   </div>
                 )}
                 {isDemoMode && (

@@ -46,7 +46,10 @@ function CarCommentLikeButton({ carId, commentId, initialCount }: { carId: strin
     <button
       onClick={async () => {
         if (fbActive && user) {
-          const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid);
+          const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid, {
+            userName: user.displayName || "User",
+            userPhoto: user.photoURL || "",
+          });
           setLiked(nowLiked);
           setCount((c) => (nowLiked ? c + 1 : c - 1));
         } else {
@@ -104,6 +107,8 @@ function CarCommentThreadNode({
   onReply: (id: string, name: string) => void;
 }) {
   const replies = byParent.get(comment.id) ?? [];
+  const replyContainerClass =
+    depth >= 2 ? "space-y-3 mt-2" : "ml-8 pl-4 border-l-2 border-border space-y-3";
   return (
     <div className="space-y-3">
       <div className="flex gap-3">
@@ -135,7 +140,7 @@ function CarCommentThreadNode({
         </div>
       </div>
       {replies.length > 0 && (
-        <div className="ml-8 pl-4 border-l-2 border-border space-y-3">
+        <div className={replyContainerClass}>
           {replies.map((reply) => (
             <CarCommentThreadNode
               key={reply.id}
@@ -237,7 +242,10 @@ export default function CarDetailPage() {
 
   const handleLike = async () => {
     if (useFirebase && user && car) {
-      const nowLiked = await toggleLike("cars", car.id, user.uid);
+      const nowLiked = await toggleLike("cars", car.id, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
     } else {

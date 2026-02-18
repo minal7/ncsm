@@ -7,7 +7,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import { useEvents } from "@/hooks/useEvents";
 import { useCars } from "@/hooks/useCars";
-import { checkRsvp } from "@/lib/firestore";
+import { checkRsvp, subscribeEventAttendees } from "@/lib/firestore";
+import type { EventAttendee } from "@/types";
 import {
   ArrowLeft,
   CalendarDays,
@@ -18,7 +19,6 @@ import {
   CheckCircle2,
   Plus,
   ExternalLink,
-  Car,
   Star,
   X,
 } from "lucide-react";
@@ -47,6 +47,7 @@ export default function EventDetailPage() {
   const [selectedCars, setSelectedCars] = useState<string[]>([]);
   const [rsvpNote, setRsvpNote] = useState("");
   const [showShareToast, setShowShareToast] = useState(false);
+  const [attendees, setAttendees] = useState<EventAttendee[]>([]);
 
   useEffect(() => {
     if (event) setAttendeeCount(event.attendees);
@@ -69,6 +70,12 @@ export default function EventDetailPage() {
     }).catch(() => {});
   }, [useFirebase, user, event]);
 
+  useEffect(() => {
+    if (!useFirebase || !event) return;
+    const unsub = subscribeEventAttendees(event.id, setAttendees);
+    return () => unsub();
+  }, [useFirebase, event?.id]);
+
   if (!event) {
     return (
       <div className="text-center py-20">
@@ -81,7 +88,8 @@ export default function EventDetailPage() {
   }
 
   const isPast = new Date(event.date) < new Date();
-  const spotsLeft = event.maxAttendees ? event.maxAttendees - attendeeCount : null;
+  const displayedAttendeeCount = useFirebase ? attendees.length : attendeeCount;
+  const spotsLeft = event.maxAttendees ? event.maxAttendees - displayedAttendeeCount : null;
   const currentUid = user?.uid || "";
   const myCars = allCars.filter((c) => c.ownerId === currentUid);
 
@@ -94,10 +102,10 @@ export default function EventDetailPage() {
     });
 
     if (rsvpStatus === "going" || rsvpStatus === "interested") {
-      if (!attending) setAttendeeCount((c) => c + 1);
+      if (!useFirebase && !attending) setAttendeeCount((c) => c + 1);
       setAttending(true);
     } else {
-      if (attending) setAttendeeCount((c) => c - 1);
+      if (!useFirebase && attending) setAttendeeCount((c) => c - 1);
       setAttending(false);
     }
     setShowRSVP(false);
@@ -111,7 +119,7 @@ export default function EventDetailPage() {
         carsToDisplay: [],
       });
       setAttending(false);
-      setAttendeeCount((c) => c - 1);
+      if (!useFirebase) setAttendeeCount((c) => c - 1);
       setRsvpStatus("not-going");
     } else {
       setShowRSVP(true);
@@ -214,7 +222,7 @@ export default function EventDetailPage() {
                 <div>
                   <div className="text-xs text-text-muted">Attendees</div>
                   <div className="text-sm font-medium text-text-primary">
-                    {attendeeCount.toLocaleString()}{event.maxAttendees ? ` / ${event.maxAttendees.toLocaleString()}` : ""} attending
+                    {displayedAttendeeCount.toLocaleString()}{event.maxAttendees ? ` / ${event.maxAttendees.toLocaleString()}` : ""} attending
                   </div>
                   {spotsLeft !== null && spotsLeft > 0 && spotsLeft < 50 && (
                     <div className="text-xs text-warning mt-0.5">Only {spotsLeft} spots left!</div>
@@ -277,7 +285,7 @@ export default function EventDetailPage() {
             <div className="space-y-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Attendees</span>
-                <span className="font-medium text-text-primary">{attendeeCount.toLocaleString()}</span>
+                <span className="font-medium text-text-primary">{displayedAttendeeCount.toLocaleString()}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Category</span>
@@ -291,6 +299,31 @@ export default function EventDetailPage() {
               )}
             </div>
           </div>
+
+          {useFirebase && (
+            <div className="bg-surface border border-border rounded-2xl p-5">
+              <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">People Going</h3>
+              {attendees.length > 0 ? (
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {attendees.slice(0, 30).map((attendee) => (
+                    <div key={attendee.userId} className="flex items-center gap-2.5">
+                      <img
+                        src={attendee.userPhoto || `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(attendee.userId)}`}
+                        alt={attendee.userName}
+                        className="w-8 h-8 rounded-full object-cover"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm text-text-primary truncate">{attendee.userName}</div>
+                        <div className="text-[11px] text-text-muted capitalize">{attendee.status}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-sm text-text-muted">No attendees yet.</div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

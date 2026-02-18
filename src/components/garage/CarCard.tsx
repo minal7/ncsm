@@ -35,7 +35,10 @@ export function CarCard({ car }: CarCardProps) {
     e.preventDefault();
     e.stopPropagation();
     if (useFirebase && user) {
-      const nowLiked = await toggleLike("cars", car.id, user.uid);
+      const nowLiked = await toggleLike("cars", car.id, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
       setLiked(nowLiked);
       setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
     } else {

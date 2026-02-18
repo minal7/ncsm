@@ -32,6 +32,8 @@ import type {
   FollowRelation,
   Notification,
   User,
+  InteractionUser,
+  EventAttendee,
 } from "@/types";
 
 function ensureDb() {
@@ -48,6 +50,16 @@ function tsToDate(ts: unknown): Date {
     return new Date((ts as { seconds: number }).seconds * 1000);
   }
   return new Date();
+}
+
+function normalizeSessionDescription(
+  value: RTCSessionDescriptionInit | RTCSessionDescription
+): RTCSessionDescriptionInit {
+  const normalized: RTCSessionDescriptionInit = { type: value.type };
+  if (typeof value.sdp === "string") {
+    normalized.sdp = value.sdp;
+  }
+  return normalized;
 }
 
 // ─── POSTS ───────────────────────────────────────────────
@@ -104,7 +116,8 @@ export async function createPost(post: {
 export async function toggleLike(
   collectionName: string,
   docId: string,
-  userId: string
+  userId: string,
+  meta?: { userName?: string; userPhoto?: string }
 ): Promise<boolean> {
   const firestore = ensureDb();
   const likeRef = doc(firestore, collectionName, docId, "likes", userId);
@@ -117,7 +130,25 @@ export async function toggleLike(
     });
     return false;
   } else {
-    await setDoc(likeRef, { createdAt: serverTimestamp() });
+    let userName = (meta?.userName || "").trim();
+    let userPhoto = meta?.userPhoto || "";
+    if (!userName) {
+      try {
+        const profile = await getUser(userId);
+        if (profile) {
+          userName = profile.displayName || userName;
+          userPhoto = profile.photoURL || userPhoto;
+        }
+      } catch {
+        // Keep like write resilient even if profile lookup fails.
+      }
+    }
+    await setDoc(likeRef, {
+      userId,
+      userName: userName || "User",
+      userPhoto,
+      createdAt: serverTimestamp(),
+    });
     await updateDoc(doc(firestore, collectionName, docId), {
       likesCount: increment(1),
     });
@@ -134,6 +165,27 @@ export async function checkLiked(
   const likeRef = doc(firestore, collectionName, docId, "likes", userId);
   const snap = await getDoc(likeRef);
   return snap.exists();
+}
+
+function likeDocToUser(id: string, data: Record<string, unknown>): InteractionUser {
+  return {
+    userId: id,
+    userName: String(data.userName || "User"),
+    userPhoto: String(data.userPhoto || ""),
+    createdAt: tsToDate(data.createdAt),
+  };
+}
+
+export function subscribeLikes(
+  collectionName: string,
+  docId: string,
+  callback: (users: InteractionUser[]) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  const q = query(collection(firestore, collectionName, docId, "likes"), orderBy("createdAt", "desc"));
+  return onSnapshot(q, (snap) => {
+    callback(snap.docs.map((d) => likeDocToUser(d.id, d.data())));
+  });
 }
 
 // ─── COMMENTS ────────────────────────────────────────────
@@ -372,6 +424,8 @@ export async function rsvpEvent(
     guestCount: number;
     carsToDisplay: string[];
     note?: string;
+    userName?: string;
+    userPhoto?: string;
   }
 ) {
   const firestore = ensureDb();
@@ -394,10 +448,12 @@ export async function rsvpEvent(
     });
   }
 
-  const { note, ...rsvpRest } = data;
+  const { note, userName, userPhoto, ...rsvpRest } = data;
   await setDoc(rsvpRef, {
     ...rsvpRest,
     ...(note != null && { note }),
+    ...(userName ? { userName } : {}),
+    ...(userPhoto ? { userPhoto } : {}),
     rsvpDate: serverTimestamp(),
   });
 }
@@ -413,6 +469,37 @@ export async function checkRsvp(
     return { attending: true, data: snap.data() as Record<string, unknown> };
   }
   return { attending: false };
+}
+
+function rsvpDocToAttendee(id: string, data: Record<string, unknown>): EventAttendee | null {
+  const status = data.status as EventAttendee["status"] | undefined;
+  if (status !== "going" && status !== "interested") return null;
+  return {
+    userId: id,
+    userName: String(data.userName || "User"),
+    userPhoto: String(data.userPhoto || ""),
+    createdAt: tsToDate(data.rsvpDate),
+    status,
+    guestCount: typeof data.guestCount === "number" ? data.guestCount : 0,
+    carsToDisplay: Array.isArray(data.carsToDisplay)
+      ? (data.carsToDisplay as string[]).filter((v) => typeof v === "string")
+      : [],
+    note: typeof data.note === "string" ? data.note : undefined,
+  };
+}
+
+export function subscribeEventAttendees(
+  eventId: string,
+  callback: (attendees: EventAttendee[]) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(collection(firestore, "events", eventId, "rsvps"), (snap) => {
+    const attendees = snap.docs
+      .map((d) => rsvpDocToAttendee(d.id, d.data()))
+      .filter((row): row is EventAttendee => Boolean(row))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    callback(attendees);
+  });
 }
 
 // ─── USERS ───────────────────────────────────────────────
@@ -823,6 +910,7 @@ export async function createCallOffer(input: {
   offer: RTCSessionDescriptionInit;
 }): Promise<string> {
   const firestore = ensureDb();
+  const offer = normalizeSessionDescription(input.offer);
   try {
     const ref = await addDoc(collection(firestore, "calls"), {
       conversationId: input.conversationId,
@@ -830,7 +918,7 @@ export async function createCallOffer(input: {
       calleeId: input.calleeId,
       type: input.type,
       status: "ringing",
-      offer: input.offer,
+      offer,
       createdAt: serverTimestamp(),
     });
     return ref.id;
@@ -844,7 +932,7 @@ export async function createCallOffer(input: {
         calleeId: input.calleeId,
         type: input.type,
         status: "ringing",
-        offer: input.offer,
+        offer,
         createdAt: serverTimestamp(),
       },
     });
@@ -854,10 +942,11 @@ export async function createCallOffer(input: {
 
 export async function answerCall(callId: string, answer: RTCSessionDescriptionInit) {
   const firestore = ensureDb();
+  const normalizedAnswer = normalizeSessionDescription(answer);
   const parsed = parseCallRef(callId);
   if (parsed.mode === "global") {
     await updateDoc(doc(firestore, "calls", parsed.callId), {
-      answer,
+      answer: normalizedAnswer,
       status: "active",
       answeredAt: serverTimestamp(),
     });
@@ -870,7 +959,7 @@ export async function answerCall(callId: string, answer: RTCSessionDescriptionIn
   const activeCall = data.activeCall as Record<string, unknown> | undefined;
   if (!activeCall || String(activeCall.callId || "") !== parsed.callId) return;
   await updateDoc(convoRef, {
-    "activeCall.answer": answer,
+    "activeCall.answer": normalizedAnswer,
     "activeCall.status": "active",
     "activeCall.answeredAt": serverTimestamp(),
   });

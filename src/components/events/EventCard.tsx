@@ -69,6 +69,8 @@ export function EventCard({ event }: EventCardProps) {
           status: "not-going",
           guestCount: 0,
           carsToDisplay: [],
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
         });
         setAttending(false);
         setAttendeeCount((c) => c - 1);
@@ -77,6 +79,8 @@ export function EventCard({ event }: EventCardProps) {
           status: "going",
           guestCount: 0,
           carsToDisplay: [],
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
         });
         setAttending(true);
         setAttendeeCount((c) => c + 1);

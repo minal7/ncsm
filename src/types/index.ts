@@ -184,3 +184,17 @@ export interface RSVPData {
   note?: string;
   rsvpDate: Date;
 }
+
+export interface InteractionUser {
+  userId: string;
+  userName: string;
+  userPhoto: string;
+  createdAt: Date;
+}
+
+export interface EventAttendee extends InteractionUser {
+  status: "going" | "interested";
+  guestCount: number;
+  carsToDisplay: string[];
+  note?: string;
+}

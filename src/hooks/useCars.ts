@@ -3,7 +3,15 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeCars, createCar, toggleLike, getCar as firestoreGetCar } from "@/lib/firestore";
+import {
+  subscribeCars,
+  createCar,
+  toggleLike,
+  getCar as firestoreGetCar,
+  getUser,
+  createOrUpdateUser,
+  clearUserDisplayCar,
+} from "@/lib/firestore";
 import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { mockCars } from "@/lib/mock-data";
@@ -53,12 +61,27 @@ export function useCars() {
         setCars((prev) => [newCar, ...prev]);
         return;
       }
-      await createCar({
+      const createdRef = await createCar({
         ownerId: user.uid,
         ownerName: user.displayName || "User",
         ownerPhoto: user.photoURL || "",
         ...data,
       });
+      try {
+        const profile = await getUser(user.uid);
+        if (!profile?.displayCar) {
+          await createOrUpdateUser(user.uid, {
+            displayCar: {
+              make: data.make,
+              model: data.model,
+              year: data.year,
+              carId: createdRef.id,
+            },
+          });
+        }
+      } catch {
+        // Flair auto-selection is best effort.
+      }
     },
     [useFirebase, user]
   );
@@ -73,7 +96,10 @@ export function useCars() {
         );
         return true;
       }
-      return toggleLike("cars", carId, user.uid);
+      return toggleLike("cars", carId, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
     },
     [useFirebase, user]
   );
@@ -93,6 +119,14 @@ export function useCars() {
       if (!useFirebase || !user || !db) {
         setCars((prev) => prev.filter((c) => c.id !== carId));
         return;
+      }
+      try {
+        const profile = await getUser(user.uid);
+        if (profile?.displayCar?.carId === carId) {
+          await clearUserDisplayCar(user.uid);
+        }
+      } catch {
+        // Ignore profile cleanup failures; still proceed with delete.
       }
       await deleteDoc(doc(db, "cars", carId));
     },

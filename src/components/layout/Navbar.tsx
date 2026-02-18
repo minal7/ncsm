@@ -22,7 +22,7 @@ import {
 
 export function Navbar() {
   const { theme, setTheme, resolvedTheme } = useTheme();
-  const { user, signIn, logOut, isDemoMode, setDemoMode, signingIn } = useAuth();
+  const { user, signIn, logOut, isDemoMode, setDemoMode, signingIn, loading: authLoading } = useAuth();
   const { unreadCount: notifUnread, loading: notifLoading } = useNotifications();
   const { conversations, loading: convLoading } = useConversations();
   const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
@@ -34,7 +34,7 @@ export function Navbar() {
 
   useEffect(() => setMounted(true), []);
 
-  const isLoggedIn = user || isDemoMode;
+  const isLoggedIn = !authLoading && (user || isDemoMode);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,7 +90,9 @@ export function Navbar() {
               )}
             </button>
 
-            {isLoggedIn ? (
+            {authLoading ? (
+              <div className="w-24 h-9 rounded-xl bg-surface-hover animate-pulse" />
+            ) : isLoggedIn ? (
               <>
                 <Link href="/messages" className="p-2 rounded-xl hover:bg-surface-hover transition-colors relative hidden sm:flex">
                   <MessageCircle className="w-5 h-5 text-text-secondary" />
