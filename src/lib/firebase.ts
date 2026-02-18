@@ -81,6 +81,19 @@ function normalizeBucketName(value: string): string {
   return value.replace(/^gs:\/\//, "").trim();
 }
 
+function isBucketConfigError(err: unknown): boolean {
+  const code = err && typeof err === "object" && "code" in err
+    ? String((err as { code?: unknown }).code || "")
+    : "";
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return (
+    code === "storage/no-default-bucket" ||
+    code === "storage/invalid-url" ||
+    code === "storage/bucket-not-found" ||
+    /bucket|no-default-bucket|invalid-url|not found/i.test(msg)
+  );
+}
+
 function describeUploadError(err: unknown): string {
   if (err && typeof err === "object") {
     const code = "code" in err ? String((err as { code?: unknown }).code || "") : "";
@@ -152,16 +165,13 @@ export async function uploadImage(file: File, path: string): Promise<string> {
       ? "image/gif"
       : "image/jpeg");
   const configuredBucket = normalizeBucketName(firebaseConfig.storageBucket);
-  const candidateBuckets = Array.from(
-    new Set(
-      [configuredBucket, `${firebaseConfig.projectId}.appspot.com`, `${firebaseConfig.projectId}.firebasestorage.app`]
-        .map(normalizeBucketName)
-        .filter(Boolean)
-    )
-  );
+  const firebasestorageBucket = normalizeBucketName(`${firebaseConfig.projectId}.firebasestorage.app`);
+  const appspotBucket = normalizeBucketName(`${firebaseConfig.projectId}.appspot.com`);
+  const candidateBuckets = Array.from(new Set([configuredBucket, firebasestorageBucket, appspotBucket].filter(Boolean)));
 
   let lastError: unknown = null;
-  for (const bucket of candidateBuckets) {
+  for (let idx = 0; idx < candidateBuckets.length; idx += 1) {
+    const bucket = candidateBuckets[idx];
     const targetStorage = bucket === configuredBucket ? storage : getStorage(app, `gs://${bucket}`);
     const storageRef = ref(targetStorage, path);
     try {
@@ -170,20 +180,29 @@ export async function uploadImage(file: File, path: string): Promise<string> {
           contentType: inferredType,
           cacheControl: "public,max-age=31536000",
         }),
-        25000,
+        120000,
         `Image upload timed out for bucket ${bucket}.`
       );
       return await withTimeout(
         getDownloadURL(storageRef),
-        10000,
+        30000,
         `Upload finished but URL fetch timed out for bucket ${bucket}.`
       );
     } catch (err) {
       lastError = err;
+      // Only try another bucket when the current failure indicates a bucket naming/config mismatch.
+      // Do not mask auth/rules/network errors with fallback attempts.
+      const hasAnotherCandidate = idx < candidateBuckets.length - 1;
+      if (!hasAnotherCandidate || !isBucketConfigError(err)) {
+        break;
+      }
     }
   }
 
-  throw new Error(`Image upload failed across all storage buckets: ${describeUploadError(lastError)}`);
+  throw new Error(
+    `Image upload failed. ${describeUploadError(lastError)}. ` +
+      `Verify Firebase Storage is enabled, the storage bucket name is correct, and rules allow authenticated uploads.`
+  );
 }
 
 export {
