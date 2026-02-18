@@ -92,6 +92,32 @@ export default function CarDetailPage() {
     }
   }, [useFirebase, user, car]);
 
+  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
+    const safeTime = (c: { createdAt: unknown }) => {
+      const t = c.createdAt;
+      if (t instanceof Date) return t.getTime();
+      if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
+        return (t as { seconds: number }).seconds * 1000;
+      }
+      return 0;
+    };
+    const roots = comments
+      .filter((c) => !c.replyTo)
+      .sort((a, b) => safeTime(a) - safeTime(b));
+    const byParent = new Map<string, typeof comments>();
+    for (const c of comments) {
+      if (c.replyTo) {
+        const list = byParent.get(c.replyTo) ?? [];
+        list.push(c);
+        byParent.set(c.replyTo, list);
+      }
+    }
+    for (const list of byParent.values()) {
+      list.sort((a, b) => safeTime(a) - safeTime(b));
+    }
+    return { roots, byParent };
+  }, [comments]);
+
   if (!car) {
     return (
       <div className="text-center py-20">
@@ -130,32 +156,6 @@ export default function CarDetailPage() {
     setCommentText("");
     setReplyingTo(null);
   };
-
-  const { roots: rootComments, byParent: repliesByParent } = useMemo(() => {
-    const safeTime = (c: { createdAt: unknown }) => {
-      const t = c.createdAt;
-      if (t instanceof Date) return t.getTime();
-      if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
-        return (t as { seconds: number }).seconds * 1000;
-      }
-      return 0;
-    };
-    const roots = comments
-      .filter((c) => !c.replyTo)
-      .sort((a, b) => safeTime(a) - safeTime(b));
-    const byParent = new Map<string, typeof comments>();
-    for (const c of comments) {
-      if (c.replyTo) {
-        const list = byParent.get(c.replyTo) ?? [];
-        list.push(c);
-        byParent.set(c.replyTo, list);
-      }
-    }
-    for (const list of byParent.values()) {
-      list.sort((a, b) => safeTime(a) - safeTime(b));
-    }
-    return { roots, byParent };
-  }, [comments]);
 
   return (
     <div className="max-w-4xl mx-auto">
