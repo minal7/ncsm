@@ -19,6 +19,10 @@ service firebase.storage {
       allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
     }
 
+    match /banners/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+    }
+
     match /posts/{all=**} {
       allow write: if isAuth() && isImageUpload();
     }

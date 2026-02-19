@@ -14,17 +14,21 @@ interface EditProfileModalProps {
     bio: string;
     location: string;
     photoURL: string;
+    bannerURL: string;
   };
-  onSave: (data: { displayName: string; bio: string; location: string; photoURL: string }) => void;
+  onSave: (data: { displayName: string; bio: string; location: string; photoURL: string; bannerURL: string }) => void;
 }
 
 export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditProfileModalProps) {
   const { user, refreshUserFromProfile } = useAuth();
   const { upload, uploading } = useImageUpload();
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState(currentData);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [bannerPreview, setBannerPreview] = useState<string | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -32,6 +36,8 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
     setFormData(currentData);
     setAvatarFile(null);
     setAvatarPreview(null);
+    setBannerFile(null);
+    setBannerPreview(null);
   }, [currentData, isOpen]);
 
   if (!isOpen) return null;
@@ -43,21 +49,33 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
     setAvatarPreview(URL.createObjectURL(file));
   };
 
+  const handleBannerSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBannerFile(file);
+    setBannerPreview(URL.createObjectURL(file));
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setSaveError("");
     try {
       let photoURL = formData.photoURL;
+      let bannerURL = formData.bannerURL;
       if (avatarFile) {
         photoURL = await upload(avatarFile, `avatars/${user?.uid || "demo"}`);
       }
-      const updatedData = { ...formData, photoURL };
+      if (bannerFile) {
+        bannerURL = await upload(bannerFile, `banners/${user?.uid || "demo"}`);
+      }
+      const updatedData = { ...formData, photoURL, bannerURL };
       if (user) {
         await createOrUpdateUser(user.uid, {
           displayName: updatedData.displayName,
           bio: updatedData.bio,
           location: updatedData.location,
           photoURL,
+          bannerURL,
         });
         await syncUserProfileReferences(user.uid, {
           displayName: updatedData.displayName,
@@ -89,6 +107,26 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
         </div>
 
         <div className="p-5 space-y-4">
+          <div className="relative rounded-xl overflow-hidden border border-border">
+            <img
+              src={bannerPreview || formData.bannerURL || "https://images.unsplash.com/photo-1449824913935-59a10b8d2000?w=1200&q=80"}
+              alt="Profile banner"
+              className="w-full h-28 object-cover"
+            />
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleBannerSelect}
+              className="hidden"
+            />
+            <button
+              onClick={() => bannerInputRef.current?.click()}
+              className="absolute bottom-2 right-2 px-2.5 py-1 bg-black/50 text-white rounded-lg text-xs font-medium hover:bg-black/70 transition-colors"
+            >
+              Change Banner
+            </button>
+          </div>
           <div className="flex justify-center">
             <div className="relative">
               <img

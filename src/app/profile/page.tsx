@@ -29,8 +29,8 @@ import { format } from "date-fns";
 type ProfileTab = "cars" | "posts" | "likes";
 
 export default function ProfilePage() {
-  const { user, isDemoMode } = useAuth();
-  const { cars: allCars } = useCars();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
+  const { cars: allCars, loading: carsLoading } = useCars();
   const { posts: allPosts, likedPostIds } = usePosts();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -39,9 +39,12 @@ export default function ProfilePage() {
   const [followers, setFollowers] = useState<FollowRelation[]>([]);
   const [following, setFollowing] = useState<FollowRelation[]>([]);
   const [followListMode, setFollowListMode] = useState<"followers" | "following" | null>(null);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
 
   useEffect(() => {
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
+      return;
+    }
     if (!useFirebase || !user) {
       queueMicrotask(() => {
         setProfile(mockUsers[0]);
@@ -70,7 +73,7 @@ export default function ProfilePage() {
       }
       setLoadingProfile(false);
     }).catch(() => setLoadingProfile(false));
-  }, [useFirebase, user]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useFirebase, user]);
 
   const currentUid = user?.uid || profile?.uid || "";
   useEffect(() => {
@@ -92,6 +95,9 @@ export default function ProfilePage() {
   const userCars = allCars.filter((car) => car.ownerId === currentUid);
   const userPosts = allPosts.filter((post) => post.authorId === currentUid);
   const likedPosts = allPosts.filter((p) => likedPostIds.has(p.id));
+  const carsCountDisplay = useFirebase
+    ? (carsLoading ? (profile?.carsCount || userCars.length) : userCars.length)
+    : userCars.length;
   const followersCount = useFirebase ? followers.length : (profile?.followersCount || 0);
   const followingCount = useFirebase ? following.length : (profile?.followingCount || 0);
 
@@ -101,16 +107,24 @@ export default function ProfilePage() {
 
   const displayName = profile.displayName;
   const displayPhoto = profile.photoURL;
+  const displayBanner = profile.bannerURL || "";
 
   return (
     <div>
       <div className="bg-surface border border-border rounded-2xl overflow-hidden mb-6">
-        <div className="relative h-32 sm:h-48 bg-gradient-to-r from-primary via-secondary to-accent">
+        <div className="relative h-32 sm:h-48 bg-gradient-to-r from-primary via-secondary to-accent overflow-hidden">
+          {displayBanner && (
+            <img
+              src={displayBanner}
+              alt="Profile banner"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
           <div className="absolute inset-0 opacity-20 bg-[url('data:image/svg+xml,%3Csvg%20width%3D%2260%22%20height%3D%2260%22%20viewBox%3D%220%200%2060%2060%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cg%20fill%3D%22none%22%20fill-rule%3D%22evenodd%22%3E%3Cg%20fill%3D%22%23ffffff%22%20fill-opacity%3D%220.4%22%3E%3Cpath%20d%3D%22M36%2034v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6%2034v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6%204V0H4v4H0v2h4v4h2V6h4V4H6z%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3C%2Fsvg%3E')]" />
           <button
             onClick={() => setShowEditProfile(true)}
             className="absolute top-3 right-3 p-2 bg-black/30 hover:bg-black/50 rounded-full glass text-white transition-colors"
-            title="Edit profile"
+            title="Edit profile photos"
           >
             <Camera className="w-4 h-4" />
           </button>
@@ -170,7 +184,7 @@ export default function ProfilePage() {
             <div className="flex items-center gap-6 mt-4">
               <div className="text-center">
                 <div className="text-lg font-bold text-text-primary">
-                  {userCars.length}
+                  {carsCountDisplay}
                 </div>
                 <div className="text-xs text-text-muted">Cars</div>
               </div>
@@ -201,7 +215,7 @@ export default function ProfilePage() {
           }`}
         >
           <Car className="w-4 h-4" />
-          Cars ({userCars.length})
+          Cars ({carsCountDisplay})
         </button>
         <button
           onClick={() => setActiveTab("posts")}
@@ -277,6 +291,7 @@ export default function ProfilePage() {
           bio: profile.bio || "",
           location: profile.location || "",
           photoURL: profile.photoURL,
+          bannerURL: profile.bannerURL || "",
         }}
         onSave={(data) => {
           setProfile((prev) => prev ? { ...prev, ...data } : prev);

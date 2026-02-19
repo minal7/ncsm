@@ -3,6 +3,7 @@ export interface User {
   displayName: string;
   email: string;
   photoURL: string;
+  bannerURL?: string;
   bio?: string;
   location?: string;
   joinedAt: Date;
