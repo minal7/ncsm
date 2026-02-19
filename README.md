@@ -63,6 +63,8 @@ NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
 # Google Gemini API (server-side only)
 GEMINI_API_KEY=your_gemini_key
+# Optional preferred Gemini model (fallbacks are built in)
+GEMINI_MODEL=gemini-3.0-flash
 
 # WebRTC (recommended for reliable calls in production)
 NEXT_PUBLIC_WEBRTC_STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302

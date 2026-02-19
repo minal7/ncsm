@@ -3,6 +3,57 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_LENGTH = 10;
+const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
+const MODEL_FALLBACKS = [
+  "gemini-3-flash",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-1.5-flash",
+] as const;
+
+function getCandidateModels(): string[] {
+  const configured = (process.env.GEMINI_MODEL || "").trim();
+  return Array.from(
+    new Set(
+      [configured, DEFAULT_GEMINI_MODEL, ...MODEL_FALLBACKS].filter(
+        (value): value is string => Boolean(value)
+      )
+    )
+  );
+}
+
+function isModelNotSupportedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || "");
+  return (
+    message.includes("[404 Not Found]") ||
+    message.includes("is not found for API version") ||
+    message.includes("is not supported for generateContent")
+  );
+}
+
+async function generateWithModelFallback(
+  genAI: GoogleGenerativeAI,
+  prompt: string
+): Promise<string> {
+  const candidates = getCandidateModels();
+  let lastError: unknown = null;
+
+  for (const modelName of candidates) {
+    try {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const result = await model.generateContent(prompt);
+      return result.response.text();
+    } catch (error) {
+      lastError = error;
+      if (isModelNotSupportedError(error)) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw lastError || new Error("No Gemini model was available for generateContent.");
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -36,7 +87,6 @@ export async function POST(request: NextRequest) {
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
     const safeHistory = Array.isArray(history) ? history.slice(-MAX_HISTORY_LENGTH) : [];
     const contextMessages = safeHistory
@@ -65,8 +115,7 @@ User: ${sanitizedMessage}
 
 Respond helpfully:`;
 
-    const result = await model.generateContent(prompt);
-    const response = result.response.text();
+    const response = await generateWithModelFallback(genAI, prompt);
 
     return NextResponse.json({ response });
   } catch (error) {
