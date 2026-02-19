@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, createNotification, getUser, subscribeLikeCount } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification, subscribeLikeCount } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
@@ -240,7 +240,6 @@ export default function CarDetailPage() {
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
-  const [currentUserCarTag, setCurrentUserCarTag] = useState<{ make: string; model: string; year: number; carId?: string } | null>(null);
 
   useEffect(() => {
     if (car) {
@@ -256,28 +255,10 @@ export default function CarDetailPage() {
   }, [useFirebase, user, car]);
 
   useEffect(() => {
-    if (!useFirebase || !user) {
-      setCurrentUserCarTag(null);
-      return;
-    }
-    let cancelled = false;
-    getUser(user.uid)
-      .then((profile) => {
-        if (!cancelled) setCurrentUserCarTag(profile?.displayCar || null);
-      })
-      .catch(() => {
-        if (!cancelled) setCurrentUserCarTag(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [useFirebase, user?.uid]);
-
-  useEffect(() => {
     if (!useFirebase || !car) return;
     const unsub = subscribeLikeCount("cars", car.id, setLiveLikeCount);
     return () => unsub();
-  }, [useFirebase, car?.id]);
+  }, [useFirebase, car]);
 
   const { roots: rootComments, byParent: repliesByParent } = useMemo(
     () => buildCommentIndex(comments),
@@ -473,23 +454,6 @@ export default function CarDetailPage() {
                   <button onClick={() => { setReplyingTo(null); setCommentText(""); }} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
                     <span className="text-text-muted text-xs">✕</span>
                   </button>
-                </div>
-              )}
-              {!replyingTo && currentUserCarTag && (
-                <div className="flex items-center gap-2 mb-2">
-                  <Link
-                    href={
-                      currentUserCarTag.carId
-                        ? `/garage/${currentUserCarTag.carId}`
-                        : `/garage?car=${encodeURIComponent(
-                            `${currentUserCarTag.year} ${currentUserCarTag.make} ${currentUserCarTag.model}`
-                          )}`
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 text-primary rounded-full text-xs font-medium hover:bg-primary/20"
-                  >
-                    <Tag className="w-3.5 h-3.5" />
-                    {currentUserCarTag.year} {currentUserCarTag.make} {currentUserCarTag.model}
-                  </Link>
                 </div>
               )}
               <div className="flex gap-3">

@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PostCard } from "@/components/feed/PostCard";
 import { CreatePost } from "@/components/feed/CreatePost";
 import { usePosts } from "@/hooks/usePosts";
+import { sortPostsForFeed, type FeedFilter } from "@/lib/feedRanking";
 import { Flame, Clock, TrendingUp, Loader2 } from "lucide-react";
-
-type FeedFilter = "trending" | "latest" | "hot";
 
 const POSTS_PER_PAGE = 10;
 
@@ -15,20 +14,10 @@ export default function FeedPage() {
   const [visibleCount, setVisibleCount] = useState(POSTS_PER_PAGE);
   const { posts, loading, addPost, removePost } = usePosts();
 
-  const postTime = (p: { createdAt: unknown }) => {
-    const t = p.createdAt;
-    if (t instanceof Date) return t.getTime();
-    if (t && typeof t === "object" && "seconds" in t && typeof (t as { seconds: number }).seconds === "number") {
-      return (t as { seconds: number }).seconds * 1000;
-    }
-    return 0;
-  };
-
-  const sortedPosts = [...posts].sort((a, b) => {
-    if (filter === "latest") return postTime(b) - postTime(a);
-    if (filter === "hot") return b.comments - a.comments;
-    return b.likes - a.likes;
-  });
+  const sortedPosts = useMemo(
+    () => sortPostsForFeed(posts, filter),
+    [posts, filter]
+  );
 
   const visiblePosts = sortedPosts.slice(0, visibleCount);
   const hasMore = visibleCount < sortedPosts.length;
