@@ -12,11 +12,12 @@ import {
   subscribeBookmarks,
   getUserLikedPostIds,
   getUser,
+  subscribeUsers,
 } from "@/lib/firestore";
 import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { mockPosts } from "@/lib/mock-data";
-import type { Post } from "@/types";
+import type { Post, User as ProfileUser } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
@@ -37,6 +38,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: st
 export function usePosts() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
+  const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Set<string>>(new Set());
@@ -44,24 +46,51 @@ export function usePosts() {
   const useMockData = isDemoMode || !isFirebaseConfigured;
   const { cars } = useCars();
 
-  // Enrich posts: fill in carTag.carId from loaded cars when missing
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeUsers((users) => {
+      const next: Record<string, ProfileUser> = {};
+      for (const profile of users) {
+        next[profile.uid] = profile;
+      }
+      setProfilesById(next);
+    });
+    return () => unsub();
+  }, [useFirebase]);
+
+  // Enrich posts from live user profiles and resolve flair car IDs.
   const posts = useMemo(() => {
-    if (cars.length === 0) return rawPosts;
     return rawPosts.map((post) => {
-      if (post.carTag && !post.carTag.carId) {
+      const profile = profilesById[post.authorId];
+      const profileCarTag = profile?.displayCar
+        ? {
+            make: profile.displayCar.make,
+            model: profile.displayCar.model,
+            year: profile.displayCar.year,
+            ...(profile.displayCar.carId ? { carId: profile.displayCar.carId } : {}),
+          }
+        : undefined;
+      const mapped = {
+        ...post,
+        authorName: profile?.displayName || post.authorName,
+        authorPhoto: profile?.photoURL || post.authorPhoto,
+        carTag: profile ? profileCarTag : post.carTag,
+      };
+
+      if (mapped.carTag && !mapped.carTag.carId && cars.length > 0) {
         const match = cars.find(
           (c) =>
-            c.year === post.carTag!.year &&
-            c.make === post.carTag!.make &&
-            c.model === post.carTag!.model
+            c.year === mapped.carTag!.year &&
+            c.make === mapped.carTag!.make &&
+            c.model === mapped.carTag!.model
         );
         if (match) {
-          return { ...post, carTag: { ...post.carTag, carId: match.id } };
+          return { ...mapped, carTag: { ...mapped.carTag, carId: match.id } };
         }
       }
-      return post;
+      return mapped;
     });
-  }, [rawPosts, cars]);
+  }, [rawPosts, cars, profilesById]);
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {

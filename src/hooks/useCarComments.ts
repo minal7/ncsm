@@ -8,8 +8,9 @@ import {
   addCarComment,
   createNotification,
   getUser,
+  subscribeUsers,
 } from "@/lib/firestore";
-import type { Comment } from "@/types";
+import type { Comment, User as ProfileUser } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
 type CarOwnerMeta = {
@@ -21,27 +22,55 @@ type CarOwnerMeta = {
 export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
   const { user, isDemoMode } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
+  const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && !isDemoMode;
+  const canWrite = useFirebase && !!user;
   const { cars } = useCars();
 
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeUsers((users) => {
+      const next: Record<string, ProfileUser> = {};
+      for (const profile of users) {
+        next[profile.uid] = profile;
+      }
+      setProfilesById(next);
+    });
+    return () => unsub();
+  }, [useFirebase]);
+
   const enrichedComments = useMemo(() => {
-    if (cars.length === 0) return comments;
     return comments.map((comment) => {
-      if (comment.authorCarTag && !comment.authorCarTag.carId) {
+      const profile = profilesById[comment.authorId];
+      const profileCarTag = profile?.displayCar
+        ? {
+            make: profile.displayCar.make,
+            model: profile.displayCar.model,
+            year: profile.displayCar.year,
+            ...(profile.displayCar.carId ? { carId: profile.displayCar.carId } : {}),
+          }
+        : undefined;
+      const mapped = {
+        ...comment,
+        authorName: profile?.displayName || comment.authorName,
+        authorPhoto: profile?.photoURL || comment.authorPhoto,
+        authorCarTag: profile ? profileCarTag : comment.authorCarTag,
+      };
+      if (mapped.authorCarTag && !mapped.authorCarTag.carId && cars.length > 0) {
         const match = cars.find(
           (c) =>
-            c.year === comment.authorCarTag!.year &&
-            c.make === comment.authorCarTag!.make &&
-            c.model === comment.authorCarTag!.model
+            c.year === mapped.authorCarTag!.year &&
+            c.make === mapped.authorCarTag!.make &&
+            c.model === mapped.authorCarTag!.model
         );
         if (match) {
-          return { ...comment, authorCarTag: { ...comment.authorCarTag, carId: match.id } };
+          return { ...mapped, authorCarTag: { ...mapped.authorCarTag, carId: match.id } };
         }
       }
-      return comment;
+      return mapped;
     });
-  }, [comments, cars]);
+  }, [comments, cars, profilesById]);
 
   useEffect(() => {
     if (!useFirebase) return;
@@ -65,7 +94,7 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
         }
       }
 
-      if (!useFirebase || !user) {
+      if (!canWrite || !user) {
         const newComment: Comment = {
           id: `local_${Date.now()}`,
           postId: carId,
@@ -123,7 +152,7 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
         }).catch(() => {});
       }
     },
-    [useFirebase, user, carId, comments, carOwner]
+    [canWrite, useFirebase, user, carId, comments, carOwner]
   );
 
   return { comments: enrichedComments, loading: useFirebase ? loading : false, postComment };

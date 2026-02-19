@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import {
@@ -12,11 +12,12 @@ import {
   createOrUpdateUser,
   clearUserDisplayCar,
   syncUserProfileReferences,
+  subscribeUsers,
 } from "@/lib/firestore";
 import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { mockCars } from "@/lib/mock-data";
-import type { Car } from "@/types";
+import type { Car, User as ProfileUser } from "@/types";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -36,6 +37,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: st
 export function useCars() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [cars, setCars] = useState<Car[]>([]);
+  const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
@@ -67,6 +69,30 @@ export function useCars() {
     });
     return () => unsub();
   }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeUsers((users) => {
+      const next: Record<string, ProfileUser> = {};
+      for (const profile of users) {
+        next[profile.uid] = profile;
+      }
+      setProfilesById(next);
+    });
+    return () => unsub();
+  }, [useFirebase]);
+
+  const enrichedCars = useMemo(() => {
+    return cars.map((car) => {
+      const owner = profilesById[car.ownerId];
+      if (!owner) return car;
+      return {
+        ...car,
+        ownerName: owner.displayName || car.ownerName,
+        ownerPhoto: owner.photoURL || car.ownerPhoto,
+      };
+    });
+  }, [cars, profilesById]);
 
   const addCar = useCallback(
     async (data: {
@@ -171,5 +197,5 @@ export function useCars() {
     [useFirebase, user]
   );
 
-  return { cars, loading, addCar, likeCar, getCarById, removeCar };
+  return { cars: enrichedCars, loading, addCar, likeCar, getCarById, removeCar };
 }

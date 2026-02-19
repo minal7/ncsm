@@ -569,6 +569,30 @@ export async function getAllUsers(): Promise<User[]> {
   });
 }
 
+export function subscribeUsers(callback: (users: User[]) => void): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(collection(firestore, "users"), (snap) => {
+    const users = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: d.id,
+        displayName: data.displayName || "",
+        email: data.email || "",
+        photoURL: data.photoURL || "",
+        bio: data.bio || "",
+        location: data.location || "",
+        joinedAt: tsToDate(data.joinedAt),
+        carsCount: data.carsCount || 0,
+        followersCount: data.followersCount || 0,
+        followingCount: data.followingCount || 0,
+        displayCar: data.displayCar || undefined,
+        e2eePublicKey: data.e2eePublicKey || undefined,
+      } as User;
+    });
+    callback(users);
+  });
+}
+
 export async function createOrUpdateUser(uid: string, data: Partial<User>) {
   const firestore = ensureDb();
   await setDoc(

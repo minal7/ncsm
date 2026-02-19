@@ -3,9 +3,9 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeComments, addComment, createNotification, getUser } from "@/lib/firestore";
+import { subscribeComments, addComment, createNotification, getUser, subscribeUsers } from "@/lib/firestore";
 import { mockComments } from "@/lib/mock-data";
-import type { Comment } from "@/types";
+import type { Comment, User as ProfileUser } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
 function matchPending(server: Comment, pending: Comment): boolean {
@@ -25,37 +25,68 @@ type PostAuthorMeta = {
 export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
   const { user, isDemoMode } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
+  const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && !isDemoMode;
+  const canWrite = useFirebase && !!user;
   const pendingRef = useRef<Comment[]>([]);
   const { cars } = useCars();
 
-  // Enrich comments: fill in authorCarTag.carId from loaded cars when missing
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeUsers((users) => {
+      const next: Record<string, ProfileUser> = {};
+      for (const profile of users) {
+        next[profile.uid] = profile;
+      }
+      setProfilesById(next);
+    });
+    return () => unsub();
+  }, [useFirebase]);
+
+  // Enrich comments with live user profiles and resolve flair car IDs.
   const enrichedComments = useMemo(() => {
-    if (cars.length === 0) return comments;
     return comments.map((comment) => {
-      if (comment.authorCarTag && !comment.authorCarTag.carId) {
+      const profile = profilesById[comment.authorId];
+      const profileCarTag = profile?.displayCar
+        ? {
+            make: profile.displayCar.make,
+            model: profile.displayCar.model,
+            year: profile.displayCar.year,
+            ...(profile.displayCar.carId ? { carId: profile.displayCar.carId } : {}),
+          }
+        : undefined;
+      const mapped = {
+        ...comment,
+        authorName: profile?.displayName || comment.authorName,
+        authorPhoto: profile?.photoURL || comment.authorPhoto,
+        authorCarTag: profile ? profileCarTag : comment.authorCarTag,
+      };
+      if (mapped.authorCarTag && !mapped.authorCarTag.carId && cars.length > 0) {
         const match = cars.find(
           (c) =>
-            c.year === comment.authorCarTag!.year &&
-            c.make === comment.authorCarTag!.make &&
-            c.model === comment.authorCarTag!.model
+            c.year === mapped.authorCarTag!.year &&
+            c.make === mapped.authorCarTag!.make &&
+            c.model === mapped.authorCarTag!.model
         );
         if (match) {
-          return { ...comment, authorCarTag: { ...comment.authorCarTag, carId: match.id } };
+          return { ...mapped, authorCarTag: { ...mapped.authorCarTag, carId: match.id } };
         }
       }
-      return comment;
+      return mapped;
     });
-  }, [comments, cars]);
+  }, [comments, cars, profilesById]);
 
   useEffect(() => {
     if (!useFirebase) {
-      setComments(mockComments[postId] || []);
-      setLoading(false);
+      const fallback = mockComments[postId] || [];
+      queueMicrotask(() => {
+        setComments(fallback);
+        setLoading(false);
+      });
       return;
     }
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     const unsub = subscribeComments(postId, (newComments) => {
       const stillPending = pendingRef.current.filter(
         (p) => !newComments.some((s) => matchPending(s, p))
@@ -88,7 +119,7 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
         createdAt: new Date(),
       };
 
-      if (!useFirebase) {
+      if (!canWrite) {
         optimistic.authorCarTag = undefined;
         setComments((prev) => [...prev, optimistic]);
         return;
@@ -150,7 +181,7 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
         }).catch(() => {});
       }
     },
-    [useFirebase, user, postId, comments, postAuthor]
+    [canWrite, user, postId, comments, postAuthor]
   );
 
   return { comments: enrichedComments, loading, postComment };
