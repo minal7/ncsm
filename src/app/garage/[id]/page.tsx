@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, createNotification, getUser } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification, getUser, subscribeLikeCount } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
@@ -48,8 +48,9 @@ function CarCommentLikeButton({
   const fbActive = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [liveCount, setLiveCount] = useState(count);
   const [localCount, setLocalCount] = useState(count);
-  const displayCount = fbActive ? count : localCount;
+  const displayCount = fbActive ? liveCount : localCount;
 
   useEffect(() => {
     if (fbActive && user) {
@@ -58,8 +59,15 @@ function CarCommentLikeButton({
   }, [fbActive, user, carId, commentId]);
 
   useEffect(() => {
+    setLiveCount(count);
     setLocalCount(count);
   }, [count, commentId]);
+
+  useEffect(() => {
+    if (!fbActive) return;
+    const unsub = subscribeLikeCount(`cars/${carId}/comments`, commentId, setLiveCount);
+    return () => unsub();
+  }, [fbActive, carId, commentId]);
 
   return (
     <button
@@ -227,6 +235,7 @@ export default function CarDetailPage() {
 
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
+  const [liveLikeCount, setLiveLikeCount] = useState(car?.likes || 0);
   const [localLikeCount, setLocalLikeCount] = useState(car?.likes || 0);
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
@@ -234,7 +243,10 @@ export default function CarDetailPage() {
   const [currentUserCarTag, setCurrentUserCarTag] = useState<{ make: string; model: string; year: number; carId?: string } | null>(null);
 
   useEffect(() => {
-    if (car) setLocalLikeCount(car.likes);
+    if (car) {
+      setLiveLikeCount(car.likes);
+      setLocalLikeCount(car.likes);
+    }
   }, [car]);
 
   useEffect(() => {
@@ -260,6 +272,12 @@ export default function CarDetailPage() {
       cancelled = true;
     };
   }, [useFirebase, user?.uid]);
+
+  useEffect(() => {
+    if (!useFirebase || !car) return;
+    const unsub = subscribeLikeCount("cars", car.id, setLiveLikeCount);
+    return () => unsub();
+  }, [useFirebase, car?.id]);
 
   const { roots: rootComments, byParent: repliesByParent } = useMemo(
     () => buildCommentIndex(comments),
@@ -353,7 +371,7 @@ export default function CarDetailPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <button onClick={handleLike} disabled={likeBusy} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${liked ? "bg-danger/10 text-danger border border-danger/20" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
               <Heart className={`w-4 h-4 ${liked ? "fill-danger" : ""}`} />
-              {useFirebase ? car.likes : localLikeCount}
+              {useFirebase ? liveLikeCount : localLikeCount}
             </button>
             <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
               <Share2 className="w-4 h-4" />

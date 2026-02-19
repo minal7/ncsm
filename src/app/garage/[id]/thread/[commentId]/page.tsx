@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCarComments } from "@/hooks/useCarComments";
 import { isConfigured } from "@/lib/firebase";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
-import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
+import { checkLiked, createNotification, toggleLike, subscribeLikeCount } from "@/lib/firestore";
 import type { Comment } from "@/types";
 import { ArrowLeft, Tag, Send, Heart, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -44,8 +44,9 @@ function ThreadCommentLikeButton({
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
+  const [liveCount, setLiveCount] = useState(comment.likes);
   const [localCount, setLocalCount] = useState(comment.likes);
-  const displayCount = useFirebase ? comment.likes : localCount;
+  const displayCount = useFirebase ? liveCount : localCount;
   const collectionPath = `cars/${carId}/comments`;
 
   useEffect(() => {
@@ -56,8 +57,15 @@ function ThreadCommentLikeButton({
   }, [useFirebase, user, collectionPath, comment.id]);
 
   useEffect(() => {
+    setLiveCount(comment.likes);
     setLocalCount(comment.likes);
   }, [comment.id, comment.likes]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeLikeCount(collectionPath, comment.id, setLiveCount);
+    return () => unsub();
+  }, [useFirebase, collectionPath, comment.id]);
 
   const handleLike = async () => {
     if (likeBusy) return;

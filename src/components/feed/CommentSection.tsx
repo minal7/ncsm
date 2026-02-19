@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useComments } from "@/hooks/useComments";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
+import { checkLiked, createNotification, toggleLike, subscribeLikeCount } from "@/lib/firestore";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import { Heart, Send, ChevronDown, ChevronUp, X, Tag } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -38,8 +38,9 @@ function CommentLikeButton({
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
+  const [liveCount, setLiveCount] = useState(count);
   const [localCount, setLocalCount] = useState(count);
-  const displayCount = useFirebase ? count : localCount;
+  const displayCount = useFirebase ? liveCount : localCount;
 
   const collectionPath = `posts/${postId}/comments`;
 
@@ -52,8 +53,15 @@ function CommentLikeButton({
   }, [useFirebase, user, collectionPath, commentId]);
 
   useEffect(() => {
+    setLiveCount(count);
     setLocalCount(count);
   }, [count, commentId]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeLikeCount(collectionPath, commentId, setLiveCount);
+    return () => unsub();
+  }, [useFirebase, collectionPath, commentId]);
 
   const handleLike = async () => {
     if (likeBusy) return;

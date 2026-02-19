@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Car } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, createNotification } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification, subscribeLikeCount } from "@/lib/firestore";
 import {
   Heart,
   Gauge,
@@ -24,8 +24,9 @@ export function CarCard({ car }: CarCardProps) {
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
+  const [liveLikeCount, setLiveLikeCount] = useState(car.likes);
   const [localLikeCount, setLocalLikeCount] = useState(car.likes);
-  const displayLikeCount = useFirebase ? car.likes : localLikeCount;
+  const displayLikeCount = useFirebase ? liveLikeCount : localLikeCount;
 
   useEffect(() => {
     if (useFirebase && user) {
@@ -34,8 +35,15 @@ export function CarCard({ car }: CarCardProps) {
   }, [useFirebase, user, car.id]);
 
   useEffect(() => {
+    setLiveLikeCount(car.likes);
     setLocalLikeCount(car.likes);
   }, [car.id, car.likes]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeLikeCount("cars", car.id, setLiveLikeCount);
+    return () => unsub();
+  }, [useFirebase, car.id]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();

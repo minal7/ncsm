@@ -179,6 +179,17 @@ export async function checkLiked(
   return snap.exists();
 }
 
+export function subscribeLikeCount(
+  collectionName: string,
+  docId: string,
+  callback: (count: number) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(collection(firestore, collectionName, docId, "likes"), (snap) => {
+    callback(snap.size);
+  });
+}
+
 function likeDocToUser(id: string, data: Record<string, unknown>): InteractionUser {
   return {
     userId: id,
@@ -600,7 +611,20 @@ async function commitUpdatesInChunks(
     for (const update of chunk) {
       batch.update(update.ref, update.data);
     }
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (err) {
+      // If one document update is blocked by rules, retry each update independently
+      // so allowed profile references still get synced.
+      console.warn("Batch profile sync chunk failed; retrying individual updates.", err);
+      for (const update of chunk) {
+        try {
+          await updateDoc(update.ref, update.data);
+        } catch (singleErr) {
+          console.warn("Skipping profile sync update for document:", update.ref.path, singleErr);
+        }
+      }
+    }
   }
 }
 

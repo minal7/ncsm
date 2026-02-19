@@ -8,6 +8,7 @@ import { isConfigured } from "@/lib/firebase";
 import {
   toggleLike,
   checkLiked,
+  subscribeLikeCount,
   toggleBookmark,
   checkBookmarked,
   createNotification,
@@ -26,6 +27,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(post.isLiked || false);
   const [likeBusy, setLikeBusy] = useState(false);
+  const [liveLikeCount, setLiveLikeCount] = useState(post.likes);
   const [localLikeCount, setLocalLikeCount] = useState(post.likes);
   const [saved, setSaved] = useState(false);
   const [showShareToast, setShowShareToast] = useState(false);
@@ -33,7 +35,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReportToast, setShowReportToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const displayLikeCount = useFirebase ? post.likes : localLikeCount;
+  const displayLikeCount = useFirebase ? liveLikeCount : localLikeCount;
 
   const isOwner = user?.uid === post.authorId;
 
@@ -45,8 +47,15 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   }, [useFirebase, user, post.id]);
 
   useEffect(() => {
+    setLiveLikeCount(post.likes);
     setLocalLikeCount(post.likes);
   }, [post.id, post.likes]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeLikeCount("posts", post.id, setLiveLikeCount);
+    return () => unsub();
+  }, [useFirebase, post.id]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
