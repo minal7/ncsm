@@ -9,6 +9,7 @@ import {
   toggleLike,
   checkLiked,
   subscribeLikeCount,
+  subscribeCommentCount,
   toggleBookmark,
   checkBookmarked,
   createNotification,
@@ -29,6 +30,8 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const [likeBusy, setLikeBusy] = useState(false);
   const [liveLikeCount, setLiveLikeCount] = useState(post.likes);
   const [localLikeCount, setLocalLikeCount] = useState(post.likes);
+  const [liveCommentCount, setLiveCommentCount] = useState(post.comments);
+  const [localCommentCount, setLocalCommentCount] = useState(post.comments);
   const [saved, setSaved] = useState(false);
   const [showShareToast, setShowShareToast] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -36,6 +39,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const [showReportToast, setShowReportToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const displayLikeCount = useFirebase ? liveLikeCount : localLikeCount;
+  const displayCommentCount = useFirebase ? liveCommentCount : localCommentCount;
 
   const isOwner = user?.uid === post.authorId;
 
@@ -52,8 +56,19 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   }, [post.id, post.likes]);
 
   useEffect(() => {
+    setLiveCommentCount(post.comments);
+    setLocalCommentCount(post.comments);
+  }, [post.id, post.comments]);
+
+  useEffect(() => {
     if (!useFirebase) return;
     const unsub = subscribeLikeCount("posts", post.id, setLiveLikeCount);
+    return () => unsub();
+  }, [useFirebase, post.id]);
+
+  useEffect(() => {
+    if (!useFirebase) return;
+    const unsub = subscribeCommentCount(post.id, setLiveCommentCount);
     return () => unsub();
   }, [useFirebase, post.id]);
 
@@ -191,7 +206,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
             <Heart className={`w-4 h-4 transition-all ${liked ? "fill-danger scale-110" : ""}`} />{displayLikeCount}
           </button>
           <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
-            <MessageCircle className="w-4 h-4" />{post.comments}
+            <MessageCircle className="w-4 h-4" />{displayCommentCount}
           </button>
           <button onClick={handleShare} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
             <Share2 className="w-4 h-4" />
@@ -222,7 +237,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       )}
       <CommentSection
         postId={post.id}
-        commentCount={post.comments}
+        commentCount={displayCommentCount}
         postAuthor={{
           id: post.authorId,
           name: post.authorName,

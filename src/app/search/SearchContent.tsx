@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { getAllUsers } from "@/lib/firestore";
+import { subscribeFollowCounts, subscribeUsers } from "@/lib/firestore";
 import { mockUsers } from "@/lib/mock-data";
 import { useCars } from "@/hooks/useCars";
 import { usePosts } from "@/hooks/usePosts";
@@ -22,17 +22,30 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [query, setQuery] = useState(initialQuery);
   const [activeTab, setActiveTab] = useState<SearchTab>("all");
-  const [allUsers, setAllUsers] = useState<User[]>(mockUsers);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [followCountsByUser, setFollowCountsByUser] = useState<Record<string, { followers: number; following: number }>>({});
   const { cars: allCars } = useCars();
   const { posts: allPosts } = usePosts();
   const { events: allEvents } = useEvents();
 
   useEffect(() => {
     if (!useFirebase) return;
-    getAllUsers().then(setAllUsers).catch(() => {});
+    const unsubUsers = subscribeUsers(setAllUsers);
+    const unsubFollowCounts = subscribeFollowCounts(setFollowCountsByUser);
+    return () => {
+      unsubUsers();
+      unsubFollowCounts();
+    };
   }, [useFirebase]);
 
   const searchableUsers = useFirebase ? allUsers : mockUsers;
+  const carCountsByUser = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const car of allCars) {
+      counts[car.ownerId] = (counts[car.ownerId] || 0) + 1;
+    }
+    return counts;
+  }, [allCars]);
 
   const results = useMemo(() => {
     const q = query.toLowerCase().trim();
@@ -99,16 +112,20 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
             <div className="mb-8">
               {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">People</h2>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {results.users.map((u) => (
-                  <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface border border-border rounded-xl hover:bg-surface-hover transition-colors">
-                    <img src={u.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt={u.displayName} className="w-12 h-12 rounded-full object-cover" />
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-text-primary truncate">{u.displayName}</div>
-                      {u.bio && <div className="text-xs text-text-muted truncate">{u.bio}</div>}
-                      <div className="text-xs text-text-muted mt-0.5">{u.carsCount} cars &middot; {u.followersCount.toLocaleString()} followers</div>
-                    </div>
-                  </Link>
-                ))}
+                {results.users.map((u) => {
+                  const carsCount = useFirebase ? (carCountsByUser[u.uid] || 0) : u.carsCount;
+                  const followersCount = useFirebase ? (followCountsByUser[u.uid]?.followers || 0) : u.followersCount;
+                  return (
+                    <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface border border-border rounded-xl hover:bg-surface-hover transition-colors">
+                      <img src={u.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt={u.displayName} className="w-12 h-12 rounded-full object-cover" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-text-primary truncate">{u.displayName}</div>
+                        {u.bio && <div className="text-xs text-text-muted truncate">{u.bio}</div>}
+                        <div className="text-xs text-text-muted mt-0.5">{carsCount} cars &middot; {followersCount.toLocaleString()} followers</div>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           )}

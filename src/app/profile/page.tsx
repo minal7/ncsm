@@ -30,7 +30,7 @@ type ProfileTab = "cars" | "posts" | "likes";
 
 export default function ProfilePage() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
-  const { cars: allCars, loading: carsLoading } = useCars();
+  const { cars: allCars } = useCars();
   const { posts: allPosts, likedPostIds } = usePosts();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -95,9 +95,7 @@ export default function ProfilePage() {
   const userCars = allCars.filter((car) => car.ownerId === currentUid);
   const userPosts = allPosts.filter((post) => post.authorId === currentUid);
   const likedPosts = allPosts.filter((p) => likedPostIds.has(p.id));
-  const carsCountDisplay = useFirebase
-    ? (carsLoading ? (profile?.carsCount || userCars.length) : userCars.length)
-    : userCars.length;
+  const carsCountDisplay = userCars.length;
   const followersCount = useFirebase ? followers.length : (profile?.followersCount || 0);
   const followingCount = useFirebase ? following.length : (profile?.followingCount || 0);
 

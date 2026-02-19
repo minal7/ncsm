@@ -298,6 +298,8 @@ export default function CarDetailPage() {
   }
 
   const ownerCars = cars.filter((c) => c.ownerId === car.ownerId && c.id !== car.id);
+  const ownerCarsCount = cars.filter((c) => c.ownerId === car.ownerId).length;
+  const ownerFollowersCount = ownerProfile.followersCount;
 
   const handleLike = async () => {
     if (likeBusy) return;
@@ -545,8 +547,8 @@ export default function CarDetailPage() {
               </Link>
               {owner.bio && <p className="text-xs text-text-secondary mb-3">{owner.bio}</p>}
               <div className="flex gap-4 mb-3 text-center">
-                <div><div className="text-sm font-bold text-text-primary">{owner.carsCount}</div><div className="text-[10px] text-text-muted">Cars</div></div>
-                <div><div className="text-sm font-bold text-text-primary">{owner.followersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
+                <div><div className="text-sm font-bold text-text-primary">{ownerCarsCount}</div><div className="text-[10px] text-text-muted">Cars</div></div>
+                <div><div className="text-sm font-bold text-text-primary">{ownerFollowersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
               </div>
               <div className="flex gap-2">
                 <Link href={`/user/${owner.uid}`} className="flex-1 py-2 text-center bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">

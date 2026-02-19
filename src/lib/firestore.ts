@@ -243,6 +243,16 @@ export function subscribeComments(
   });
 }
 
+export function subscribeCommentCount(
+  postId: string,
+  callback: (count: number) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(collection(firestore, "posts", postId, "comments"), (snap) => {
+    callback(snap.size);
+  });
+}
+
 export async function addComment(
   postId: string,
   comment: {
@@ -909,6 +919,32 @@ export function subscribeFollowing(
       .map((d) => followDocToRelation(d.id, d.data()))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     callback(rows);
+  });
+}
+
+export function subscribeFollowCounts(
+  callback: (counts: Record<string, { followers: number; following: number }>) => void
+): Unsubscribe {
+  const firestore = ensureDb();
+  return onSnapshot(collection(firestore, "follows"), (snap) => {
+    const counts: Record<string, { followers: number; following: number }> = {};
+
+    const ensure = (uid: string) => {
+      if (!counts[uid]) {
+        counts[uid] = { followers: 0, following: 0 };
+      }
+      return counts[uid];
+    };
+
+    for (const row of snap.docs) {
+      const data = row.data();
+      const followerId = String(data.followerId || "");
+      const followedId = String(data.followedId || "");
+      if (followerId) ensure(followerId).following += 1;
+      if (followedId) ensure(followedId).followers += 1;
+    }
+
+    callback(counts);
   });
 }
 
