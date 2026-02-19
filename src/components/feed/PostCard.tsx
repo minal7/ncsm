@@ -25,13 +25,15 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(post.isLiked || false);
-  const [likeCount, setLikeCount] = useState(post.likes);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [localLikeCount, setLocalLikeCount] = useState(post.likes);
   const [saved, setSaved] = useState(false);
   const [showShareToast, setShowShareToast] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReportToast, setShowReportToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const displayLikeCount = useFirebase ? post.likes : localLikeCount;
 
   const isOwner = user?.uid === post.authorId;
 
@@ -43,6 +45,10 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   }, [useFirebase, user, post.id]);
 
   useEffect(() => {
+    setLocalLikeCount(post.likes);
+  }, [post.id, post.likes]);
+
+  useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setShowMenu(false);
     };
@@ -51,27 +57,35 @@ export function PostCard({ post, onDelete }: PostCardProps) {
   }, [showMenu]);
 
   const handleLike = async () => {
-    if (useFirebase && user) {
-      const nowLiked = await toggleLike("posts", post.id, user.uid, {
-        userName: user.displayName || "User",
-        userPhoto: user.photoURL || "",
-      });
-      setLiked(nowLiked);
-      setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
-      if (nowLiked && post.authorId !== user.uid) {
-        createNotification({
-          userId: post.authorId,
-          type: "like",
-          actorId: user.uid,
-          actorName: user.displayName || "User",
-          actorPhoto: user.photoURL || "",
-          message: "liked your post",
-          targetUrl: `/post/${post.id}`,
-        }).catch(() => {});
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      if (useFirebase && user) {
+        const nowLiked = await toggleLike("posts", post.id, user.uid, {
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
+        });
+        setLiked(nowLiked);
+        if (nowLiked && post.authorId !== user.uid) {
+          createNotification({
+            userId: post.authorId,
+            type: "like",
+            actorId: user.uid,
+            actorName: user.displayName || "User",
+            actorPhoto: user.photoURL || "",
+            message: "liked your post",
+            targetUrl: `/post/${post.id}`,
+          }).catch(() => {});
+        }
+      } else {
+        setLiked((prev) => {
+          const next = !prev;
+          setLocalLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
+          return next;
+        });
       }
-    } else {
-      setLiked(!liked);
-      setLikeCount(liked ? likeCount - 1 : likeCount + 1);
+    } finally {
+      setLikeBusy(false);
     }
   };
 
@@ -163,9 +177,9 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       )}
       <div className="flex items-center justify-between p-4 pt-3">
         <div className="flex items-center gap-1">
-          <button onClick={handleLike}
+          <button onClick={handleLike} disabled={likeBusy}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${liked ? "text-danger bg-danger/10" : "text-text-secondary hover:bg-surface-hover"}`}>
-            <Heart className={`w-4 h-4 transition-all ${liked ? "fill-danger scale-110" : ""}`} />{likeCount}
+            <Heart className={`w-4 h-4 transition-all ${liked ? "fill-danger scale-110" : ""}`} />{displayLikeCount}
           </button>
           <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors">
             <MessageCircle className="w-4 h-4" />{post.comments}

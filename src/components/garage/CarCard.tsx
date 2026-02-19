@@ -23,7 +23,9 @@ export function CarCard({ car }: CarCardProps) {
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(car.likes);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [localLikeCount, setLocalLikeCount] = useState(car.likes);
+  const displayLikeCount = useFirebase ? car.likes : localLikeCount;
 
   useEffect(() => {
     if (useFirebase && user) {
@@ -31,30 +33,42 @@ export function CarCard({ car }: CarCardProps) {
     }
   }, [useFirebase, user, car.id]);
 
+  useEffect(() => {
+    setLocalLikeCount(car.likes);
+  }, [car.id, car.likes]);
+
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (useFirebase && user) {
-      const nowLiked = await toggleLike("cars", car.id, user.uid, {
-        userName: user.displayName || "User",
-        userPhoto: user.photoURL || "",
-      });
-      setLiked(nowLiked);
-      setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
-      if (nowLiked && car.ownerId !== user.uid) {
-        createNotification({
-          userId: car.ownerId,
-          type: "like",
-          actorId: user.uid,
-          actorName: user.displayName || "User",
-          actorPhoto: user.photoURL || "",
-          message: "liked your car",
-          targetUrl: `/garage/${car.id}`,
-        }).catch(() => {});
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      if (useFirebase && user) {
+        const nowLiked = await toggleLike("cars", car.id, user.uid, {
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
+        });
+        setLiked(nowLiked);
+        if (nowLiked && car.ownerId !== user.uid) {
+          createNotification({
+            userId: car.ownerId,
+            type: "like",
+            actorId: user.uid,
+            actorName: user.displayName || "User",
+            actorPhoto: user.photoURL || "",
+            message: "liked your car",
+            targetUrl: `/garage/${car.id}`,
+          }).catch(() => {});
+        }
+      } else {
+        setLiked((prev) => {
+          const next = !prev;
+          setLocalLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
+          return next;
+        });
       }
-    } else {
-      setLiked(!liked);
-      setLikeCount(liked ? likeCount - 1 : likeCount + 1);
+    } finally {
+      setLikeBusy(false);
     }
   };
 
@@ -80,6 +94,7 @@ export function CarCard({ car }: CarCardProps) {
           </div>
           <button
             onClick={handleLike}
+            disabled={likeBusy}
             className={`absolute top-3 right-3 p-2 rounded-full glass transition-all ${
               liked ? "bg-danger/80 text-white" : "bg-black/30 text-white hover:bg-black/50"
             }`}
@@ -101,7 +116,7 @@ export function CarCard({ car }: CarCardProps) {
           </Link>
           <div className="ml-auto flex items-center gap-1 text-sm text-text-muted">
             <Heart className="w-3.5 h-3.5" />
-            {likeCount}
+            {displayLikeCount}
           </div>
         </div>
 

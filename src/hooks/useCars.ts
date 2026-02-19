@@ -11,6 +11,7 @@ import {
   getUser,
   createOrUpdateUser,
   clearUserDisplayCar,
+  syncUserProfileReferences,
 } from "@/lib/firestore";
 import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -104,14 +105,16 @@ export function useCars() {
       try {
         const profile = await getUser(user.uid);
         if (!profile?.displayCar) {
+          const displayCar = {
+            make: data.make,
+            model: data.model,
+            year: data.year,
+            carId: createdRef.id,
+          };
           await createOrUpdateUser(user.uid, {
-            displayCar: {
-              make: data.make,
-              model: data.model,
-              year: data.year,
-              carId: createdRef.id,
-            },
+            displayCar,
           });
+          await syncUserProfileReferences(user.uid, { displayCar });
         }
       } catch {
         // Flair auto-selection is best effort.
@@ -158,6 +161,7 @@ export function useCars() {
         const profile = await getUser(user.uid);
         if (profile?.displayCar?.carId === carId) {
           await clearUserDisplayCar(user.uid);
+          await syncUserProfileReferences(user.uid, { displayCar: null });
         }
       } catch {
         // Ignore profile cleanup failures; still proceed with delete.

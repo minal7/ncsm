@@ -43,7 +43,9 @@ function ThreadCommentLikeButton({
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
-  const [count, setCount] = useState(comment.likes);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [localCount, setLocalCount] = useState(comment.likes);
+  const displayCount = useFirebase ? comment.likes : localCount;
   const collectionPath = `posts/${postId}/comments`;
 
   useEffect(() => {
@@ -53,35 +55,47 @@ function ThreadCommentLikeButton({
       .catch(() => {});
   }, [useFirebase, user, collectionPath, comment.id]);
 
+  useEffect(() => {
+    setLocalCount(comment.likes);
+  }, [comment.id, comment.likes]);
+
   const handleLike = async () => {
-    if (!useFirebase || !user) {
-      setLiked((prev) => !prev);
-      setCount((prev) => (liked ? prev - 1 : prev + 1));
-      return;
-    }
-    const nowLiked = await toggleLike(collectionPath, comment.id, user.uid, {
-      userName: user.displayName || "User",
-      userPhoto: user.photoURL || "",
-    });
-    setLiked(nowLiked);
-    setCount((prev) => (nowLiked ? prev + 1 : prev - 1));
-    if (nowLiked && comment.authorId !== user.uid) {
-      createNotification({
-        userId: comment.authorId,
-        type: "like",
-        actorId: user.uid,
-        actorName: user.displayName || "User",
-        actorPhoto: user.photoURL || "",
-        message: "liked your comment",
-        targetUrl: `/post/${postId}/thread/${comment.id}`,
-      }).catch(() => {});
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      if (!useFirebase || !user) {
+        setLiked((prev) => {
+          const next = !prev;
+          setLocalCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          return next;
+        });
+        return;
+      }
+      const nowLiked = await toggleLike(collectionPath, comment.id, user.uid, {
+        userName: user.displayName || "User",
+        userPhoto: user.photoURL || "",
+      });
+      setLiked(nowLiked);
+      if (nowLiked && comment.authorId !== user.uid) {
+        createNotification({
+          userId: comment.authorId,
+          type: "like",
+          actorId: user.uid,
+          actorName: user.displayName || "User",
+          actorPhoto: user.photoURL || "",
+          message: "liked your comment",
+          targetUrl: `/post/${postId}/thread/${comment.id}`,
+        }).catch(() => {});
+      }
+    } finally {
+      setLikeBusy(false);
     }
   };
 
   return (
-    <button onClick={handleLike} className={`flex items-center gap-1 text-[11px] ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}>
+    <button onClick={handleLike} disabled={likeBusy} className={`flex items-center gap-1 text-[11px] ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}>
       <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
-      {count > 0 ? count : "Like"}
+      {displayCount > 0 ? displayCount : "Like"}
     </button>
   );
 }

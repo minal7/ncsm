@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { createOrUpdateUser } from "@/lib/firestore";
+import { createOrUpdateUser, syncUserProfileReferences } from "@/lib/firestore";
 import { X, Camera, Loader2 } from "lucide-react";
 
 interface EditProfileModalProps {
@@ -57,6 +57,10 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
           displayName: updatedData.displayName,
           bio: updatedData.bio,
           location: updatedData.location,
+          photoURL,
+        });
+        await syncUserProfileReferences(user.uid, {
+          displayName: updatedData.displayName,
           photoURL,
         });
         await refreshUserFromProfile({

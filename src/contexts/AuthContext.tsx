@@ -19,7 +19,7 @@ import {
   isConfigured,
   type User,
 } from "@/lib/firebase";
-import { createOrUpdateUser, getUser } from "@/lib/firestore";
+import { createOrUpdateUser, getUser, syncUserProfileReferences } from "@/lib/firestore";
 import { ensureLocalE2EEKeyPair } from "@/lib/e2ee";
 
 interface AuthContextType {
@@ -76,6 +76,11 @@ async function syncUserProfile(firebaseUser: User): Promise<boolean> {
         ? { joinedAt: new Date(), followersCount: 0, followingCount: 0, carsCount: 0 }
         : {}),
     });
+    await syncUserProfileReferences(firebaseUser.uid, {
+      displayName,
+      photoURL,
+      ...(existingProfile?.displayCar ? { displayCar: existingProfile.displayCar } : {}),
+    }).catch(() => {});
 
     if (
       (firebaseUser.displayName || "") !== displayName ||

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import {
@@ -10,6 +10,7 @@ import {
   getUser,
 } from "@/lib/firestore";
 import type { Comment } from "@/types";
+import { useCars } from "@/hooks/useCars";
 
 type CarOwnerMeta = {
   id: string;
@@ -22,14 +23,29 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && !isDemoMode && !!user;
+  const { cars } = useCars();
+
+  const enrichedComments = useMemo(() => {
+    if (cars.length === 0) return comments;
+    return comments.map((comment) => {
+      if (comment.authorCarTag && !comment.authorCarTag.carId) {
+        const match = cars.find(
+          (c) =>
+            c.year === comment.authorCarTag!.year &&
+            c.make === comment.authorCarTag!.make &&
+            c.model === comment.authorCarTag!.model
+        );
+        if (match) {
+          return { ...comment, authorCarTag: { ...comment.authorCarTag, carId: match.id } };
+        }
+      }
+      return comment;
+    });
+  }, [comments, cars]);
 
   useEffect(() => {
-    if (!useFirebase) {
-      setComments([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    if (!useFirebase) return;
+    queueMicrotask(() => setLoading(true));
     const unsub = subscribeCarComments(carId, (newComments) => {
       setComments(newComments);
       setLoading(false);
@@ -110,5 +126,5 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
     [useFirebase, user, carId, comments, carOwner]
   );
 
-  return { comments, loading, postComment };
+  return { comments: enrichedComments, loading: useFirebase ? loading : false, postComment };
 }

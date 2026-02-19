@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useCars } from "@/hooks/useCars";
-import { getUser, createOrUpdateUser, clearUserDisplayCar } from "@/lib/firestore";
+import {
+  getUser,
+  createOrUpdateUser,
+  clearUserDisplayCar,
+  syncUserProfileReferences,
+} from "@/lib/firestore";
 import { isConfigured } from "@/lib/firebase";
 
 type SettingsSection = "account" | "notifications" | "privacy" | "appearance";
@@ -57,11 +62,15 @@ export default function SettingsPage() {
     try {
       if (!carId) {
         await clearUserDisplayCar(user.uid);
+        await syncUserProfileReferences(user.uid, { displayCar: null });
         return;
       }
       const car = userCars.find((c) => c.id === carId);
       if (car) {
         await createOrUpdateUser(user.uid, {
+          displayCar: { make: car.make, model: car.model, year: car.year, carId: car.id },
+        });
+        await syncUserProfileReferences(user.uid, {
           displayCar: { make: car.make, model: car.model, year: car.year, carId: car.id },
         });
       }

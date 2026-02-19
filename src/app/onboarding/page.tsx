@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
-import { createOrUpdateUser } from "@/lib/firestore";
+import { createOrUpdateUser, syncUserProfileReferences } from "@/lib/firestore";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { Car, Camera, MapPin, FileText, ArrowRight, Loader2, CheckCircle2 } from "lucide-react";
 
@@ -52,6 +52,10 @@ export default function OnboardingPage() {
           displayName: displayName.trim() || "User",
           bio,
           location,
+          photoURL,
+        });
+        await syncUserProfileReferences(user.uid, {
+          displayName: displayName.trim() || "User",
           photoURL,
         });
         await refreshUserFromProfile({

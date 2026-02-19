@@ -17,8 +17,14 @@ import {
   onSnapshot,
   setDoc,
   increment,
+  runTransaction,
   Timestamp,
   deleteField,
+  collectionGroup,
+  writeBatch,
+  type DocumentReference,
+  type DocumentData,
+  type QuerySnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import type {
@@ -121,39 +127,45 @@ export async function toggleLike(
 ): Promise<boolean> {
   const firestore = ensureDb();
   const likeRef = doc(firestore, collectionName, docId, "likes", userId);
-  const likeSnap = await getDoc(likeRef);
+  const targetRef = doc(firestore, collectionName, docId);
 
-  if (likeSnap.exists()) {
-    await deleteDoc(likeRef);
-    await updateDoc(doc(firestore, collectionName, docId), {
-      likesCount: increment(-1),
-    });
-    return false;
-  } else {
-    let userName = (meta?.userName || "").trim();
-    let userPhoto = meta?.userPhoto || "";
-    if (!userName) {
-      try {
-        const profile = await getUser(userId);
-        if (profile) {
-          userName = profile.displayName || userName;
-          userPhoto = profile.photoURL || userPhoto;
-        }
-      } catch {
-        // Keep like write resilient even if profile lookup fails.
+  let userName = (meta?.userName || "").trim();
+  let userPhoto = meta?.userPhoto || "";
+  if (!userName) {
+    try {
+      const profile = await getUser(userId);
+      if (profile) {
+        userName = profile.displayName || userName;
+        userPhoto = profile.photoURL || userPhoto;
       }
+    } catch {
+      // Keep like write resilient even if profile lookup fails.
     }
-    await setDoc(likeRef, {
+  }
+
+  return runTransaction(firestore, async (tx) => {
+    const [likeSnap, targetSnap] = await Promise.all([
+      tx.get(likeRef),
+      tx.get(targetRef),
+    ]);
+    const currentLikesRaw = targetSnap.data()?.likesCount;
+    const currentLikes = typeof currentLikesRaw === "number" ? currentLikesRaw : 0;
+
+    if (likeSnap.exists()) {
+      tx.delete(likeRef);
+      tx.update(targetRef, { likesCount: Math.max(0, currentLikes - 1) });
+      return false;
+    }
+
+    tx.set(likeRef, {
       userId,
       userName: userName || "User",
       userPhoto,
       createdAt: serverTimestamp(),
     });
-    await updateDoc(doc(firestore, collectionName, docId), {
-      likesCount: increment(1),
-    });
+    tx.update(targetRef, { likesCount: currentLikes + 1 });
     return true;
-  }
+  });
 }
 
 export async function checkLiked(
@@ -553,6 +565,203 @@ export async function createOrUpdateUser(uid: string, data: Partial<User>) {
     { ...data, updatedAt: serverTimestamp() },
     { merge: true }
   );
+}
+
+type ProfileReferencePatch = {
+  displayName?: string;
+  photoURL?: string;
+  displayCar?: User["displayCar"] | null;
+};
+
+function hasOwnField<T extends object, K extends PropertyKey>(obj: T, key: K): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+async function runSafeQuery(
+  label: string,
+  loader: () => Promise<QuerySnapshot<DocumentData>>
+): Promise<QuerySnapshot<DocumentData> | null> {
+  try {
+    return await loader();
+  } catch (err) {
+    console.warn(`Skipping profile reference sync for ${label}:`, err);
+    return null;
+  }
+}
+
+async function commitUpdatesInChunks(
+  firestore: ReturnType<typeof ensureDb>,
+  updates: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }>
+) {
+  const CHUNK_SIZE = 400;
+  for (let index = 0; index < updates.length; index += CHUNK_SIZE) {
+    const batch = writeBatch(firestore);
+    const chunk = updates.slice(index, index + CHUNK_SIZE);
+    for (const update of chunk) {
+      batch.update(update.ref, update.data);
+    }
+    await batch.commit();
+  }
+}
+
+export async function syncUserProfileReferences(uid: string, patch: ProfileReferencePatch) {
+  const firestore = ensureDb();
+  const hasDisplayName = typeof patch.displayName === "string";
+  const hasPhotoURL = typeof patch.photoURL === "string";
+  const hasDisplayCar = hasOwnField(patch, "displayCar");
+
+  if (!hasDisplayName && !hasPhotoURL && !hasDisplayCar) {
+    return;
+  }
+
+  const updates: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }> = [];
+  const queueUpdate = (ref: DocumentReference<DocumentData>, data: Record<string, unknown>) => {
+    if (Object.keys(data).length === 0) return;
+    updates.push({ ref, data });
+  };
+
+  const flairValue =
+    hasDisplayCar && patch.displayCar
+      ? {
+          make: patch.displayCar.make,
+          model: patch.displayCar.model,
+          year: patch.displayCar.year,
+          ...(patch.displayCar.carId ? { carId: patch.displayCar.carId } : {}),
+        }
+      : null;
+
+  const [
+    postsSnap,
+    carsSnap,
+    commentsSnap,
+    followerRows,
+    followedRows,
+    likesSnap,
+    notificationsSnap,
+    conversationSnap,
+    rsvpSnap,
+  ] = await Promise.all([
+    runSafeQuery("posts", () =>
+      getDocs(query(collection(firestore, "posts"), where("authorId", "==", uid)))
+    ),
+    runSafeQuery("cars", () =>
+      getDocs(query(collection(firestore, "cars"), where("ownerId", "==", uid)))
+    ),
+    runSafeQuery("comments", () =>
+      getDocs(query(collectionGroup(firestore, "comments"), where("authorId", "==", uid)))
+    ),
+    runSafeQuery("follows (as follower)", () =>
+      getDocs(query(collection(firestore, "follows"), where("followerId", "==", uid)))
+    ),
+    runSafeQuery("follows (as followed)", () =>
+      getDocs(query(collection(firestore, "follows"), where("followedId", "==", uid)))
+    ),
+    runSafeQuery("likes", () =>
+      getDocs(query(collectionGroup(firestore, "likes"), where("userId", "==", uid)))
+    ),
+    runSafeQuery("notifications", () =>
+      getDocs(query(collection(firestore, "notifications"), where("actorId", "==", uid)))
+    ),
+    runSafeQuery("conversations", () =>
+      getDocs(query(collection(firestore, "conversations"), where("participants", "array-contains", uid)))
+    ),
+    runSafeQuery("event RSVPs", () =>
+      getDocs(query(collectionGroup(firestore, "rsvps"), where("userId", "==", uid)))
+    ),
+  ]);
+
+  if (postsSnap) {
+    for (const row of postsSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.authorName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.authorPhoto = patch.photoURL || "";
+      if (hasDisplayCar) {
+        updateData.carTag = flairValue ? flairValue : deleteField();
+      }
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (carsSnap) {
+    for (const row of carsSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.ownerName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.ownerPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (commentsSnap) {
+    for (const row of commentsSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.authorName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.authorPhoto = patch.photoURL || "";
+      if (hasDisplayCar) {
+        updateData.authorCarTag = flairValue ? flairValue : deleteField();
+      }
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (followerRows) {
+    for (const row of followerRows.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.followerName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.followerPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (followedRows) {
+    for (const row of followedRows.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.followedName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.followedPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (likesSnap) {
+    for (const row of likesSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.userName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.userPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (notificationsSnap) {
+    for (const row of notificationsSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.actorName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.actorPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (conversationSnap) {
+    for (const row of conversationSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData[`participantNames.${uid}`] = patch.displayName || "User";
+      if (hasPhotoURL) updateData[`participantPhotos.${uid}`] = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  if (rsvpSnap) {
+    for (const row of rsvpSnap.docs) {
+      const updateData: Record<string, unknown> = {};
+      if (hasDisplayName) updateData.userName = patch.displayName || "User";
+      if (hasPhotoURL) updateData.userPhoto = patch.photoURL || "";
+      queueUpdate(row.ref, updateData);
+    }
+  }
+
+  try {
+    await commitUpdatesInChunks(firestore, updates);
+  } catch (err) {
+    console.warn("Profile reference sync partially failed:", err);
+  }
 }
 
 export async function clearUserDisplayCar(uid: string) {

@@ -36,18 +36,20 @@ const MAX_INLINE_DEPTH = 3;
 function CarCommentLikeButton({
   carId,
   commentId,
-  initialCount,
+  count,
   targetAuthor,
 }: {
   carId: string;
   commentId: string;
-  initialCount: number;
+  count: number;
   targetAuthor: { id: string; name: string; photo: string };
 }) {
   const { user, isDemoMode } = useAuth();
   const fbActive = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
-  const [count, setCount] = useState(initialCount);
+  const [busy, setBusy] = useState(false);
+  const [localCount, setLocalCount] = useState(count);
+  const displayCount = fbActive ? count : localCount;
 
   useEffect(() => {
     if (fbActive && user) {
@@ -55,36 +57,49 @@ function CarCommentLikeButton({
     }
   }, [fbActive, user, carId, commentId]);
 
+  useEffect(() => {
+    setLocalCount(count);
+  }, [count, commentId]);
+
   return (
     <button
       onClick={async () => {
-        if (fbActive && user) {
-          const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid, {
-            userName: user.displayName || "User",
-            userPhoto: user.photoURL || "",
-          });
-          setLiked(nowLiked);
-          setCount((c) => (nowLiked ? c + 1 : c - 1));
-          if (nowLiked && targetAuthor.id !== user.uid) {
-            createNotification({
-              userId: targetAuthor.id,
-              type: "like",
-              actorId: user.uid,
-              actorName: user.displayName || "User",
-              actorPhoto: user.photoURL || "",
-              message: "liked your car comment",
-              targetUrl: `/garage/${carId}/thread/${commentId}`,
-            }).catch(() => {});
+        if (busy) return;
+        setBusy(true);
+        try {
+          if (fbActive && user) {
+            const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid, {
+              userName: user.displayName || "User",
+              userPhoto: user.photoURL || "",
+            });
+            setLiked(nowLiked);
+            if (nowLiked && targetAuthor.id !== user.uid) {
+              createNotification({
+                userId: targetAuthor.id,
+                type: "like",
+                actorId: user.uid,
+                actorName: user.displayName || "User",
+                actorPhoto: user.photoURL || "",
+                message: "liked your car comment",
+                targetUrl: `/garage/${carId}/thread/${commentId}`,
+              }).catch(() => {});
+            }
+          } else {
+            setLiked((prev) => {
+              const next = !prev;
+              setLocalCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+              return next;
+            });
           }
-        } else {
-          setLiked(!liked);
-          setCount((c) => (liked ? c - 1 : c + 1));
+        } finally {
+          setBusy(false);
         }
       }}
+      disabled={busy}
       className={`flex items-center gap-1 text-xs transition-colors ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}
     >
       <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
-      {count > 0 ? count : "Like"}
+      {displayCount > 0 ? displayCount : "Like"}
     </button>
   );
 }
@@ -149,7 +164,7 @@ function CarCommentThreadNode({
             <CarCommentLikeButton
               carId={carId}
               commentId={comment.id}
-              initialCount={comment.likes}
+              count={comment.likes}
               targetAuthor={{ id: comment.authorId, name: comment.authorName, photo: comment.authorPhoto }}
             />
             <button
@@ -211,14 +226,15 @@ export default function CarDetailPage() {
   const owner = ownerProfile.profile;
 
   const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(car?.likes || 0);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [localLikeCount, setLocalLikeCount] = useState(car?.likes || 0);
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [currentUserCarTag, setCurrentUserCarTag] = useState<{ make: string; model: string; year: number; carId?: string } | null>(null);
 
   useEffect(() => {
-    if (car) setLikeCount(car.likes);
+    if (car) setLocalLikeCount(car.likes);
   }, [car]);
 
   useEffect(() => {
@@ -266,27 +282,35 @@ export default function CarDetailPage() {
   const ownerCars = cars.filter((c) => c.ownerId === car.ownerId && c.id !== car.id);
 
   const handleLike = async () => {
-    if (useFirebase && user && car) {
-      const nowLiked = await toggleLike("cars", car.id, user.uid, {
-        userName: user.displayName || "User",
-        userPhoto: user.photoURL || "",
-      });
-      setLiked(nowLiked);
-      setLikeCount((c) => (nowLiked ? c + 1 : c - 1));
-      if (nowLiked && car.ownerId !== user.uid) {
-        createNotification({
-          userId: car.ownerId,
-          type: "like",
-          actorId: user.uid,
-          actorName: user.displayName || "User",
-          actorPhoto: user.photoURL || "",
-          message: "liked your car",
-          targetUrl: `/garage/${car.id}`,
-        }).catch(() => {});
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      if (useFirebase && user && car) {
+        const nowLiked = await toggleLike("cars", car.id, user.uid, {
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
+        });
+        setLiked(nowLiked);
+        if (nowLiked && car.ownerId !== user.uid) {
+          createNotification({
+            userId: car.ownerId,
+            type: "like",
+            actorId: user.uid,
+            actorName: user.displayName || "User",
+            actorPhoto: user.photoURL || "",
+            message: "liked your car",
+            targetUrl: `/garage/${car.id}`,
+          }).catch(() => {});
+        }
+      } else {
+        setLiked((prev) => {
+          const next = !prev;
+          setLocalLikeCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          return next;
+        });
       }
-    } else {
-      setLiked(!liked);
-      setLikeCount(liked ? likeCount - 1 : likeCount + 1);
+    } finally {
+      setLikeBusy(false);
     }
   };
 
@@ -327,9 +351,9 @@ export default function CarDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={handleLike} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${liked ? "bg-danger/10 text-danger border border-danger/20" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
+            <button onClick={handleLike} disabled={likeBusy} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${liked ? "bg-danger/10 text-danger border border-danger/20" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
               <Heart className={`w-4 h-4 ${liked ? "fill-danger" : ""}`} />
-              {likeCount}
+              {useFirebase ? car.likes : localLikeCount}
             </button>
             <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
               <Share2 className="w-4 h-4" />
