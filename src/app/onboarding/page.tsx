@@ -21,6 +21,11 @@ export default function OnboardingPage() {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const googleName = (user?.displayName || "").trim();
+  const emailHandle = (user?.email || "").split("@")[0]?.trim() || "";
+  const suggestedNames = [googleName, emailHandle]
+    .filter((value, index, list) => value && list.indexOf(value) === index);
+
   useEffect(() => {
     if (!user && !isDemoMode) {
       router.push("/signin");
@@ -119,6 +124,24 @@ export default function OnboardingPage() {
                 <div className="text-left space-y-4">
                   <div>
                     <label className="text-sm font-medium text-text-primary mb-1.5 block">Display Name</label>
+                    {suggestedNames.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {suggestedNames.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => setDisplayName(name)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                              displayName === name
+                                ? "bg-primary text-white border-primary"
+                                : "bg-surface-hover text-text-secondary border-border hover:bg-border"
+                            }`}
+                          >
+                            Use {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <input
                       type="text"
                       value={displayName}

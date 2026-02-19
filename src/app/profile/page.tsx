@@ -43,12 +43,14 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!useFirebase || !user) {
-      setProfile(mockUsers[0]);
-      setLoadingProfile(false);
+      queueMicrotask(() => {
+        setProfile(mockUsers[0]);
+        setLoadingProfile(false);
+      });
       return;
     }
 
-    setLoadingProfile(true);
+    queueMicrotask(() => setLoadingProfile(true));
     getUser(user.uid).then((data) => {
       if (data) {
         setProfile(data);
@@ -73,8 +75,10 @@ export default function ProfilePage() {
   const currentUid = user?.uid || profile?.uid || "";
   useEffect(() => {
     if (!useFirebase || !currentUid) {
-      setFollowers([]);
-      setFollowing([]);
+      queueMicrotask(() => {
+        setFollowers([]);
+        setFollowing([]);
+      });
       return;
     }
     const unsubFollowers = subscribeFollowers(currentUid, setFollowers);
@@ -96,7 +100,6 @@ export default function ProfilePage() {
   }
 
   const displayName = profile.displayName;
-  const displayEmail = profile.email;
   const displayPhoto = profile.photoURL;
 
   return (
@@ -145,7 +148,6 @@ export default function ProfilePage() {
             <h1 className="text-xl sm:text-2xl font-bold text-text-primary">
               {displayName}
             </h1>
-            <p className="text-sm text-text-muted mt-0.5">{displayEmail}</p>
             {profile.bio && (
               <p className="text-sm text-text-secondary mt-2 max-w-lg">
                 {profile.bio}
