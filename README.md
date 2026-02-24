@@ -9,6 +9,7 @@ A modern car enthusiast social media platform built with Next.js, Firebase, and 
 - **Car Events** - Discover nearby car meets, shows, track days, and cruises
 - **AI Assistant** - Chat with a Gemini-powered car expert for advice and identification
 - **Google Auth** - Sign in securely with your Google account
+- **Secure Data API** - All database reads/writes go through authenticated server API routes
 - **Dark/Light Mode** - Beautiful UI that adapts to your preference
 - **Fully Responsive** - Works great on mobile, tablet, and desktop
 
@@ -19,11 +20,12 @@ A modern car enthusiast social media platform built with Next.js, Firebase, and 
 - **Styling**: Tailwind CSS v4
 - **Auth**: Firebase Authentication (Google Sign-In)
 - **Database**: Firebase Firestore
+- **Server API**: Next.js API routes (`/api/db`) + Firebase Admin SDK
 - **Storage**: Firebase Storage
 - **AI**: Google Gemini 1.5 Flash
 - **Icons**: Lucide React
 - **Animations**: Framer Motion + CSS
-- **Deployment**: Vercel
+- **Deployment**: Firebase App Hosting
 
 ## Getting Started
 
@@ -61,6 +63,11 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
+# Firebase Admin SDK (server-side API access)
+FIREBASE_ADMIN_PROJECT_ID=your_project_id
+FIREBASE_ADMIN_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your_project.iam.gserviceaccount.com
+FIREBASE_ADMIN_PRIVATE_KEY=\"-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n\"
+
 # Google Gemini API (server-side only)
 GEMINI_API_KEY=your_gemini_key
 # Optional preferred Gemini model (fallbacks are built in)
@@ -80,6 +87,7 @@ NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL=your_turn_password
    - Create a Firestore database
    - Enable Storage
    - Copy your config to `.env.local`
+   - Generate a Service Account key and populate `FIREBASE_ADMIN_*` values for server API auth/DB access
 
 4. **Get a Gemini API key:**
    - Go to [Google AI Studio](https://makersuite.google.com/app/apikey)
@@ -106,14 +114,34 @@ For production-grade WebRTC reliability across carrier NATs and restrictive netw
 
 The app includes a Demo Mode that works without Firebase configuration, using mock data to showcase all features. Click "Demo" in the navbar to try it out.
 
-## Deployment (Vercel)
+## Security Model
 
-1. Push your code to GitHub
-2. Go to [Vercel](https://vercel.com/) and import your repository
-3. Add your environment variables in the Vercel dashboard
-4. Deploy!
+- Client apps never connect directly to Firestore for app data.
+- Database operations go through `/api/db` only.
+- `/api/db` verifies Firebase ID tokens with Firebase Admin SDK.
+- Server operations enforce user ownership checks (e.g. user/profile/message/write operations).
+- API requests are rate-limited and use no-store responses.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new)
+## Deployment (Firebase App Hosting)
+
+1. Install/login to Firebase CLI.
+2. Select the correct project alias:
+
+```bash
+firebase use ncsm
+```
+
+3. Deploy Firestore/Storage rules:
+
+```bash
+firebase deploy --only firestore,storage
+```
+
+4. Deploy App Hosting (web app + API routes):
+
+```bash
+firebase deploy --only apphosting
+```
 
 ## Project Structure
 
@@ -126,14 +154,14 @@ src/
 │   ├── profile/           # User profile
 │   ├── ai-assistant/      # Gemini AI chat
 │   ├── signin/            # Authentication
-│   └── api/gemini/        # AI API route
+│   └── api/               # Server API routes (gemini, db, seed)
 ├── components/
 │   ├── layout/            # Navbar, Sidebar, MobileNav
 │   ├── feed/              # Post cards, create post
 │   ├── garage/            # Car cards
 │   └── events/            # Event cards
 ├── contexts/              # Auth and Theme providers
-├── lib/                   # Firebase, Gemini, mock data
+├── lib/                   # Firebase client/admin, API adapters, mock data
 └── types/                 # TypeScript interfaces
 ```
 

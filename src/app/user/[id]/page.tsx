@@ -40,8 +40,8 @@ export default function UserProfilePage() {
     loading,
     toggleFollow,
   } = useUserProfile(uid);
-  const { cars: allCars } = useCars();
-  const { posts: allPosts } = usePosts();
+  const { cars: allCars, loading: carsLoading } = useCars();
+  const { posts: allPosts, loading: postsLoading, likedPostIds, bookmarkedPostIds } = usePosts();
   const { startConversation } = useConversations();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
   const [followListMode, setFollowListMode] = useState<"followers" | "following" | null>(null);
@@ -63,7 +63,8 @@ export default function UserProfilePage() {
   const userCars = allCars.filter((car) => car.ownerId === user.uid);
   const userPosts = allPosts.filter((post) => post.authorId === user.uid);
   const followerCount = followersCount;
-  const carsCount = userCars.length;
+  const contentLoading = carsLoading || postsLoading;
+  const carsCount = contentLoading ? null : userCars.length;
 
   return (
     <div>
@@ -122,7 +123,7 @@ export default function UserProfilePage() {
               <div className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />Joined {format(user.joinedAt, "MMMM yyyy")}</div>
             </div>
             <div className="flex items-center gap-6 mt-4">
-              <div className="text-center"><div className="text-lg font-bold text-text-primary">{carsCount}</div><div className="text-xs text-text-muted">Cars</div></div>
+              <div className="text-center"><div className="text-lg font-bold text-text-primary">{contentLoading ? "..." : carsCount}</div><div className="text-xs text-text-muted">Cars</div></div>
               <button onClick={() => setFollowListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
                 <div className="text-lg font-bold text-text-primary">{followerCount.toLocaleString()}</div>
                 <div className="text-xs text-text-muted">Followers</div>
@@ -139,17 +140,23 @@ export default function UserProfilePage() {
       {/* Tabs */}
       <div className="flex items-center gap-1 mb-6 bg-surface border border-border rounded-xl p-1">
         <button onClick={() => setActiveTab("cars")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-sm font-medium transition-all ${activeTab === "cars" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
-          <Car className="w-4 h-4" /> Cars ({userCars.length})
+          <Car className="w-4 h-4" /> Cars ({contentLoading ? "..." : userCars.length})
         </button>
         <button onClick={() => setActiveTab("posts")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-sm font-medium transition-all ${activeTab === "posts" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
-          <FileText className="w-4 h-4" /> Posts ({userPosts.length})
+          <FileText className="w-4 h-4" /> Posts ({contentLoading ? "..." : userPosts.length})
         </button>
       </div>
 
       {activeTab === "cars" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {userCars.map((car) => <CarCard key={car.id} car={car} />)}
-          {userCars.length === 0 && (
+          {contentLoading ? (
+            <div className="col-span-full flex justify-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin" />
+            </div>
+          ) : (
+            userCars.map((car) => <CarCard key={car.id} car={car} />)
+          )}
+          {!contentLoading && userCars.length === 0 && (
             <div className="col-span-full text-center py-12"><Car className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" /><p className="text-text-muted">No cars yet</p></div>
           )}
         </div>
@@ -157,8 +164,22 @@ export default function UserProfilePage() {
 
       {activeTab === "posts" && (
         <div className="max-w-2xl space-y-4">
-          {userPosts.map((post) => <PostCard key={post.id} post={post} />)}
-          {userPosts.length === 0 && (
+          {contentLoading ? (
+            <div className="text-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin mx-auto" />
+            </div>
+          ) : (
+            userPosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                initialLiked={likedPostIds.has(post.id)}
+                initialSaved={bookmarkedPostIds.has(post.id)}
+                skipStatusFetch
+              />
+            ))
+          )}
+          {!contentLoading && userPosts.length === 0 && (
             <div className="text-center py-12"><FileText className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" /><p className="text-text-muted">No posts yet</p></div>
           )}
         </div>

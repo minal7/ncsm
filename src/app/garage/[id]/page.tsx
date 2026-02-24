@@ -5,13 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, createNotification, subscribeLikeCount } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification } from "@/lib/firestore";
 import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
+import { EditCarModal, type EditCarData } from "@/components/garage/EditCarModal";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
-import type { Comment } from "@/types";
+import type { Car as CarType, Comment } from "@/types";
 import {
   ArrowLeft,
   Heart,
@@ -28,6 +29,8 @@ import {
   MapPin,
   Trash2,
   Tag,
+  Loader2,
+  SquarePen,
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 
@@ -48,9 +51,7 @@ function CarCommentLikeButton({
   const fbActive = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [liveCount, setLiveCount] = useState(count);
-  const [localCount, setLocalCount] = useState(count);
-  const displayCount = fbActive ? liveCount : localCount;
+  const [displayCount, setDisplayCount] = useState(count);
 
   useEffect(() => {
     if (fbActive && user) {
@@ -59,15 +60,8 @@ function CarCommentLikeButton({
   }, [fbActive, user, carId, commentId]);
 
   useEffect(() => {
-    setLiveCount(count);
-    setLocalCount(count);
+    setDisplayCount(count);
   }, [count, commentId]);
-
-  useEffect(() => {
-    if (!fbActive) return;
-    const unsub = subscribeLikeCount(`cars/${carId}/comments`, commentId, setLiveCount);
-    return () => unsub();
-  }, [fbActive, carId, commentId]);
 
   return (
     <button
@@ -80,7 +74,11 @@ function CarCommentLikeButton({
               userName: user.displayName || "User",
               userPhoto: user.photoURL || "",
             });
+            const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
             setLiked(nowLiked);
+            if (delta !== 0) {
+              setDisplayCount((value) => Math.max(0, value + delta));
+            }
             if (nowLiked && targetAuthor.id !== user.uid) {
               createNotification({
                 userId: targetAuthor.id,
@@ -95,7 +93,7 @@ function CarCommentLikeButton({
           } else {
             setLiked((prev) => {
               const next = !prev;
-              setLocalCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+              setDisplayCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
               return next;
             });
           }
@@ -213,12 +211,13 @@ export default function CarDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { user, isDemoMode } = useAuth();
-  const { cars, removeCar } = useCars();
+  const userId = user?.uid;
+  const { cars, loading: carsLoading, removeCar, updateCar } = useCars();
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const car = cars.find((c) => c.id === params.id);
 
   const carId = car?.id || (params.id as string);
-  const { comments, postComment } = useCarComments(
+  const { comments, loading: commentsLoading, postComment } = useCarComments(
     carId,
     car
       ? {
@@ -229,41 +228,60 @@ export default function CarDetailPage() {
       : undefined
   );
   const { startConversation } = useConversations();
-  const ownerProfile = useUserProfile(car?.ownerId || "");
+  const ownerProfileId = car && user?.uid === car.ownerId ? "" : car?.ownerId || "";
+  const ownerProfile = useUserProfile(ownerProfileId);
 
   const owner = ownerProfile.profile;
 
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
-  const [liveLikeCount, setLiveLikeCount] = useState(car?.likes || 0);
-  const [localLikeCount, setLocalLikeCount] = useState(car?.likes || 0);
+  const [displayLikeCount, setDisplayLikeCount] = useState(car?.likes || 0);
   const [showShareToast, setShowShareToast] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     if (car) {
-      setLiveLikeCount(car.likes);
-      setLocalLikeCount(car.likes);
+      setDisplayLikeCount(car.likes);
     }
   }, [car]);
 
   useEffect(() => {
-    if (useFirebase && user && car) {
-      checkLiked("cars", car.id, user.uid).then(setLiked).catch(() => {});
-    }
-  }, [useFirebase, user, car]);
+    const activeCarId = car?.id;
+    if (!activeCarId) return;
 
-  useEffect(() => {
-    if (!useFirebase || !car) return;
-    const unsub = subscribeLikeCount("cars", car.id, setLiveLikeCount);
-    return () => unsub();
-  }, [useFirebase, car]);
+    if (!useFirebase || !userId) {
+      setLiked(false);
+      return;
+    }
+
+    let isActive = true;
+    checkLiked("cars", activeCarId, userId)
+      .then((result) => {
+        if (!isActive) return;
+        setLiked(result);
+      })
+      .catch(() => {});
+
+    return () => {
+      isActive = false;
+    };
+  }, [useFirebase, userId, car?.id]);
 
   const { roots: rootComments, byParent: repliesByParent } = useMemo(
     () => buildCommentIndex(comments),
     [comments]
   );
+
+  if (carsLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+      </div>
+    );
+  }
 
   if (!car) {
     return (
@@ -281,6 +299,7 @@ export default function CarDetailPage() {
   const ownerCars = cars.filter((c) => c.ownerId === car.ownerId && c.id !== car.id);
   const ownerCarsCount = cars.filter((c) => c.ownerId === car.ownerId).length;
   const ownerFollowersCount = ownerProfile.followersCount;
+  const isOwner = user?.uid === car.ownerId;
 
   const handleLike = async () => {
     if (likeBusy) return;
@@ -291,7 +310,11 @@ export default function CarDetailPage() {
           userName: user.displayName || "User",
           userPhoto: user.photoURL || "",
         });
+        const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
         setLiked(nowLiked);
+        if (delta !== 0) {
+          setDisplayLikeCount((value) => Math.max(0, value + delta));
+        }
         if (nowLiked && car.ownerId !== user.uid) {
           createNotification({
             userId: car.ownerId,
@@ -306,7 +329,7 @@ export default function CarDetailPage() {
       } else {
         setLiked((prev) => {
           const next = !prev;
-          setLocalLikeCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          setDisplayLikeCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
           return next;
         });
       }
@@ -326,6 +349,45 @@ export default function CarDetailPage() {
     await postComment(commentText.trim(), replyingTo?.id, replyingTo?.name);
     setCommentText("");
     setReplyingTo(null);
+  };
+
+  const handleDelete = async () => {
+    if (!confirm("Delete this car? This cannot be undone.")) return;
+    await removeCar(car.id);
+    router.push("/garage");
+  };
+
+  const handleSaveEdit = async (data: EditCarData) => {
+    const specs: NonNullable<CarType["specs"]> = {};
+    if (data.engine.trim()) specs.engine = data.engine.trim();
+    if (data.transmission.trim()) specs.transmission = data.transmission.trim();
+    if (data.drivetrain.trim()) specs.drivetrain = data.drivetrain.trim();
+
+    const parsedHorsepower = Number.parseInt(data.horsepower, 10);
+    if (!Number.isNaN(parsedHorsepower)) {
+      specs.horsepower = parsedHorsepower;
+    }
+    const parsedMileage = Number.parseInt(data.mileage, 10);
+    if (!Number.isNaN(parsedMileage)) {
+      specs.mileage = parsedMileage;
+    }
+    const parsedYear = Number.parseInt(data.year, 10);
+
+    setSavingEdit(true);
+    try {
+      await updateCar(car.id, {
+        make: data.make.trim(),
+        model: data.model.trim(),
+        year: Number.isNaN(parsedYear) ? car.year : parsedYear,
+        color: data.color.trim(),
+        description: data.description.trim(),
+        specs: Object.keys(specs).length > 0 ? specs : null,
+        mods: data.mods.map((mod) => mod.trim()).filter(Boolean),
+      });
+      setShowEditModal(false);
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   return (
@@ -352,33 +414,36 @@ export default function CarDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={handleLike} disabled={likeBusy} className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${liked ? "bg-danger/10 text-danger border border-danger/20" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
+            <button
+              onClick={handleLike}
+              disabled={likeBusy}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+                liked
+                  ? "bg-danger/10 text-danger border border-danger/20"
+                  : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"
+              }`}
+            >
               <Heart className={`w-4 h-4 ${liked ? "fill-danger" : ""}`} />
-              {useFirebase ? liveLikeCount : localLikeCount}
+              {displayLikeCount}
             </button>
             <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
               <Share2 className="w-4 h-4" />
               Share
             </button>
-            <button
-              onClick={async () => {
-                const convId = await startConversation(
-                  car.ownerId,
-                  car.ownerName,
-                  car.ownerPhoto
-                );
-                router.push(`/messages/${convId}`);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Message Owner
-            </button>
-            {user?.uid === car.ownerId && (
-              <button onClick={async () => { if (confirm("Delete this car? This cannot be undone.")) { await removeCar(car.id); router.push("/garage"); } }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-danger/10 text-danger border border-danger/20 hover:bg-danger/20 transition-colors">
-                <Trash2 className="w-4 h-4" />
-                Delete
+            {!isOwner && (
+              <button
+                onClick={async () => {
+                  const convId = await startConversation(
+                    car.ownerId,
+                    car.ownerName,
+                    car.ownerPhoto
+                  );
+                  router.push(`/messages/${convId}`);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Message Owner
               </button>
             )}
           </div>
@@ -444,7 +509,9 @@ export default function CarDetailPage() {
           )}
 
           <div className="bg-surface border border-border rounded-2xl p-5">
-            <h2 className="text-lg font-semibold text-text-primary mb-4">Comments ({comments.length})</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-4">
+              Comments ({commentsLoading ? "..." : comments.length})
+            </h2>
 
             <div className="mb-6">
               {replyingTo && (
@@ -474,20 +541,26 @@ export default function CarDetailPage() {
             </div>
 
             <div className="space-y-4">
-              {rootComments.map((comment) => (
-                <CarCommentThreadNode
-                  key={comment.id}
-                  comment={comment}
-                  carId={car.id}
-                  byParent={repliesByParent}
-                  depth={0}
-                  onReply={(id, name) => {
-                    setReplyingTo({ id, name });
-                    setCommentText("");
-                  }}
-                />
-              ))}
-              {rootComments.length === 0 && (
+              {commentsLoading ? (
+                <div className="flex justify-center py-4">
+                  <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                </div>
+              ) : (
+                rootComments.map((comment) => (
+                  <CarCommentThreadNode
+                    key={comment.id}
+                    comment={comment}
+                    carId={car.id}
+                    byParent={repliesByParent}
+                    depth={0}
+                    onReply={(id, name) => {
+                      setReplyingTo({ id, name });
+                      setCommentText("");
+                    }}
+                  />
+                ))
+              )}
+              {!commentsLoading && rootComments.length === 0 && (
                 <p className="text-sm text-text-muted text-center py-4">No comments yet. Be the first!</p>
               )}
             </div>
@@ -495,7 +568,32 @@ export default function CarDetailPage() {
         </div>
 
         <div className="space-y-6">
-          {owner && (
+          {isOwner && (
+            <div className="bg-surface border border-border rounded-2xl p-5">
+              <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Manage Listing</h3>
+              <p className="text-xs text-text-secondary mb-4">
+                This is your car listing. Update the details or remove it from your garage.
+              </p>
+              <div className="space-y-2">
+                <button
+                  onClick={() => setShowEditModal(true)}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium bg-primary text-white hover:bg-primary-hover transition-colors"
+                >
+                  <SquarePen className="w-3.5 h-3.5" />
+                  Edit Details
+                </button>
+                <button
+                  onClick={handleDelete}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium bg-danger/10 text-danger border border-danger/20 hover:bg-danger/20 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Listing
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isOwner && owner && (
             <div className="bg-surface border border-border rounded-2xl p-5">
               <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Owner</h3>
               <Link href={`/user/${owner.uid}`} className="flex items-center gap-3 mb-3 hover:opacity-80 transition-opacity">
@@ -512,7 +610,7 @@ export default function CarDetailPage() {
               {owner.bio && <p className="text-xs text-text-secondary mb-3">{owner.bio}</p>}
               <div className="flex gap-4 mb-3 text-center">
                 <div><div className="text-sm font-bold text-text-primary">{ownerCarsCount}</div><div className="text-[10px] text-text-muted">Cars</div></div>
-                <div><div className="text-sm font-bold text-text-primary">{ownerFollowersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
+                <div><div className="text-sm font-bold text-text-primary">{ownerProfile.loading ? "..." : ownerFollowersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
               </div>
               <div className="flex gap-2">
                 <Link href={`/user/${owner.uid}`} className="flex-1 py-2 text-center bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">
@@ -535,7 +633,9 @@ export default function CarDetailPage() {
 
           {ownerCars.length > 0 && (
             <div className="bg-surface border border-border rounded-2xl p-5">
-              <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">More from {car.ownerName}</h3>
+              <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">
+                {isOwner ? "Your Other Cars" : `More from ${car.ownerName}`}
+              </h3>
               <div className="space-y-3">
                 {ownerCars.map((otherCar) => (
                   <Link key={otherCar.id} href={`/garage/${otherCar.id}`} className="flex items-center gap-3 p-2 rounded-xl hover:bg-surface-hover transition-colors">
@@ -556,6 +656,15 @@ export default function CarDetailPage() {
           </div>
         </div>
       </div>
+      {isOwner && showEditModal && (
+        <EditCarModal
+          isOpen={showEditModal}
+          car={car}
+          saving={savingEdit}
+          onClose={() => setShowEditModal(false)}
+          onSave={handleSaveEdit}
+        />
+      )}
     </div>
   );
 }

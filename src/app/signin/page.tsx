@@ -57,22 +57,28 @@ export default function SignInPage() {
   );
 
   const initializeGSI = useCallback(() => {
-    if (!window.google || !GOOGLE_CLIENT_ID) return;
+    if (!window.google || !GOOGLE_CLIENT_ID) return false;
 
     tokenClientRef.current = window.google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: "openid email profile",
       callback: handleTokenResponse,
     });
-
-    setGsiLoaded(true);
+    return true;
   }, [handleTokenResponse]);
+
+  const handleGsiReady = useCallback(() => {
+    if (initializeGSI()) {
+      setGsiLoaded(true);
+    }
+  }, [initializeGSI]);
 
   useEffect(() => {
     if (window.google && GOOGLE_CLIENT_ID) {
-      initializeGSI();
+      const timeoutId = window.setTimeout(handleGsiReady, 0);
+      return () => window.clearTimeout(timeoutId);
     }
-  }, [initializeGSI]);
+  }, [handleGsiReady]);
 
   const handleGoogleSignIn = () => {
     tokenClientRef.current?.requestAccessToken({ prompt: "consent" });
@@ -94,7 +100,7 @@ export default function SignInPage() {
       <Script
         src="https://accounts.google.com/gsi/client"
         strategy="afterInteractive"
-        onLoad={initializeGSI}
+        onLoad={handleGsiReady}
       />
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
         <div className="w-full max-w-md">

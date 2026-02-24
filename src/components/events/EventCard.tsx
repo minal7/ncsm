@@ -12,6 +12,7 @@ import {
   Clock,
   CheckCircle2,
   Plus,
+  Loader2,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -50,18 +51,54 @@ export function EventCard({ event }: EventCardProps) {
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [attending, setAttending] = useState(event.isAttending || false);
   const [attendeeCount, setAttendeeCount] = useState(event.attendees);
+  const [rsvpResolved, setRsvpResolved] = useState(!useFirebase || !user);
 
   useEffect(() => {
-    if (useFirebase && user) {
-      checkRsvp(event.id, user.uid).then((result) => {
-        setAttending(result.attending);
-      }).catch(() => {});
+    const timeoutId = setTimeout(() => {
+      setAttendeeCount(event.attendees);
+    }, 0);
+    return () => clearTimeout(timeoutId);
+  }, [event.id, event.attendees]);
+
+  useEffect(() => {
+    if (!useFirebase || !user) {
+      const timeoutId = setTimeout(() => {
+        setAttending(Boolean(event.isAttending));
+        setRsvpResolved(true);
+      }, 0);
+      return () => clearTimeout(timeoutId);
     }
-  }, [useFirebase, user, event.id]);
+
+    const resetId = setTimeout(() => {
+      setRsvpResolved(false);
+    }, 0);
+    let isActive = true;
+    checkRsvp(event.id, user.uid)
+      .then((result) => {
+        if (!isActive) return;
+        setAttending(result.attending);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!isActive) return;
+        setRsvpResolved(true);
+      });
+
+    return () => {
+      clearTimeout(resetId);
+      isActive = false;
+    };
+  }, [useFirebase, user, event.id, event.isAttending]);
+
+  const isPast = new Date(event.date) < new Date();
+  const spotsLeft = event.maxAttendees
+    ? event.maxAttendees - attendeeCount
+    : null;
 
   const handleAttend = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!rsvpResolved) return;
 
     if (useFirebase && user) {
       if (attending) {
@@ -73,7 +110,7 @@ export function EventCard({ event }: EventCardProps) {
           userPhoto: user.photoURL || "",
         });
         setAttending(false);
-        setAttendeeCount((c) => c - 1);
+        setAttendeeCount((c) => Math.max(0, c - 1));
       } else {
         await rsvpEvent(event.id, user.uid, {
           status: "going",
@@ -86,15 +123,12 @@ export function EventCard({ event }: EventCardProps) {
         setAttendeeCount((c) => c + 1);
       }
     } else {
-      setAttending(!attending);
-      setAttendeeCount(attending ? attendeeCount - 1 : attendeeCount + 1);
+      setAttending((prev) => {
+        setAttendeeCount((count) => (prev ? Math.max(0, count - 1) : count + 1));
+        return !prev;
+      });
     }
   };
-
-  const isPast = new Date(event.date) < new Date();
-  const spotsLeft = event.maxAttendees
-    ? event.maxAttendees - attendeeCount
-    : null;
 
   return (
     <Link href={`/events/${event.id}`} className="block">
@@ -173,10 +207,12 @@ export function EventCard({ event }: EventCardProps) {
 
           <button
             onClick={handleAttend}
-            disabled={isPast}
+            disabled={isPast || !rsvpResolved}
             className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
               isPast
                 ? "bg-surface-hover text-text-muted cursor-not-allowed"
+                : !rsvpResolved
+                ? "bg-surface-hover border border-border text-text-muted cursor-wait"
                 : attending
                 ? "bg-success/10 text-success border border-success/20 hover:bg-success/20"
                 : "bg-primary text-white hover:bg-primary-hover"
@@ -184,6 +220,11 @@ export function EventCard({ event }: EventCardProps) {
           >
             {isPast ? (
               "Event Ended"
+            ) : !rsvpResolved ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Checking RSVP...
+              </>
             ) : attending ? (
               <>
                 <CheckCircle2 className="w-4 h-4" />

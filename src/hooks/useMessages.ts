@@ -16,7 +16,11 @@ import { ensureLocalE2EEKeyPair, encryptForPeer, decryptFromPeer } from "@/lib/e
 import { mockConversations, mockDirectMessages } from "@/lib/mock-data";
 import type { Conversation, DirectMessage } from "@/types";
 
-export function useConversations() {
+type UseConversationsOptions = {
+  intervalMs?: number;
+};
+
+export function useConversations(options: UseConversationsOptions = {}) {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,9 +48,9 @@ export function useConversations() {
     const unsub = subscribeConversations(user.uid, (convos) => {
       setConversations(convos);
       setLoading(false);
-    });
+    }, { intervalMs: options.intervalMs });
     return () => unsub();
-  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, options.intervalMs]);
 
   const startConversation = useCallback(
     async (
@@ -85,23 +89,45 @@ export function useDirectMessages(conversationId: string) {
   const [e2eeReady, setE2eeReady] = useState(false);
   const [e2eeEnabled, setE2eeEnabled] = useState(false);
   const [peerPublicKey, setPeerPublicKey] = useState<string>("");
+  const [peerId, setPeerId] = useState<string>("");
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
   const publicKeyCacheRef = useRef<Record<string, string>>({});
+  const knownPeerKeysRef = useRef<Record<string, Set<string>>>({});
+
+  const rememberPeerPublicKey = useCallback((uid: string, key: string) => {
+    const normalized = key.trim();
+    if (!uid || !normalized) return;
+    if (!knownPeerKeysRef.current[uid]) {
+      knownPeerKeysRef.current[uid] = new Set<string>();
+    }
+    knownPeerKeysRef.current[uid]!.add(normalized);
+  }, []);
+
+  const getKnownPeerPublicKeys = useCallback((uid: string): string[] => {
+    if (!uid) return [];
+    const existing = knownPeerKeysRef.current[uid];
+    return existing ? [...existing] : [];
+  }, []);
 
   const readPublicKeyForUser = useCallback(async (uid: string): Promise<string | null> => {
-    if (publicKeyCacheRef.current[uid]) return publicKeyCacheRef.current[uid];
+    if (publicKeyCacheRef.current[uid]) {
+      rememberPeerPublicKey(uid, publicKeyCacheRef.current[uid]!);
+      return publicKeyCacheRef.current[uid];
+    }
     const profile = await getUser(uid);
     if (!profile?.e2eePublicKey) return null;
     publicKeyCacheRef.current[uid] = profile.e2eePublicKey;
+    rememberPeerPublicKey(uid, profile.e2eePublicKey);
     return profile.e2eePublicKey;
-  }, []);
+  }, [rememberPeerPublicKey]);
 
   useEffect(() => {
     if (!useFirebase || !user) {
       setE2eeReady(false);
       setE2eeEnabled(false);
       setPeerPublicKey("");
+      setPeerId("");
       return;
     }
     let cancelled = false;
@@ -109,28 +135,33 @@ export function useDirectMessages(conversationId: string) {
       try {
         const { publicKey } = await ensureLocalE2EEKeyPair(user.uid);
         publicKeyCacheRef.current[user.uid] = publicKey;
+        rememberPeerPublicKey(user.uid, publicKey);
         const me = await getUser(user.uid);
         if (!me?.e2eePublicKey || me.e2eePublicKey !== publicKey) {
           await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey });
         }
 
         const convo = await getConversation(conversationId);
-        const peerId = convo?.participants.find((id) => id !== user.uid);
-        if (!peerId) {
+        const nextPeerId = convo?.participants.find((id) => id !== user.uid);
+        if (!nextPeerId) {
           if (!cancelled) {
+            setPeerId("");
             setPeerPublicKey("");
             setE2eeEnabled(false);
           }
           return;
         }
 
-        const peerKey = await readPublicKeyForUser(peerId);
+        const peerKey = await readPublicKeyForUser(nextPeerId);
         if (!cancelled) {
+          setPeerId(nextPeerId);
+          if (peerKey) rememberPeerPublicKey(nextPeerId, peerKey);
           setPeerPublicKey(peerKey || "");
           setE2eeEnabled(!!peerKey);
         }
       } catch {
         if (!cancelled) {
+          setPeerId("");
           setPeerPublicKey("");
           setE2eeEnabled(false);
         }
@@ -144,7 +175,7 @@ export function useDirectMessages(conversationId: string) {
     return () => {
       cancelled = true;
     };
-  }, [useFirebase, user, conversationId, readPublicKeyForUser]);
+  }, [useFirebase, user, conversationId, readPublicKeyForUser, rememberPeerPublicKey]);
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {
@@ -165,22 +196,62 @@ export function useDirectMessages(conversationId: string) {
 
     let cancelled = false;
     const unsub = subscribeMessages(conversationId, async (incoming) => {
+      for (const msg of incoming) {
+        if (msg.senderId !== user.uid && msg.senderPublicKey) {
+          rememberPeerPublicKey(msg.senderId, msg.senderPublicKey);
+        }
+        if (msg.senderId === user.uid && peerId && msg.recipientPublicKey) {
+          rememberPeerPublicKey(peerId, msg.recipientPublicKey);
+        }
+      }
+
       const decrypted = await Promise.all(
         incoming.map(async (msg) => {
           if (!msg.encrypted || !msg.ciphertext || !msg.iv) return msg;
-          try {
-            const peerKey =
-              msg.senderId === user.uid
-                ? msg.recipientPublicKey || peerPublicKey
-                : msg.senderPublicKey || (await readPublicKeyForUser(msg.senderId)) || "";
-            if (!peerKey) {
-              return { ...msg, content: "Encrypted message", decryptError: true };
+
+          const ownPublicKeyHint = msg.senderId === user.uid ? msg.senderPublicKey : msg.recipientPublicKey;
+          const peerKeyCandidates = msg.senderId === user.uid
+            ? [
+                msg.recipientPublicKey,
+                ...getKnownPeerPublicKeys(peerId),
+                peerPublicKey,
+              ]
+            : [
+                msg.senderPublicKey,
+                ...getKnownPeerPublicKeys(msg.senderId),
+              ];
+
+          const uniquePeerKeys = [...new Set(
+            peerKeyCandidates.filter((value): value is string => Boolean(value && value.trim()))
+          )];
+
+          if (uniquePeerKeys.length === 0 && msg.senderId !== user.uid) {
+            const fetchedPeerKey = await readPublicKeyForUser(msg.senderId);
+            if (fetchedPeerKey) {
+              uniquePeerKeys.push(fetchedPeerKey);
             }
-            const content = await decryptFromPeer(user.uid, peerKey, msg.ciphertext, msg.iv);
-            return { ...msg, content, decryptError: false };
-          } catch {
-            return { ...msg, content: "Unable to decrypt message", decryptError: true };
           }
+
+          for (const keyCandidate of uniquePeerKeys) {
+            try {
+              const content = await decryptFromPeer(
+                user.uid,
+                keyCandidate,
+                msg.ciphertext,
+                msg.iv,
+                ownPublicKeyHint
+              );
+              return { ...msg, content, decryptError: false };
+            } catch {
+              // Try next known key candidate.
+            }
+          }
+
+          return {
+            ...msg,
+            content: uniquePeerKeys.length > 0 ? "Unable to decrypt message" : "Encrypted message",
+            decryptError: true,
+          };
         })
       );
       if (!cancelled) {
@@ -199,7 +270,10 @@ export function useDirectMessages(conversationId: string) {
     useMockData,
     conversationId,
     user,
+    peerId,
     peerPublicKey,
+    getKnownPeerPublicKeys,
+    rememberPeerPublicKey,
     readPublicKeyForUser,
   ]);
 

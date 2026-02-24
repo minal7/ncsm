@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useCallback,
   ReactNode,
@@ -19,7 +20,12 @@ import {
   isConfigured,
   type User,
 } from "@/lib/firebase";
-import { createOrUpdateUser, getUser, syncUserProfileReferences } from "@/lib/firestore";
+import {
+  clearFirestoreClientCache,
+  createOrUpdateUser,
+  getUser,
+  syncUserProfileReferences,
+} from "@/lib/firestore";
 import { ensureLocalE2EEKeyPair } from "@/lib/e2ee";
 
 interface AuthContextType {
@@ -66,6 +72,10 @@ async function syncUserProfile(firebaseUser: User): Promise<boolean> {
     const profileIsNew = !existingProfile;
     const displayName = (existingProfile?.displayName ?? firebaseUser.displayName ?? "").trim() || "User";
     const photoURL = existingProfile?.photoURL ?? firebaseUser.photoURL ?? "";
+    const shouldSyncReferences =
+      !profileIsNew &&
+      ((existingProfile?.displayName ?? "").trim() !== displayName ||
+        (existingProfile?.photoURL ?? "") !== photoURL);
 
     await createOrUpdateUser(firebaseUser.uid, {
       uid: firebaseUser.uid,
@@ -76,11 +86,12 @@ async function syncUserProfile(firebaseUser: User): Promise<boolean> {
         ? { joinedAt: new Date(), followersCount: 0, followingCount: 0, carsCount: 0 }
         : {}),
     });
-    await syncUserProfileReferences(firebaseUser.uid, {
-      displayName,
-      photoURL,
-      ...(existingProfile?.displayCar ? { displayCar: existingProfile.displayCar } : {}),
-    }).catch(() => {});
+    if (shouldSyncReferences) {
+      void syncUserProfileReferences(firebaseUser.uid, {
+        displayName,
+        photoURL,
+      }).catch(() => {});
+    }
 
     if (
       (firebaseUser.displayName || "") !== displayName ||
@@ -103,11 +114,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isDemoMode, setDemoMode] = useState(!isConfigured);
   const [isNewUser, setIsNewUser] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const cacheUserRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isConfigured) return;
 
     const unsubscribe = onAuthChanged((firebaseUser) => {
+      const nextUid = firebaseUser?.uid || null;
+      if (cacheUserRef.current !== nextUid) {
+        clearFirestoreClientCache();
+        cacheUserRef.current = nextUid;
+      }
       setUser(firebaseUser ? cloneUser(firebaseUser) : null);
       setLoading(false);
       if (!firebaseUser) return;
@@ -244,6 +261,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logOut = useCallback(async () => {
     try {
+      clearFirestoreClientCache();
       await signOut();
       setUser(null);
       setDemoMode(false);
@@ -251,6 +269,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(null);
     } catch (error) {
       console.error("Sign out error:", error);
+    } finally {
+      clearFirestoreClientCache();
     }
   }, []);
 

@@ -1,8 +1,10 @@
 import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getAuth, type Auth } from "firebase-admin/auth";
 
 let adminApp: App | undefined;
 let adminDb: Firestore | undefined;
+let adminAuth: Auth | undefined;
 
 const isAdminConfigured = Boolean(
   process.env.FIREBASE_ADMIN_PROJECT_ID &&
@@ -19,9 +21,11 @@ if (isAdminConfigured && getApps().length === 0) {
     }),
   });
   adminDb = getFirestore(adminApp);
+  adminAuth = getAuth(adminApp);
 } else if (getApps().length > 0) {
   adminApp = getApps()[0];
   adminDb = getFirestore(adminApp);
+  adminAuth = getAuth(adminApp);
 }
 
-export { adminApp, adminDb, isAdminConfigured };
+export { adminApp, adminDb, adminAuth, isAdminConfigured };

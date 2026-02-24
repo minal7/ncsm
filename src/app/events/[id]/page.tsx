@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Star,
   X,
+  Loader2,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -35,46 +36,111 @@ export default function EventDetailPage() {
   const router = useRouter();
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const { events, rsvp: rsvpAction } = useEvents();
-  const { cars: allCars } = useCars();
+  const { events, loading: eventsLoading, rsvp: rsvpAction } = useEvents();
+  const { cars: allCars, loading: carsLoading } = useCars();
   const event = events.find((e) => e.id === params.id);
+  const eventId = event?.id;
 
   const [attending, setAttending] = useState(false);
   const [attendeeCount, setAttendeeCount] = useState(event?.attendees || 0);
+  const [rsvpResolved, setRsvpResolved] = useState(!useFirebase || !user);
   const [showRSVP, setShowRSVP] = useState(false);
+  const [submittingRsvp, setSubmittingRsvp] = useState(false);
   const [rsvpStatus, setRsvpStatus] = useState<"going" | "interested" | "not-going">("not-going");
   const [guestCount, setGuestCount] = useState(0);
   const [selectedCars, setSelectedCars] = useState<string[]>([]);
   const [rsvpNote, setRsvpNote] = useState("");
   const [showShareToast, setShowShareToast] = useState(false);
   const [attendees, setAttendees] = useState<EventAttendee[]>([]);
+  const [attendeesLoading, setAttendeesLoading] = useState(useFirebase);
 
   useEffect(() => {
-    if (event) setAttendeeCount(event.attendees);
+    if (!event) return;
+    setAttendeeCount(event.attendees);
   }, [event]);
 
   useEffect(() => {
-    if (!useFirebase || !user || !event) return;
+    if (!event) return;
 
-    checkRsvp(event.id, user.uid).then((result) => {
-      if (result.attending) {
-        setAttending(true);
-        const data = result.data;
-        if (data?.status === "going" || data?.status === "interested") {
-          setRsvpStatus(data.status as "going" | "interested");
+    if (!useFirebase || !user) {
+      const localAttending = Boolean(event.isAttending);
+      setAttending(localAttending);
+      setRsvpStatus(localAttending ? "going" : "not-going");
+      setGuestCount(0);
+      setSelectedCars([]);
+      setRsvpNote("");
+      setRsvpResolved(true);
+      return;
+    }
+
+    let isActive = true;
+    setRsvpResolved(false);
+
+    checkRsvp(event.id, user.uid)
+      .then((result) => {
+        if (!isActive) return;
+        if (result.attending) {
+          setAttending(true);
+          const data = result.data;
+          if (data?.status === "going" || data?.status === "interested") {
+            setRsvpStatus(data.status as "going" | "interested");
+          } else {
+            setRsvpStatus("going");
+          }
+          if (typeof data?.guestCount === "number") setGuestCount(data.guestCount);
+          else setGuestCount(0);
+          if (Array.isArray(data?.carsToDisplay)) setSelectedCars(data.carsToDisplay as string[]);
+          else setSelectedCars([]);
+          if (typeof data?.note === "string") setRsvpNote(data.note);
+          else setRsvpNote("");
+          return;
         }
-        if (typeof data?.guestCount === "number") setGuestCount(data.guestCount);
-        if (Array.isArray(data?.carsToDisplay)) setSelectedCars(data.carsToDisplay as string[]);
-        if (typeof data?.note === "string") setRsvpNote(data.note);
-      }
-    }).catch(() => {});
+
+        setAttending(false);
+        setRsvpStatus("not-going");
+        setGuestCount(0);
+        setSelectedCars([]);
+        setRsvpNote("");
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!isActive) return;
+        setRsvpResolved(true);
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, [useFirebase, user, event]);
 
   useEffect(() => {
-    if (!useFirebase || !event) return;
-    const unsub = subscribeEventAttendees(event.id, setAttendees);
-    return () => unsub();
-  }, [useFirebase, event?.id]);
+    if (!eventId) return;
+    if (!useFirebase) {
+      setAttendees([]);
+      setAttendeesLoading(false);
+      return;
+    }
+
+    let isActive = true;
+    setAttendeesLoading(true);
+    const unsub = subscribeEventAttendees(eventId, (next) => {
+      if (!isActive) return;
+      setAttendees(next);
+      setAttendeesLoading(false);
+    });
+    return () => {
+      isActive = false;
+      unsub();
+    };
+  }, [useFirebase, eventId]);
+
+  if (eventsLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+      </div>
+    );
+  }
 
   if (!event) {
     return (
@@ -88,30 +154,41 @@ export default function EventDetailPage() {
   }
 
   const isPast = new Date(event.date) < new Date();
-  const displayedAttendeeCount = useFirebase ? attendees.length : attendeeCount;
+  const displayedAttendeeCount = useFirebase
+    ? attendeesLoading
+      ? event.attendees
+      : attendees.length
+    : attendeeCount;
   const spotsLeft = event.maxAttendees ? event.maxAttendees - displayedAttendeeCount : null;
   const currentUid = user?.uid || "";
   const myCars = allCars.filter((c) => c.ownerId === currentUid);
 
   const handleRSVPSubmit = async () => {
-    await rsvpAction(event.id, {
-      status: rsvpStatus,
-      guestCount,
-      carsToDisplay: selectedCars,
-      note: rsvpNote || undefined,
-    });
+    if (submittingRsvp || !rsvpResolved) return;
+    setSubmittingRsvp(true);
+    try {
+      await rsvpAction(event.id, {
+        status: rsvpStatus,
+        guestCount,
+        carsToDisplay: selectedCars,
+        note: rsvpNote || undefined,
+      });
 
-    if (rsvpStatus === "going" || rsvpStatus === "interested") {
-      if (!useFirebase && !attending) setAttendeeCount((c) => c + 1);
-      setAttending(true);
-    } else {
-      if (!useFirebase && attending) setAttendeeCount((c) => c - 1);
-      setAttending(false);
+      if (rsvpStatus === "going" || rsvpStatus === "interested") {
+        if (!useFirebase && !attending) setAttendeeCount((c) => c + 1);
+        setAttending(true);
+      } else {
+        if (!useFirebase && attending) setAttendeeCount((c) => Math.max(0, c - 1));
+        setAttending(false);
+      }
+      setShowRSVP(false);
+    } finally {
+      setSubmittingRsvp(false);
     }
-    setShowRSVP(false);
   };
 
   const handleQuickAttend = async () => {
+    if (!rsvpResolved || submittingRsvp) return;
     if (attending) {
       await rsvpAction(event.id, {
         status: "not-going",
@@ -119,7 +196,7 @@ export default function EventDetailPage() {
         carsToDisplay: [],
       });
       setAttending(false);
-      if (!useFirebase) setAttendeeCount((c) => c - 1);
+      if (!useFirebase) setAttendeeCount((c) => Math.max(0, c - 1));
       setRsvpStatus("not-going");
     } else {
       setShowRSVP(true);
@@ -162,10 +239,36 @@ export default function EventDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={handleQuickAttend} disabled={isPast} className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${isPast ? "bg-surface-hover text-text-muted cursor-not-allowed" : attending ? "bg-success/10 text-success border border-success/20 hover:bg-success/20" : "bg-primary text-white hover:bg-primary-hover"}`}>
-              {isPast ? "Event Ended" : attending ? (<><CheckCircle2 className="w-4 h-4" /> Attending</>) : (<><Plus className="w-4 h-4" /> RSVP</>)}
+            <button
+              onClick={handleQuickAttend}
+              disabled={isPast || !rsvpResolved || submittingRsvp}
+              className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                isPast
+                  ? "bg-surface-hover text-text-muted cursor-not-allowed"
+                  : !rsvpResolved || submittingRsvp
+                  ? "bg-surface-hover border border-border text-text-muted cursor-wait"
+                  : attending
+                  ? "bg-success/10 text-success border border-success/20 hover:bg-success/20"
+                  : "bg-primary text-white hover:bg-primary-hover"
+              }`}
+            >
+              {isPast ? (
+                "Event Ended"
+              ) : !rsvpResolved ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Checking RSVP...
+                </>
+              ) : attending ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4" /> Attending
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4" /> RSVP
+                </>
+              )}
             </button>
-            {attending && !isPast && (
+            {rsvpResolved && attending && !isPast && (
               <button onClick={() => setShowRSVP(true)} className="px-4 py-2.5 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
                 Edit RSVP
               </button>
@@ -260,7 +363,12 @@ export default function EventDetailPage() {
         <div className="space-y-6">
           <div className="bg-surface border border-border rounded-2xl p-5">
             <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Your RSVP</h3>
-            {attending ? (
+            {!rsvpResolved ? (
+              <div className="flex items-center gap-2 text-sm text-text-muted">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Checking your RSVP...
+              </div>
+            ) : attending ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-success text-sm font-medium">
                   <CheckCircle2 className="w-4 h-4" />
@@ -273,7 +381,7 @@ export default function EventDetailPage() {
             ) : (
               <div>
                 <p className="text-sm text-text-muted mb-3">You haven&apos;t RSVP&apos;d yet</p>
-                <button onClick={() => setShowRSVP(true)} disabled={isPast} className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
+                <button onClick={() => setShowRSVP(true)} disabled={isPast || !rsvpResolved} className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
                   RSVP Now
                 </button>
               </div>
@@ -303,7 +411,12 @@ export default function EventDetailPage() {
           {useFirebase && (
             <div className="bg-surface border border-border rounded-2xl p-5">
               <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">People Going</h3>
-              {attendees.length > 0 ? (
+              {attendeesLoading ? (
+                <div className="flex items-center gap-2 text-sm text-text-muted">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading attendees...
+                </div>
+              ) : attendees.length > 0 ? (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {attendees.slice(0, 30).map((attendee) => (
                     <div key={attendee.userId} className="flex items-center gap-2.5">
@@ -358,7 +471,12 @@ export default function EventDetailPage() {
                     </div>
                   </div>
 
-                  {myCars.length > 0 && (
+                  {carsLoading ? (
+                    <div className="flex items-center gap-2 text-sm text-text-muted">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Loading your cars...
+                    </div>
+                  ) : myCars.length > 0 ? (
                     <div>
                       <label className="text-sm font-medium text-text-primary mb-2 block">Cars You&apos;re Bringing</label>
                       <div className="space-y-2">
@@ -374,7 +492,7 @@ export default function EventDetailPage() {
                         ))}
                       </div>
                     </div>
-                  )}
+                  ) : null}
 
                   <div>
                     <label className="text-sm font-medium text-text-primary mb-2 block">Note (optional)</label>
@@ -385,9 +503,24 @@ export default function EventDetailPage() {
             </div>
 
             <div className="p-5 border-t border-border flex gap-2">
-              <button onClick={() => setShowRSVP(false)} className="flex-1 py-2.5 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
-              <button onClick={handleRSVPSubmit} className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors">
-                {rsvpStatus === "not-going" ? "Update RSVP" : "Confirm RSVP"}
+              <button
+                onClick={() => setShowRSVP(false)}
+                disabled={submittingRsvp}
+                className="flex-1 py-2.5 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border disabled:opacity-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleRSVPSubmit}
+                disabled={submittingRsvp || !rsvpResolved}
+                className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+              >
+                {submittingRsvp && <Loader2 className="w-4 h-4 animate-spin" />}
+                {submittingRsvp
+                  ? "Saving..."
+                  : rsvpStatus === "not-going"
+                  ? "Update RSVP"
+                  : "Confirm RSVP"}
               </button>
             </div>
           </div>

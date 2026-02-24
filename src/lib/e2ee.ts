@@ -27,6 +27,61 @@ function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 const privateKeyStorageKey = (uid: string) => `ncsm_e2ee_private_${uid}`;
 const publicKeyStorageKey = (uid: string) => `ncsm_e2ee_public_${uid}`;
+const keyRingStorageKey = (uid: string) => `ncsm_e2ee_keyring_${uid}`;
+const MAX_LOCAL_KEY_HISTORY = 8;
+
+type StoredE2EEKey = {
+  publicKey: string;
+  privateJwk: JsonWebKey;
+  createdAt: number;
+};
+
+function readKeyRing(uid: string): StoredE2EEKey[] {
+  const raw = window.localStorage.getItem(keyRingStorageKey(uid));
+  if (!raw) return [];
+
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .map((row) => {
+        if (!row || typeof row !== "object") return null;
+        const item = row as {
+          publicKey?: unknown;
+          privateJwk?: unknown;
+          createdAt?: unknown;
+        };
+        if (typeof item.publicKey !== "string" || !item.publicKey) return null;
+        if (!item.privateJwk || typeof item.privateJwk !== "object") return null;
+        return {
+          publicKey: item.publicKey,
+          privateJwk: item.privateJwk as JsonWebKey,
+          createdAt:
+            typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
+              ? item.createdAt
+              : Date.now(),
+        };
+      })
+      .filter((item): item is StoredE2EEKey => Boolean(item))
+      .slice(0, MAX_LOCAL_KEY_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+function writeKeyRing(uid: string, entries: StoredE2EEKey[]): void {
+  window.localStorage.setItem(
+    keyRingStorageKey(uid),
+    JSON.stringify(entries.slice(0, MAX_LOCAL_KEY_HISTORY))
+  );
+}
+
+function upsertKeyRingEntry(uid: string, publicKey: string, privateJwk: JsonWebKey): void {
+  const existing = readKeyRing(uid).filter((entry) => entry.publicKey !== publicKey);
+  existing.unshift({ publicKey, privateJwk, createdAt: Date.now() });
+  writeKeyRing(uid, existing);
+}
 
 async function importPrivateJwk(jwk: JsonWebKey): Promise<CryptoKey> {
   const crypto = ensureBrowserCrypto();
@@ -66,7 +121,20 @@ export async function ensureLocalE2EEKeyPair(uid: string): Promise<{ publicKey: 
   const existingPrivate = window.localStorage.getItem(privateKeyStorageKey(uid));
   const existingPublic = window.localStorage.getItem(publicKeyStorageKey(uid));
   if (existingPrivate && existingPublic) {
-    return { publicKey: existingPublic };
+    try {
+      upsertKeyRingEntry(uid, existingPublic, JSON.parse(existingPrivate) as JsonWebKey);
+      return { publicKey: existingPublic };
+    } catch {
+      // Fall through to keyring fallback or regeneration.
+    }
+  }
+
+  const keyRing = readKeyRing(uid);
+  if (keyRing.length > 0) {
+    const latest = keyRing[0];
+    window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(latest.privateJwk));
+    window.localStorage.setItem(publicKeyStorageKey(uid), latest.publicKey);
+    return { publicKey: latest.publicKey };
   }
 
   const pair = await window.crypto.subtle.generateKey(
@@ -80,15 +148,36 @@ export async function ensureLocalE2EEKeyPair(uid: string): Promise<{ publicKey: 
 
   window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(privateJwk));
   window.localStorage.setItem(publicKeyStorageKey(uid), publicKey);
+  upsertKeyRingEntry(uid, publicKey, privateJwk);
 
   return { publicKey };
 }
 
-async function getLocalPrivateKey(uid: string): Promise<CryptoKey> {
+async function getLocalPrivateKey(uid: string, ownPublicKeyHint?: string): Promise<CryptoKey> {
   await ensureLocalE2EEKeyPair(uid);
+
+  if (ownPublicKeyHint) {
+    const keyRing = readKeyRing(uid);
+    const matching = keyRing.find((entry) => entry.publicKey === ownPublicKeyHint);
+    if (matching) {
+      return importPrivateJwk(matching.privateJwk);
+    }
+  }
+
   const raw = window.localStorage.getItem(privateKeyStorageKey(uid));
-  if (!raw) throw new Error("Missing private key");
-  return importPrivateJwk(JSON.parse(raw) as JsonWebKey);
+  if (raw) {
+    return importPrivateJwk(JSON.parse(raw) as JsonWebKey);
+  }
+
+  const keyRing = readKeyRing(uid);
+  if (keyRing.length > 0) {
+    const latest = keyRing[0];
+    window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(latest.privateJwk));
+    window.localStorage.setItem(publicKeyStorageKey(uid), latest.publicKey);
+    return importPrivateJwk(latest.privateJwk);
+  }
+
+  throw new Error("Missing private key");
 }
 
 export async function encryptForPeer(
@@ -120,10 +209,11 @@ export async function decryptFromPeer(
   uid: string,
   peerPublicKeyBase64: string,
   ciphertextBase64: string,
-  ivBase64: string
+  ivBase64: string,
+  ownPublicKeyHint?: string
 ): Promise<string> {
   const crypto = ensureBrowserCrypto();
-  const privateKey = await getLocalPrivateKey(uid);
+  const privateKey = await getLocalPrivateKey(uid, ownPublicKeyHint);
   const sharedKey = await deriveAesKey(privateKey, base64ToBytes(peerPublicKeyBase64));
   const decrypted = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: bytesToArrayBuffer(base64ToBytes(ivBase64)) },

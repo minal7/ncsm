@@ -10,46 +10,50 @@ import { PhoneIncoming, PhoneOff, Phone } from "lucide-react";
 
 export function IncomingCallBanner() {
   const { user, isDemoMode, isFirebaseConfigured } = useAuth();
-  const { conversations } = useConversations();
+  const { conversations, loading: conversationsLoading } = useConversations();
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string>("");
   const notifiedCallRef = useRef<string>("");
   const router = useRouter();
   const pathname = usePathname();
 
+  const userId = user?.uid;
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
 
   useEffect(() => {
-    if (!useFirebase || !user) {
+    if (!useFirebase || !userId) {
       return;
     }
-    const unsub = subscribeIncomingCalls(user.uid, (calls) => {
+    const unsub = subscribeIncomingCalls(userId, (calls) => {
       setIncomingCall(calls[0] || null);
-    });
+    }, { intervalMs: 8000 });
     return () => unsub();
-  }, [useFirebase, user?.uid]);
+  }, [useFirebase, userId]);
 
   const callerConversation = incomingCall
     ? conversations.find((c) => c.id === incomingCall.conversationId)
     : null;
-  const callerName = callerConversation?.participantName || "someone";
+  const callerName = callerConversation?.participantName || (conversationsLoading ? "Loading..." : "someone");
+  const incomingCallId = incomingCall?.id;
+  const incomingCallType = incomingCall?.type;
+  const incomingConversationId = incomingCall?.conversationId;
 
   useEffect(() => {
-    if (!incomingCall) return;
-    if (notifiedCallRef.current === incomingCall.id) return;
-    notifiedCallRef.current = incomingCall.id;
+    if (!incomingCallId || !incomingConversationId) return;
+    if (notifiedCallRef.current === incomingCallId) return;
+    notifiedCallRef.current = incomingCallId;
 
     if (typeof window === "undefined" || !("Notification" in window)) return;
     if (document.visibilityState === "visible") return;
 
     const showNotification = () => {
       const notification = new Notification(
-        `Incoming ${incomingCall.type === "video" ? "video" : "voice"} call`,
+        `Incoming ${incomingCallType === "video" ? "video" : "voice"} call`,
         { body: `From ${callerName}` }
       );
       notification.onclick = () => {
         window.focus();
-        router.push(`/messages/${incomingCall.conversationId}`);
+        router.push(`/messages/${incomingConversationId}`);
       };
     };
 
@@ -66,7 +70,7 @@ export function IncomingCallBanner() {
         })
         .catch(() => {});
     }
-  }, [incomingCall?.id, incomingCall?.type, incomingCall?.conversationId, callerName, router]);
+  }, [incomingCallId, incomingCallType, incomingConversationId, callerName, router]);
 
   if (!incomingCall || !user) return null;
   if (dismissedCallId === incomingCall.id) return null;

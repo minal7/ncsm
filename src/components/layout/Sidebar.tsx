@@ -41,7 +41,7 @@ const trendingTags = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications();
+  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications({ intervalMs: 3000 });
   const { conversations, loading: convLoading } = useConversations();
   const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
   const notifBadge = notifLoading ? 0 : notifUnread;

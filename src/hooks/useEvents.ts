@@ -8,24 +8,41 @@ import { mockEvents } from "@/lib/mock-data";
 import type { CarEvent } from "@/types";
 
 export function useEvents() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [events, setEvents] = useState<CarEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
+  const useMockData = isDemoMode || !isFirebaseConfigured;
 
   useEffect(() => {
-    if (!useFirebase) {
-      setEvents(mockEvents);
-      setLoading(false);
+    if (authLoading && isFirebaseConfigured && !isDemoMode) {
       return;
     }
-    setLoading(true);
+
+    if (useMockData) {
+      const timer = setTimeout(() => {
+        setEvents(mockEvents);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    if (!user) {
+      const timer = setTimeout(() => {
+        setEvents([]);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
     const unsub = subscribeEvents((newEvents) => {
       setEvents(newEvents);
       setLoading(false);
     });
-    return () => unsub();
-  }, [useFirebase]);
+    return () => {
+      unsub();
+    };
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
 
   const rsvp = useCallback(
     async (

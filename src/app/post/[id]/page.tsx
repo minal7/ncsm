@@ -8,7 +8,7 @@ import { ArrowLeft, FileText, Loader2 } from "lucide-react";
 export default function PostDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { posts, loading } = usePosts();
+  const { posts, loading, likedPostIds, bookmarkedPostIds } = usePosts();
   const post = posts.find((p) => p.id === params.id);
 
   if (loading) {
@@ -33,7 +33,12 @@ export default function PostDetailPage() {
       <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary mb-4 transition-colors">
         <ArrowLeft className="w-4 h-4" /> Back
       </button>
-      <PostCard post={post} />
+      <PostCard
+        post={post}
+        initialLiked={likedPostIds.has(post.id)}
+        initialSaved={bookmarkedPostIds.has(post.id)}
+        skipStatusFetch
+      />
     </div>
   );
 }

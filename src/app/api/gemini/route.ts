@@ -3,6 +3,8 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_LENGTH = 10;
+const MAX_BODY_BYTES = 100_000;
+const MAX_ROLE_LENGTH = 30;
 const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
 const MODEL_FALLBACKS = [
   "gemini-3-flash",
@@ -20,6 +22,16 @@ function getCandidateModels(): string[] {
       )
     )
   );
+}
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  init?: { status?: number }
+): NextResponse {
+  const response = NextResponse.json(body, init);
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  return response;
 }
 
 function isModelNotSupportedError(error: unknown): boolean {
@@ -57,11 +69,48 @@ async function generateWithModelFallback(
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { message, history } = body;
+    const contentType = (request.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("application/json")) {
+      return jsonResponse(
+        { response: "Content-Type must be application/json." },
+        { status: 415 }
+      );
+    }
+
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
+      return jsonResponse(
+        { response: "Request body is too large." },
+        { status: 413 }
+      );
+    }
+
+    let body: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        return jsonResponse(
+          { response: "Please provide a valid JSON payload." },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse(
+        { response: "Please provide a valid request payload." },
+        { status: 400 }
+      );
+    }
+
+    const { message, history } = body as {
+      message?: unknown;
+      history?: unknown;
+    };
 
     if (!message || typeof message !== "string") {
-      return NextResponse.json(
+      return jsonResponse(
         { response: "Please provide a valid message." },
         { status: 400 }
       );
@@ -69,7 +118,7 @@ export async function POST(request: NextRequest) {
 
     const sanitizedMessage = message.slice(0, MAX_MESSAGE_LENGTH).trim();
     if (!sanitizedMessage) {
-      return NextResponse.json(
+      return jsonResponse(
         { response: "Please provide a non-empty message." },
         { status: 400 }
       );
@@ -77,7 +126,7 @@ export async function POST(request: NextRequest) {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           response:
             "The AI assistant is not configured yet. Please add GEMINI_API_KEY to your environment variables.",
@@ -91,10 +140,18 @@ export async function POST(request: NextRequest) {
     const safeHistory = Array.isArray(history) ? history.slice(-MAX_HISTORY_LENGTH) : [];
     const contextMessages = safeHistory
       .filter((m: unknown): m is { role: string; content: string } =>
-        typeof m === "object" && m !== null && "role" in m && "content" in m &&
-        typeof (m as { role: unknown }).role === "string" && typeof (m as { content: unknown }).content === "string"
+        typeof m === "object" &&
+        m !== null &&
+        "role" in m &&
+        "content" in m &&
+        typeof (m as { role: unknown }).role === "string" &&
+        typeof (m as { content: unknown }).content === "string"
       )
-      .map((m) => `${m.role}: ${m.content.slice(0, MAX_MESSAGE_LENGTH)}`)
+      .map((m) => ({
+        role: m.role.slice(0, MAX_ROLE_LENGTH),
+        content: m.content.slice(0, MAX_MESSAGE_LENGTH),
+      }))
+      .map((m) => `${m.role}: ${m.content}`)
       .join("\n");
 
     const prompt = `You are a knowledgeable and enthusiastic car expert assistant for a car social media platform called NCSM (National Car Social Media). You help users with:
@@ -117,10 +174,10 @@ Respond helpfully:`;
 
     const response = await generateWithModelFallback(genAI, prompt);
 
-    return NextResponse.json({ response });
+    return jsonResponse({ response });
   } catch (error) {
     console.error("Gemini API error:", error);
-    return NextResponse.json(
+    return jsonResponse(
       {
         response:
           "I'm having trouble connecting to the AI service right now. Please try again in a moment.",

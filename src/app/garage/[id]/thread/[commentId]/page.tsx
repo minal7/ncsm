@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCarComments } from "@/hooks/useCarComments";
 import { isConfigured } from "@/lib/firebase";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
-import { checkLiked, createNotification, toggleLike, subscribeLikeCount } from "@/lib/firestore";
+import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
 import type { Comment } from "@/types";
 import { ArrowLeft, Tag, Send, Heart, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -44,9 +44,7 @@ function ThreadCommentLikeButton({
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
-  const [liveCount, setLiveCount] = useState(comment.likes);
-  const [localCount, setLocalCount] = useState(comment.likes);
-  const displayCount = useFirebase ? liveCount : localCount;
+  const [displayCount, setDisplayCount] = useState(comment.likes);
   const collectionPath = `cars/${carId}/comments`;
 
   useEffect(() => {
@@ -57,15 +55,8 @@ function ThreadCommentLikeButton({
   }, [useFirebase, user, collectionPath, comment.id]);
 
   useEffect(() => {
-    setLiveCount(comment.likes);
-    setLocalCount(comment.likes);
+    setDisplayCount(comment.likes);
   }, [comment.id, comment.likes]);
-
-  useEffect(() => {
-    if (!useFirebase) return;
-    const unsub = subscribeLikeCount(collectionPath, comment.id, setLiveCount);
-    return () => unsub();
-  }, [useFirebase, collectionPath, comment.id]);
 
   const handleLike = async () => {
     if (likeBusy) return;
@@ -74,7 +65,7 @@ function ThreadCommentLikeButton({
       if (!useFirebase || !user) {
         setLiked((prev) => {
           const next = !prev;
-          setLocalCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          setDisplayCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
           return next;
         });
         return;
@@ -83,7 +74,11 @@ function ThreadCommentLikeButton({
         userName: user.displayName || "User",
         userPhoto: user.photoURL || "",
       });
+      const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
       setLiked(nowLiked);
+      if (delta !== 0) {
+        setDisplayCount((value) => Math.max(0, value + delta));
+      }
       if (nowLiked && comment.authorId !== user.uid) {
         createNotification({
           userId: comment.authorId,

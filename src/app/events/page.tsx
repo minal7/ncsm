@@ -10,6 +10,7 @@ import {
   Search,
   Filter,
   ChevronRight,
+  Loader2,
 } from "lucide-react";
 import { format, isAfter, isBefore, addMonths } from "date-fns";
 
@@ -29,7 +30,7 @@ const categories: { value: EventCategory | "all"; label: string }[] = [
 type TimeFilter = "upcoming" | "this-week" | "this-month" | "all";
 
 export default function EventsPage() {
-  const { events: allEvents } = useEvents();
+  const { events: allEvents, loading } = useEvents();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("upcoming");
@@ -97,7 +98,7 @@ export default function EventsPage() {
       </div>
 
       {/* Your Events Quick View */}
-      {attendingEvents.length > 0 && (
+      {!loading && attendingEvents.length > 0 && (
         <div className="mb-6 bg-gradient-to-r from-primary/10 to-accent/10 border border-primary/20 rounded-2xl p-4">
           <h2 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-primary" />
@@ -209,10 +210,14 @@ export default function EventsPage() {
 
       {/* Results */}
       <div className="mb-4 text-sm text-text-muted">
-        {filteredEvents.length} events found
+        {loading ? "Loading events..." : `${filteredEvents.length} events found`}
       </div>
 
-      {filteredEvents.length > 0 ? (
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        </div>
+      ) : filteredEvents.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredEvents.map((event) => (
             <EventCard key={event.id} event={event} />

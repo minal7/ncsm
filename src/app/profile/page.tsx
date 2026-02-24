@@ -30,8 +30,8 @@ type ProfileTab = "cars" | "posts" | "likes";
 
 export default function ProfilePage() {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
-  const { cars: allCars } = useCars();
-  const { posts: allPosts, likedPostIds } = usePosts();
+  const { cars: allCars, loading: carsLoading } = useCars();
+  const { posts: allPosts, loading: postsLoading, likedPostIds, bookmarkedPostIds } = usePosts();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [profile, setProfile] = useState<UserType | null>(null);
@@ -95,7 +95,8 @@ export default function ProfilePage() {
   const userCars = allCars.filter((car) => car.ownerId === currentUid);
   const userPosts = allPosts.filter((post) => post.authorId === currentUid);
   const likedPosts = allPosts.filter((p) => likedPostIds.has(p.id));
-  const carsCountDisplay = userCars.length;
+  const contentLoading = carsLoading || postsLoading;
+  const carsCountDisplay = contentLoading ? null : userCars.length;
   const followersCount = useFirebase ? followers.length : (profile?.followersCount || 0);
   const followingCount = useFirebase ? following.length : (profile?.followingCount || 0);
 
@@ -182,7 +183,7 @@ export default function ProfilePage() {
             <div className="flex items-center gap-6 mt-4">
               <div className="text-center">
                 <div className="text-lg font-bold text-text-primary">
-                  {carsCountDisplay}
+                  {contentLoading ? "..." : carsCountDisplay}
                 </div>
                 <div className="text-xs text-text-muted">Cars</div>
               </div>
@@ -213,7 +214,7 @@ export default function ProfilePage() {
           }`}
         >
           <Car className="w-4 h-4" />
-          Cars ({carsCountDisplay})
+          Cars ({contentLoading ? "..." : carsCountDisplay})
         </button>
         <button
           onClick={() => setActiveTab("posts")}
@@ -224,7 +225,7 @@ export default function ProfilePage() {
           }`}
         >
           <FileText className="w-4 h-4" />
-          Posts ({userPosts.length})
+          Posts ({contentLoading ? "..." : userPosts.length})
         </button>
         <button
           onClick={() => setActiveTab("likes")}
@@ -235,16 +236,22 @@ export default function ProfilePage() {
           }`}
         >
           <Heart className="w-4 h-4" />
-          Liked ({likedPosts.length})
+          Liked ({contentLoading ? "..." : likedPosts.length})
         </button>
       </div>
 
       {activeTab === "cars" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {userCars.map((car) => (
-            <CarCard key={car.id} car={car} />
-          ))}
-          {userCars.length === 0 && (
+          {contentLoading ? (
+            <div className="col-span-full flex justify-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin" />
+            </div>
+          ) : (
+            userCars.map((car) => (
+              <CarCard key={car.id} car={car} />
+            ))
+          )}
+          {!contentLoading && userCars.length === 0 && (
             <div className="col-span-full text-center py-12">
               <Car className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" />
               <p className="text-text-muted">No cars added yet</p>
@@ -255,10 +262,22 @@ export default function ProfilePage() {
 
       {activeTab === "posts" && (
         <div className="max-w-2xl space-y-4">
-          {userPosts.map((post) => (
-            <PostCard key={post.id} post={post} />
-          ))}
-          {userPosts.length === 0 && (
+          {contentLoading ? (
+            <div className="text-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin mx-auto" />
+            </div>
+          ) : (
+            userPosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                initialLiked={likedPostIds.has(post.id)}
+                initialSaved={bookmarkedPostIds.has(post.id)}
+                skipStatusFetch
+              />
+            ))
+          )}
+          {!contentLoading && userPosts.length === 0 && (
             <div className="text-center py-12">
               <FileText className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" />
               <p className="text-text-muted">No posts yet</p>
@@ -269,10 +288,22 @@ export default function ProfilePage() {
 
       {activeTab === "likes" && (
         <div className="max-w-2xl space-y-4">
-          {likedPosts.map((post) => (
-            <PostCard key={post.id} post={post} />
-          ))}
-          {likedPosts.length === 0 && (
+          {contentLoading ? (
+            <div className="text-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin mx-auto" />
+            </div>
+          ) : (
+            likedPosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                initialLiked={likedPostIds.has(post.id)}
+                initialSaved={bookmarkedPostIds.has(post.id)}
+                skipStatusFetch
+              />
+            ))
+          )}
+          {!contentLoading && likedPosts.length === 0 && (
             <div className="text-center py-12">
               <Heart className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" />
               <p className="text-text-muted">No liked posts yet</p>

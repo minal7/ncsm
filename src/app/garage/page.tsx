@@ -23,7 +23,11 @@ function GarageContent() {
 
   useEffect(() => {
     const q = searchParams.get("q");
-    if (q) setSearchQuery(q);
+    if (!q) return;
+    const timeoutId = setTimeout(() => {
+      setSearchQuery(q);
+    }, 0);
+    return () => clearTimeout(timeoutId);
   }, [searchParams]);
 
   const handleAddCar = async (data: NewCarData) => {
@@ -100,7 +104,9 @@ function GarageContent() {
           <div>
             <h1 className="text-2xl font-bold text-text-primary">Garage</h1>
             <p className="text-sm text-text-muted">
-              Browse {allCars.length} cars from the community
+              {loading
+                ? "Loading community cars..."
+                : `Browse ${allCars.length} cars from the community`}
             </p>
           </div>
         </div>
@@ -201,9 +207,15 @@ function GarageContent() {
       </div>
 
       <div className="mb-4 text-sm text-text-muted">
-        Showing {filteredCars.length} cars
-        {selectedMake !== "All" && ` by ${selectedMake}`}
-        {searchQuery && ` matching "${searchQuery}"`}
+        {loading ? (
+          "Loading cars..."
+        ) : (
+          <>
+            Showing {filteredCars.length} cars
+            {selectedMake !== "All" && ` by ${selectedMake}`}
+            {searchQuery && ` matching "${searchQuery}"`}
+          </>
+        )}
       </div>
 
       {loading ? (

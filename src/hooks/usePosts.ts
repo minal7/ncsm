@@ -13,12 +13,10 @@ import {
   getUserLikedPostIds,
   getUser,
   subscribeUsers,
+  deletePost as deletePostRemote,
 } from "@/lib/firestore";
-import { deleteDoc, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { mockPosts } from "@/lib/mock-data";
 import type { Post, User as ProfileUser } from "@/types";
-import { useCars } from "@/hooks/useCars";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -44,7 +42,6 @@ export function usePosts() {
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Set<string>>(new Set());
   const useFirebase = isConfigured && isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
-  const { cars } = useCars();
 
   useEffect(() => {
     if (!useFirebase) return;
@@ -58,7 +55,7 @@ export function usePosts() {
     return () => unsub();
   }, [useFirebase]);
 
-  // Enrich posts from live user profiles and resolve flair car IDs.
+  // Enrich posts from live user profiles.
   const posts = useMemo(() => {
     return rawPosts.map((post) => {
       const profile = profilesById[post.authorId];
@@ -76,21 +73,9 @@ export function usePosts() {
         authorPhoto: profile?.photoURL || post.authorPhoto,
         carTag: profile ? profileCarTag : post.carTag,
       };
-
-      if (mapped.carTag && !mapped.carTag.carId && cars.length > 0) {
-        const match = cars.find(
-          (c) =>
-            c.year === mapped.carTag!.year &&
-            c.make === mapped.carTag!.make &&
-            c.model === mapped.carTag!.model
-        );
-        if (match) {
-          return { ...mapped, carTag: { ...mapped.carTag, carId: match.id } };
-        }
-      }
       return mapped;
     });
-  }, [rawPosts, cars, profilesById]);
+  }, [rawPosts, profilesById]);
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {
@@ -165,7 +150,7 @@ export function usePosts() {
         // Keep flair optional if profile lookup fails.
       }
 
-      await withTimeout(
+      const created = await withTimeout(
         createPost({
           authorId: user.uid,
           authorName: user.displayName || "User",
@@ -177,6 +162,21 @@ export function usePosts() {
         20000,
         "Post submission timed out. Check network and Firestore rules."
       );
+      setRawPosts((prev) => [
+        {
+          id: created.id,
+          authorId: user.uid,
+          authorName: user.displayName || "User",
+          authorPhoto: user.photoURL || "",
+          content,
+          images,
+          carTag: displayCar,
+          likes: 0,
+          comments: 0,
+          createdAt: new Date(),
+        },
+        ...prev,
+      ]);
     },
     [useFirebase, user]
   );
@@ -244,11 +244,12 @@ export function usePosts() {
 
   const removePost = useCallback(
     async (postId: string) => {
-      if (!useFirebase || !user || !db) {
+      if (!useFirebase || !user) {
         setRawPosts((prev) => prev.filter((p) => p.id !== postId));
         return;
       }
-      await deleteDoc(doc(db, "posts", postId));
+      await deletePostRemote(postId);
+      setRawPosts((prev) => prev.filter((p) => p.id !== postId));
     },
     [useFirebase, user]
   );

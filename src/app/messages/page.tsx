@@ -8,7 +8,7 @@ import { MessageCircle, Search, Edit, Circle, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 export default function MessagesPage() {
-  const { conversations, loading } = useConversations();
+  const { conversations, loading } = useConversations({ intervalMs: 2500 });
   const [searchQuery, setSearchQuery] = useState("");
   const [showNewMessage, setShowNewMessage] = useState(false);
 
@@ -29,7 +29,9 @@ export default function MessagesPage() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-text-primary">Messages</h1>
-            <p className="text-sm text-text-muted">{totalUnread > 0 ? `${totalUnread} unread` : "All caught up"}</p>
+            <p className="text-sm text-text-muted">
+              {loading ? "Loading conversations..." : totalUnread > 0 ? `${totalUnread} unread` : "All caught up"}
+            </p>
           </div>
         </div>
         <button onClick={() => setShowNewMessage(true)} className="p-2.5 bg-primary text-white rounded-xl hover:bg-primary-hover transition-colors">

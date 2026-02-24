@@ -12,23 +12,6 @@ import {
   type Auth,
 } from "firebase/auth";
 import {
-  getFirestore,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
-  type DocumentData,
-  type Firestore,
-} from "firebase/firestore";
-import {
   getStorage,
   ref,
   uploadBytes,
@@ -49,14 +32,12 @@ const isConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
 let app: FirebaseApp | undefined;
 let auth: Auth | undefined;
-let db: Firestore | undefined;
 let storage: FirebaseStorage | undefined;
 let googleProvider: GoogleAuthProvider | undefined;
 
 if (isConfigured) {
   app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
   auth = getAuth(app);
-  db = getFirestore(app);
   storage = getStorage(app);
   googleProvider = new GoogleAuthProvider();
 }
@@ -224,23 +205,9 @@ export async function uploadImage(file: File, path: string): Promise<string> {
 export {
   app,
   auth,
-  db,
   storage,
   googleProvider,
   isConfigured,
   onAuthStateChanged,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
   type User,
-  type DocumentData,
 };

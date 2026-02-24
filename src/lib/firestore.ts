@@ -1,32 +1,4 @@
-import {
-  db,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
-} from "./firebase";
-import {
-  onSnapshot,
-  setDoc,
-  increment,
-  runTransaction,
-  Timestamp,
-  deleteField,
-  collectionGroup,
-  writeBatch,
-  type DocumentReference,
-  type DocumentData,
-  type QuerySnapshot,
-  type Unsubscribe,
-} from "firebase/firestore";
+import { auth } from "./firebase";
 import type {
   Post,
   Car,
@@ -42,30 +14,673 @@ import type {
   EventAttendee,
 } from "@/types";
 
-function ensureDb() {
-  if (!db) throw new Error("Firestore is not configured");
-  return db;
+export type Unsubscribe = () => void;
+
+const POLL_DEFAULT_MS = 8000;
+const POLL_FAST_MS = 2500;
+const POLL_CALL_MS = 1000;
+const POLL_BADGE_MS = 10_000;
+const POLL_INCOMING_CALL_IDLE_MS = 8_000;
+const POLL_HIDDEN_MIN_MS = 12_000;
+const POLL_HIDDEN_MULTIPLIER = 4;
+
+const CONVERSATION_CALL_PREFIX = "conv";
+
+type DbApiResponse<T> =
+  | { ok: true; data: T }
+  | { ok?: false; error?: string; code?: string };
+
+type ProfileReferencePatch = {
+  displayName?: string;
+  photoURL?: string;
+  displayCar?: User["displayCar"] | null;
+};
+
+type SubscriptionStrategy = "refresh" | "poll";
+
+type PollingParams<T> = {
+  intervalMs?: number;
+  loader: () => Promise<T>;
+  onData: (data: T) => void;
+  onError?: (error: unknown) => void;
+  cacheKey?: string;
+  strategy?: SubscriptionStrategy;
+};
+
+type PollingSubscriber<T> = {
+  onData: (data: T) => void;
+  onError?: (error: unknown) => void;
+};
+
+type SharedPoller<T> = {
+  cacheKey: string;
+  loader: () => Promise<T>;
+  intervalMs: number;
+  strategy: SubscriptionStrategy;
+  subscribers: Set<PollingSubscriber<T>>;
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: boolean;
+  stopped: boolean;
+  hasLastData: boolean;
+  lastData?: T;
+  run: () => void;
+  onVisibilityChange?: () => void;
+};
+
+const sharedPollers = new Map<string, SharedPoller<unknown>>();
+const readResultCache = new Map<string, unknown>();
+const readInFlightCache = new Map<string, Promise<unknown>>();
+
+function getPollingDelay(intervalMs: number): number {
+  if (typeof document === "undefined" || !document.hidden) {
+    return intervalMs;
+  }
+  return Math.max(intervalMs * POLL_HIDDEN_MULTIPLIER, POLL_HIDDEN_MIN_MS);
 }
 
-function tsToDate(ts: unknown): Date {
-  if (ts instanceof Timestamp) return ts.toDate();
+function getCacheScope(): string {
+  const uid = auth?.currentUser?.uid;
+  return uid ? `user:${uid}` : "anon";
+}
+
+function toScopedCacheKey(cacheKey: string): string {
+  return `${getCacheScope()}::${cacheKey}`;
+}
+
+function stripCacheScopePrefix(cacheKey: string): string {
+  const idx = cacheKey.indexOf("::");
+  return idx >= 0 ? cacheKey.slice(idx + 2) : cacheKey;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null) return "null";
+  if (value === undefined) return "undefined";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  }
+  if (typeof value === "object") {
+    const row = value as Record<string, unknown>;
+    const keys = Object.keys(row).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(row[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+function toReadCacheKey(operation: string, payload: Record<string, unknown>): string {
+  return toScopedCacheKey(`read:${operation}:${stableStringify(payload)}`);
+}
+
+function matchesCachePrefixes(cacheKey: string, prefixes: string[]): boolean {
+  return prefixes.some((prefix) => cacheKey === prefix || cacheKey.startsWith(prefix));
+}
+
+function invalidateScopedCacheEntries(prefixes: string[]): void {
+  if (prefixes.length === 0) return;
+  const scopePrefix = `${getCacheScope()}::`;
+
+  for (const [key, poller] of sharedPollers.entries()) {
+    if (!key.startsWith(scopePrefix)) continue;
+    if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
+    if (poller.subscribers.size > 0) {
+      poller.hasLastData = false;
+      poller.lastData = undefined;
+      if (poller.timer) {
+        clearTimeout(poller.timer);
+        poller.timer = null;
+      }
+      if (!poller.inFlight) {
+        poller.run();
+      }
+      continue;
+    }
+    stopSharedPoller(key, poller);
+  }
+
+  for (const key of readResultCache.keys()) {
+    if (!key.startsWith(scopePrefix)) continue;
+    if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
+    readResultCache.delete(key);
+  }
+
+  for (const key of readInFlightCache.keys()) {
+    if (!key.startsWith(scopePrefix)) continue;
+    if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
+    readInFlightCache.delete(key);
+  }
+}
+
+function invalidateCurrentUserCaches(prefixes: string[]): void {
+  invalidateScopedCacheEntries(prefixes);
+}
+
+export function clearFirestoreClientCache(): void {
+  for (const [key, poller] of sharedPollers.entries()) {
+    stopSharedPoller(key, poller);
+  }
+  readResultCache.clear();
+  readInFlightCache.clear();
+}
+
+function toDate(ts: unknown): Date {
   if (ts instanceof Date) return ts;
-  if (typeof ts === "string" || typeof ts === "number") return new Date(ts);
-  // Firestore Timestamp serialized as plain object (e.g. after hydration or cross-boundary)
-  if (ts && typeof ts === "object" && "seconds" in ts && typeof (ts as { seconds: number }).seconds === "number") {
-    return new Date((ts as { seconds: number }).seconds * 1000);
+  if (typeof ts === "string" || typeof ts === "number") {
+    const parsed = new Date(ts);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
   }
-  return new Date();
+  if (ts && typeof ts === "object" && "seconds" in ts) {
+    const seconds = (ts as { seconds?: unknown }).seconds;
+    if (typeof seconds === "number") {
+      return new Date(seconds * 1000);
+    }
+  }
+  return new Date(0);
 }
 
-function normalizeSessionDescription(
-  value: RTCSessionDescriptionInit | RTCSessionDescription
-): RTCSessionDescriptionInit {
-  const normalized: RTCSessionDescriptionInit = { type: value.type };
-  if (typeof value.sdp === "string") {
-    normalized.sdp = value.sdp;
+function toOptionalDisplayCar(value: unknown): User["displayCar"] | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.make !== "string" ||
+    typeof row.model !== "string" ||
+    typeof row.year !== "number"
+  ) {
+    return undefined;
   }
-  return normalized;
+
+  return {
+    make: row.make,
+    model: row.model,
+    year: row.year,
+    ...(typeof row.carId === "string" && row.carId ? { carId: row.carId } : {}),
+  };
+}
+
+function mapPost(value: Record<string, unknown>): Post {
+  return {
+    id: String(value.id || ""),
+    authorId: String(value.authorId || ""),
+    authorName: String(value.authorName || "User"),
+    authorPhoto: String(value.authorPhoto || ""),
+    content: String(value.content || ""),
+    images: Array.isArray(value.images)
+      ? (value.images as unknown[]).filter((item): item is string => typeof item === "string")
+      : [],
+    carTag: toOptionalDisplayCar(value.carTag),
+    likes: typeof value.likes === "number" ? value.likes : 0,
+    comments: typeof value.comments === "number" ? value.comments : 0,
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+function mapComment(value: Record<string, unknown>): Comment {
+  return {
+    id: String(value.id || ""),
+    postId: String(value.postId || ""),
+    authorId: String(value.authorId || ""),
+    authorName: String(value.authorName || "User"),
+    authorPhoto: String(value.authorPhoto || ""),
+    content: String(value.content || ""),
+    likes: typeof value.likes === "number" ? value.likes : 0,
+    replyTo: typeof value.replyTo === "string" ? value.replyTo : undefined,
+    replyToName: typeof value.replyToName === "string" ? value.replyToName : undefined,
+    createdAt: toDate(value.createdAt),
+    authorCarTag: toOptionalDisplayCar(value.authorCarTag),
+  };
+}
+
+function mapCar(value: Record<string, unknown>): Car {
+  return {
+    id: String(value.id || ""),
+    ownerId: String(value.ownerId || ""),
+    ownerName: String(value.ownerName || "User"),
+    ownerPhoto: String(value.ownerPhoto || ""),
+    make: String(value.make || ""),
+    model: String(value.model || ""),
+    year: typeof value.year === "number" ? value.year : 0,
+    color: String(value.color || ""),
+    description: String(value.description || ""),
+    images: Array.isArray(value.images)
+      ? (value.images as unknown[]).filter((item): item is string => typeof item === "string")
+      : [],
+    specs: value.specs && typeof value.specs === "object" ? (value.specs as Car["specs"]) : undefined,
+    mods: Array.isArray(value.mods)
+      ? (value.mods as unknown[]).filter((item): item is string => typeof item === "string")
+      : [],
+    likes: typeof value.likes === "number" ? value.likes : 0,
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+function mapEvent(value: Record<string, unknown>): CarEvent {
+  const coordinates =
+    value.coordinates && typeof value.coordinates === "object"
+      ? {
+          lat:
+            typeof (value.coordinates as { lat?: unknown }).lat === "number"
+              ? Number((value.coordinates as { lat: number }).lat)
+              : 0,
+          lng:
+            typeof (value.coordinates as { lng?: unknown }).lng === "number"
+              ? Number((value.coordinates as { lng: number }).lng)
+              : 0,
+        }
+      : undefined;
+
+  return {
+    id: String(value.id || ""),
+    title: String(value.title || ""),
+    description: String(value.description || ""),
+    image: String(value.image || ""),
+    date: toDate(value.date),
+    endDate: value.endDate ? toDate(value.endDate) : undefined,
+    location: String(value.location || ""),
+    address: String(value.address || ""),
+    coordinates,
+    organizer: String(value.organizer || ""),
+    attendees: typeof value.attendees === "number" ? value.attendees : 0,
+    maxAttendees: typeof value.maxAttendees === "number" ? value.maxAttendees : undefined,
+    category: String(value.category || "meetup") as CarEvent["category"],
+    tags: Array.isArray(value.tags)
+      ? (value.tags as unknown[]).filter((item): item is string => typeof item === "string")
+      : [],
+  };
+}
+
+function mapUser(value: Record<string, unknown>): User {
+  return {
+    uid: String(value.uid || ""),
+    displayName: String(value.displayName || ""),
+    email: String(value.email || ""),
+    photoURL: String(value.photoURL || ""),
+    bannerURL: typeof value.bannerURL === "string" ? value.bannerURL : "",
+    bio: typeof value.bio === "string" ? value.bio : "",
+    location: typeof value.location === "string" ? value.location : "",
+    joinedAt: toDate(value.joinedAt),
+    carsCount: typeof value.carsCount === "number" ? value.carsCount : 0,
+    followersCount: typeof value.followersCount === "number" ? value.followersCount : 0,
+    followingCount: typeof value.followingCount === "number" ? value.followingCount : 0,
+    displayCar: toOptionalDisplayCar(value.displayCar),
+    e2eePublicKey: typeof value.e2eePublicKey === "string" ? value.e2eePublicKey : undefined,
+  };
+}
+
+function mapFollow(value: Record<string, unknown>): FollowRelation {
+  return {
+    id: String(value.id || ""),
+    followerId: String(value.followerId || ""),
+    followerName: String(value.followerName || "Unknown"),
+    followerPhoto: String(value.followerPhoto || ""),
+    followedId: String(value.followedId || ""),
+    followedName: String(value.followedName || "Unknown"),
+    followedPhoto: String(value.followedPhoto || ""),
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+function mapConversation(value: Record<string, unknown>): Conversation {
+  return {
+    id: String(value.id || ""),
+    participantId: String(value.participantId || ""),
+    participantName: String(value.participantName || "Unknown"),
+    participantPhoto: String(value.participantPhoto || ""),
+    lastMessage: String(value.lastMessage || ""),
+    lastMessageTime: toDate(value.lastMessageTime),
+    unread: typeof value.unread === "number" ? value.unread : 0,
+  };
+}
+
+function mapMessage(value: Record<string, unknown>): DirectMessage {
+  return {
+    id: String(value.id || ""),
+    conversationId: String(value.conversationId || ""),
+    senderId: String(value.senderId || ""),
+    content: String(value.content || ""),
+    encrypted: Boolean(value.encrypted),
+    ciphertext: typeof value.ciphertext === "string" ? value.ciphertext : undefined,
+    iv: typeof value.iv === "string" ? value.iv : undefined,
+    senderPublicKey: typeof value.senderPublicKey === "string" ? value.senderPublicKey : undefined,
+    recipientPublicKey:
+      typeof value.recipientPublicKey === "string" ? value.recipientPublicKey : undefined,
+    attachmentUrl: typeof value.attachmentUrl === "string" ? value.attachmentUrl : undefined,
+    attachmentType: value.attachmentType === "image" ? "image" : undefined,
+    timestamp: toDate(value.timestamp),
+  };
+}
+
+function mapCall(value: Record<string, unknown>): CallSession {
+  return {
+    id: String(value.id || ""),
+    conversationId: String(value.conversationId || ""),
+    callerId: String(value.callerId || ""),
+    calleeId: String(value.calleeId || ""),
+    type: value.type === "video" ? "video" : "audio",
+    status:
+      value.status === "active" || value.status === "ended" || value.status === "declined"
+        ? value.status
+        : "ringing",
+    offer: value.offer && typeof value.offer === "object" ? (value.offer as RTCSessionDescriptionInit) : undefined,
+    answer:
+      value.answer && typeof value.answer === "object"
+        ? (value.answer as RTCSessionDescriptionInit)
+        : undefined,
+    createdAt: toDate(value.createdAt),
+    answeredAt: value.answeredAt ? toDate(value.answeredAt) : undefined,
+    endedAt: value.endedAt ? toDate(value.endedAt) : undefined,
+    endedBy: typeof value.endedBy === "string" ? value.endedBy : undefined,
+  };
+}
+
+function mapNotification(value: Record<string, unknown>): Notification {
+  return {
+    id: String(value.id || ""),
+    type:
+      value.type === "like" ||
+      value.type === "comment" ||
+      value.type === "follow" ||
+      value.type === "event" ||
+      value.type === "mention"
+        ? value.type
+        : "event",
+    actorName: String(value.actorName || "User"),
+    actorPhoto: String(value.actorPhoto || ""),
+    actorId: String(value.actorId || ""),
+    message: String(value.message || ""),
+    targetUrl: String(value.targetUrl || "/"),
+    read: Boolean(value.read),
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+function mapInteractionUser(value: Record<string, unknown>): InteractionUser {
+  return {
+    userId: String(value.userId || ""),
+    userName: String(value.userName || "User"),
+    userPhoto: String(value.userPhoto || ""),
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+function mapEventAttendee(value: Record<string, unknown>): EventAttendee {
+  return {
+    userId: String(value.userId || ""),
+    userName: String(value.userName || "User"),
+    userPhoto: String(value.userPhoto || ""),
+    createdAt: toDate(value.createdAt),
+    status: value.status === "interested" ? "interested" : "going",
+    guestCount: typeof value.guestCount === "number" ? value.guestCount : 0,
+    carsToDisplay: Array.isArray(value.carsToDisplay)
+      ? (value.carsToDisplay as unknown[]).filter((item): item is string => typeof item === "string")
+      : [],
+    note: typeof value.note === "string" ? value.note : undefined,
+  };
+}
+
+function parseCallRef(value: string):
+  | { mode: "global"; callId: string }
+  | { mode: "conversation"; conversationId: string; callId: string } {
+  const parts = value.split(":");
+  if (parts.length === 3 && parts[0] === CONVERSATION_CALL_PREFIX) {
+    return { mode: "conversation", conversationId: parts[1], callId: parts[2] };
+  }
+  return { mode: "global", callId: value };
+}
+
+async function getIdToken(forceRefresh = false): Promise<string> {
+  if (!auth || !auth.currentUser) {
+    throw new Error("Authentication is required.");
+  }
+  return auth.currentUser.getIdToken(forceRefresh);
+}
+
+async function callDb<T>(operation: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const makeRequest = async (forceRefresh = false): Promise<Response> => {
+    const token = await getIdToken(forceRefresh);
+    return fetch("/api/db", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      cache: "no-store",
+      body: JSON.stringify({ operation, payload }),
+    });
+  };
+
+  let response = await makeRequest(false);
+  if (response.status === 401 && auth?.currentUser) {
+    response = await makeRequest(true);
+  }
+
+  let parsed: DbApiResponse<T> | null = null;
+  try {
+    parsed = (await response.json()) as DbApiResponse<T>;
+  } catch {
+    parsed = null;
+  }
+
+  if (!response.ok || !parsed || !parsed.ok) {
+    const message = parsed && "error" in parsed && typeof parsed.error === "string"
+      ? parsed.error
+      : `DB API request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return parsed.data;
+}
+
+async function callDbReadCached<T>(
+  operation: string,
+  payload: Record<string, unknown> = {}
+): Promise<T> {
+  const key = toReadCacheKey(operation, payload);
+
+  if (readResultCache.has(key)) {
+    return readResultCache.get(key) as T;
+  }
+
+  const inFlight = readInFlightCache.get(key) as Promise<T> | undefined;
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const request = callDb<T>(operation, payload)
+    .then((data) => {
+      if (readInFlightCache.get(key) === request) {
+        readResultCache.set(key, data);
+      }
+      return data;
+    })
+    .finally(() => {
+      if (readInFlightCache.get(key) === request) {
+        readInFlightCache.delete(key);
+      }
+    });
+
+  readInFlightCache.set(key, request as Promise<unknown>);
+  return request;
+}
+
+function stopSharedPoller(cacheKey: string, poller: SharedPoller<unknown>): void {
+  poller.stopped = true;
+  if (poller.timer) {
+    clearTimeout(poller.timer);
+    poller.timer = null;
+  }
+  if (poller.onVisibilityChange && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", poller.onVisibilityChange);
+  }
+  sharedPollers.delete(cacheKey);
+}
+
+function createPollingSubscription<T>(params: PollingParams<T>): Unsubscribe {
+  const {
+    loader,
+    onData,
+    onError,
+    intervalMs = POLL_DEFAULT_MS,
+    cacheKey,
+    strategy = "refresh",
+  } = params;
+  const scopedCacheKey = cacheKey ? toScopedCacheKey(cacheKey) : undefined;
+
+  const attachVisibilityListener = (target: SharedPoller<T>) => {
+    if (target.onVisibilityChange || typeof document === "undefined") return;
+    target.onVisibilityChange = () => {
+      if (target.stopped || target.strategy !== "poll" || document.hidden) return;
+      if (target.timer) {
+        clearTimeout(target.timer);
+        target.timer = null;
+      }
+      if (!target.inFlight) {
+        target.timer = setTimeout(target.run, 50);
+      }
+    };
+    document.addEventListener("visibilitychange", target.onVisibilityChange);
+  };
+
+  if (scopedCacheKey) {
+    let shared = sharedPollers.get(scopedCacheKey) as SharedPoller<T> | undefined;
+
+    if (!shared) {
+      const created: SharedPoller<T> = {
+        cacheKey: scopedCacheKey,
+        loader,
+        intervalMs,
+        strategy,
+        subscribers: new Set<PollingSubscriber<T>>(),
+        timer: null,
+        inFlight: false,
+        stopped: false,
+        hasLastData: false,
+        lastData: undefined,
+        run: () => {},
+      };
+
+      const run = async () => {
+        if (created.stopped || created.inFlight) return;
+        created.inFlight = true;
+        try {
+          const data = await created.loader();
+          created.lastData = data;
+          created.hasLastData = true;
+          for (const subscriber of created.subscribers) {
+            subscriber.onData(data);
+          }
+        } catch (error) {
+          for (const subscriber of created.subscribers) {
+            subscriber.onError?.(error);
+          }
+        } finally {
+          created.inFlight = false;
+          if (!created.stopped && created.strategy === "poll") {
+            created.timer = setTimeout(created.run, getPollingDelay(created.intervalMs));
+          }
+        }
+      };
+
+      created.run = () => {
+        void run();
+      };
+
+      if (created.strategy === "poll") {
+        attachVisibilityListener(created);
+      }
+
+      sharedPollers.set(scopedCacheKey, created as SharedPoller<unknown>);
+      created.run();
+      shared = created;
+    } else {
+      shared.intervalMs = Math.min(shared.intervalMs, intervalMs);
+      if (strategy === "poll" && shared.strategy !== "poll") {
+        shared.strategy = "poll";
+        attachVisibilityListener(shared);
+        if (!shared.timer && !shared.inFlight) {
+          shared.timer = setTimeout(shared.run, 50);
+        }
+      }
+    }
+
+    const subscriber: PollingSubscriber<T> = { onData, onError };
+    shared.subscribers.add(subscriber);
+
+    if (shared.hasLastData) {
+      queueMicrotask(() => {
+        const current = sharedPollers.get(scopedCacheKey) as SharedPoller<T> | undefined;
+        if (!current || !current.subscribers.has(subscriber) || !current.hasLastData) return;
+        subscriber.onData(current.lastData as T);
+      });
+    }
+
+    return () => {
+      const current = sharedPollers.get(scopedCacheKey) as SharedPoller<T> | undefined;
+      if (!current) return;
+      current.subscribers.delete(subscriber);
+      if (current.subscribers.size > 0) return;
+      // Keep refresh-mode cache in memory for this signed-in session.
+      if (current.strategy === "refresh" && current.hasLastData) return;
+      stopSharedPoller(scopedCacheKey, current as SharedPoller<unknown>);
+    };
+  }
+
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight = false;
+  const run = async () => {
+    if (cancelled || inFlight) return;
+    inFlight = true;
+    try {
+      const data = await loader();
+      if (!cancelled) {
+        onData(data);
+      }
+    } catch (error) {
+      if (!cancelled) {
+        onError?.(error);
+      }
+    } finally {
+      inFlight = false;
+      if (!cancelled && strategy === "poll") {
+        timer = setTimeout(() => {
+          void run();
+        }, getPollingDelay(intervalMs));
+      }
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (strategy !== "poll" || cancelled || typeof document === "undefined" || document.hidden) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!inFlight) {
+      timer = setTimeout(() => {
+        void run();
+      }, 50);
+    }
+  };
+
+  if (strategy === "poll" && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+
+  void run();
+
+  return () => {
+    cancelled = true;
+    if (strategy === "poll" && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
 }
 
 // ─── POSTS ───────────────────────────────────────────────
@@ -74,29 +689,14 @@ export function subscribePosts(
   callback: (posts: Post[]) => void,
   limitCount = 50
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "posts"),
-    orderBy("createdAt", "desc"),
-    limit(limitCount)
-  );
-  return onSnapshot(q, (snap) => {
-    const posts = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        authorId: data.authorId,
-        authorName: data.authorName,
-        authorPhoto: data.authorPhoto,
-        content: data.content,
-        images: data.images || [],
-        carTag: data.carTag || undefined,
-        likes: data.likesCount || 0,
-        comments: data.commentsCount || 0,
-        createdAt: tsToDate(data.createdAt),
-      } as Post;
-    });
-    callback(posts);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `posts:list:${limitCount}`,
+    loader: async () => {
+      const result = await callDb<{ posts: Record<string, unknown>[] }>("listPosts", { limitCount });
+      return result.posts.map(mapPost);
+    },
+    onData: callback,
   });
 }
 
@@ -108,15 +708,9 @@ export async function createPost(post: {
   images: string[];
   carTag?: { make: string; model: string; year: number; carId?: string };
 }) {
-  const firestore = ensureDb();
-  const { carTag, ...rest } = post;
-  return addDoc(collection(firestore, "posts"), {
-    ...rest,
-    ...(carTag != null && { carTag }),
-    likesCount: 0,
-    commentsCount: 0,
-    createdAt: serverTimestamp(),
-  });
+  const result = await callDb<{ id: string }>("createPost", post as Record<string, unknown>);
+  invalidateCurrentUserCaches(["posts:list:"]);
+  return { id: result.id };
 }
 
 export async function toggleLike(
@@ -125,47 +719,38 @@ export async function toggleLike(
   userId: string,
   meta?: { userName?: string; userPhoto?: string }
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const likeRef = doc(firestore, collectionName, docId, "likes", userId);
-  const targetRef = doc(firestore, collectionName, docId);
-
-  let userName = (meta?.userName || "").trim();
-  let userPhoto = meta?.userPhoto || "";
-  if (!userName) {
-    try {
-      const profile = await getUser(userId);
-      if (profile) {
-        userName = profile.displayName || userName;
-        userPhoto = profile.photoURL || userPhoto;
-      }
-    } catch {
-      // Keep like write resilient even if profile lookup fails.
-    }
-  }
-
-  return runTransaction(firestore, async (tx) => {
-    const [likeSnap, targetSnap] = await Promise.all([
-      tx.get(likeRef),
-      tx.get(targetRef),
-    ]);
-    const currentLikesRaw = targetSnap.data()?.likesCount;
-    const currentLikes = typeof currentLikesRaw === "number" ? currentLikesRaw : 0;
-
-    if (likeSnap.exists()) {
-      tx.delete(likeRef);
-      tx.update(targetRef, { likesCount: Math.max(0, currentLikes - 1) });
-      return false;
-    }
-
-    tx.set(likeRef, {
-      userId,
-      userName: userName || "User",
-      userPhoto,
-      createdAt: serverTimestamp(),
-    });
-    tx.update(targetRef, { likesCount: currentLikes + 1 });
-    return true;
+  const result = await callDb<{ liked: boolean }>("toggleLike", {
+    collectionName,
+    docId,
+    userId,
+    ...(meta ? { meta } : {}),
   });
+
+  const prefixes = [
+    `likes:count:${collectionName}:${docId}`,
+    `likes:list:${collectionName}:${docId}:`,
+    "read:checkLiked:",
+  ];
+  if (collectionName === "posts") {
+    prefixes.push("posts:list:", "read:getUserLikedPostIds:");
+  }
+  if (collectionName === "cars") {
+    prefixes.push("cars:list");
+  }
+  const postCommentsMatch = collectionName.match(/^posts\/([^/]+)\/comments$/);
+  if (postCommentsMatch && postCommentsMatch[1]) {
+    prefixes.push(
+      `comments:list:${postCommentsMatch[1]}`,
+      `comments:count:${postCommentsMatch[1]}`,
+      "posts:list:"
+    );
+  }
+  const carCommentsMatch = collectionName.match(/^cars\/([^/]+)\/comments$/);
+  if (carCommentsMatch && carCommentsMatch[1]) {
+    prefixes.push(`carComments:list:${carCommentsMatch[1]}`);
+  }
+  invalidateCurrentUserCaches(prefixes);
+  return result.liked;
 }
 
 export async function checkLiked(
@@ -173,10 +758,12 @@ export async function checkLiked(
   docId: string,
   userId: string
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const likeRef = doc(firestore, collectionName, docId, "likes", userId);
-  const snap = await getDoc(likeRef);
-  return snap.exists();
+  const result = await callDbReadCached<{ liked: boolean }>("checkLiked", {
+    collectionName,
+    docId,
+    userId,
+  });
+  return result.liked;
 }
 
 export function subscribeLikeCount(
@@ -184,19 +771,12 @@ export function subscribeLikeCount(
   docId: string,
   callback: (count: number) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  return onSnapshot(collection(firestore, collectionName, docId, "likes"), (snap) => {
-    callback(snap.size);
+  return createPollingSubscription({
+    intervalMs: POLL_FAST_MS,
+    cacheKey: `likes:count:${collectionName}:${docId}`,
+    loader: () => callDb<{ count: number }>("countLikes", { collectionName, docId }),
+    onData: (result) => callback(result.count),
   });
-}
-
-function likeDocToUser(id: string, data: Record<string, unknown>): InteractionUser {
-  return {
-    userId: id,
-    userName: String(data.userName || "User"),
-    userPhoto: String(data.userPhoto || ""),
-    createdAt: tsToDate(data.createdAt),
-  };
 }
 
 export function subscribeLikes(
@@ -204,10 +784,19 @@ export function subscribeLikes(
   docId: string,
   callback: (users: InteractionUser[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(collection(firestore, collectionName, docId, "likes"), orderBy("createdAt", "desc"));
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => likeDocToUser(d.id, d.data())));
+  const limitCount = 100;
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `likes:list:${collectionName}:${docId}:${limitCount}`,
+    loader: async () => {
+      const result = await callDb<{ users: Record<string, unknown>[] }>("listLikes", {
+        collectionName,
+        docId,
+        limitCount,
+      });
+      return result.users.map(mapInteractionUser);
+    },
+    onData: callback,
   });
 }
 
@@ -217,29 +806,14 @@ export function subscribeComments(
   postId: string,
   callback: (comments: Comment[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "posts", postId, "comments"),
-    orderBy("createdAt", "asc")
-  );
-  return onSnapshot(q, (snap) => {
-    const comments = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        postId,
-        authorId: data.authorId,
-        authorName: data.authorName,
-        authorPhoto: data.authorPhoto,
-        content: data.content,
-        likes: data.likesCount || 0,
-        replyTo: data.replyTo || undefined,
-        replyToName: data.replyToName || undefined,
-        createdAt: tsToDate(data.createdAt),
-        authorCarTag: data.authorCarTag || undefined,
-      } as Comment;
-    });
-    callback(comments);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `comments:list:${postId}`,
+    loader: async () => {
+      const result = await callDb<{ comments: Record<string, unknown>[] }>("listComments", { postId });
+      return result.comments.map(mapComment);
+    },
+    onData: callback,
   });
 }
 
@@ -247,9 +821,11 @@ export function subscribeCommentCount(
   postId: string,
   callback: (count: number) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  return onSnapshot(collection(firestore, "posts", postId, "comments"), (snap) => {
-    callback(snap.size);
+  return createPollingSubscription({
+    intervalMs: POLL_FAST_MS,
+    cacheKey: `comments:count:${postId}`,
+    loader: () => callDb<{ count: number }>("countComments", { postId }),
+    onData: (result) => callback(result.count),
   });
 }
 
@@ -265,18 +841,12 @@ export async function addComment(
     authorCarTag?: { make: string; model: string; year: number; carId?: string };
   }
 ) {
-  const firestore = ensureDb();
-  const { replyTo, replyToName, authorCarTag, ...rest } = comment;
-  await addDoc(collection(firestore, "posts", postId, "comments"), {
-    ...rest,
-    ...(replyTo && { replyTo, replyToName: replyToName || "" }),
-    ...(authorCarTag && { authorCarTag }),
-    likesCount: 0,
-    createdAt: serverTimestamp(),
-  });
-  await updateDoc(doc(firestore, "posts", postId), {
-    commentsCount: increment(1),
-  });
+  await callDb<{ id: string }>("addComment", { postId, comment: comment as Record<string, unknown> });
+  invalidateCurrentUserCaches([
+    `comments:list:${postId}`,
+    `comments:count:${postId}`,
+    "posts:list:",
+  ]);
 }
 
 // ─── CAR COMMENTS ───────────────────────────────────────
@@ -285,29 +855,14 @@ export function subscribeCarComments(
   carId: string,
   callback: (comments: Comment[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "cars", carId, "comments"),
-    orderBy("createdAt", "asc")
-  );
-  return onSnapshot(q, (snap) => {
-    const comments = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        postId: carId,
-        authorId: data.authorId,
-        authorName: data.authorName,
-        authorPhoto: data.authorPhoto,
-        content: data.content,
-        likes: data.likesCount || 0,
-        replyTo: data.replyTo || undefined,
-        replyToName: data.replyToName || undefined,
-        createdAt: tsToDate(data.createdAt),
-        authorCarTag: data.authorCarTag || undefined,
-      } as Comment;
-    });
-    callback(comments);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `carComments:list:${carId}`,
+    loader: async () => {
+      const result = await callDb<{ comments: Record<string, unknown>[] }>("listCarComments", { carId });
+      return result.comments.map(mapComment);
+    },
+    onData: callback,
   });
 }
 
@@ -323,15 +878,8 @@ export async function addCarComment(
     authorCarTag?: { make: string; model: string; year: number; carId?: string };
   }
 ) {
-  const firestore = ensureDb();
-  const { replyTo, replyToName, authorCarTag, ...rest } = comment;
-  await addDoc(collection(firestore, "cars", carId, "comments"), {
-    ...rest,
-    ...(replyTo && { replyTo, replyToName: replyToName || "" }),
-    ...(authorCarTag && { authorCarTag }),
-    likesCount: 0,
-    createdAt: serverTimestamp(),
-  });
+  await callDb<{ id: string }>("addCarComment", { carId, comment: comment as Record<string, unknown> });
+  invalidateCurrentUserCaches([`carComments:list:${carId}`]);
 }
 
 // ─── CARS ────────────────────────────────────────────────
@@ -339,32 +887,14 @@ export async function addCarComment(
 export function subscribeCars(
   callback: (cars: Car[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "cars"),
-    orderBy("createdAt", "desc")
-  );
-  return onSnapshot(q, (snap) => {
-    const cars = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        ownerId: data.ownerId,
-        ownerName: data.ownerName,
-        ownerPhoto: data.ownerPhoto,
-        make: data.make,
-        model: data.model,
-        year: data.year,
-        color: data.color,
-        description: data.description,
-        images: data.images || [],
-        specs: data.specs || undefined,
-        mods: data.mods || [],
-        likes: data.likesCount || 0,
-        createdAt: tsToDate(data.createdAt),
-      } as Car;
-    });
-    callback(cars);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: "cars:list",
+    loader: async () => {
+      const result = await callDb<{ cars: Record<string, unknown>[] }>("listCars");
+      return result.cars.map(mapCar);
+    },
+    onData: callback,
   });
 }
 
@@ -381,38 +911,39 @@ export async function createCar(car: {
   specs?: Record<string, unknown>;
   mods?: string[];
 }) {
-  const firestore = ensureDb();
-  const { specs, mods, ...rest } = car;
-  return addDoc(collection(firestore, "cars"), {
-    ...rest,
-    ...(specs != null && { specs }),
-    ...(mods != null && { mods }),
-    likesCount: 0,
-    createdAt: serverTimestamp(),
+  const result = await callDb<{ id: string }>("createCar", car as Record<string, unknown>);
+  invalidateCurrentUserCaches(["cars:list", "users:list", "read:getUser:"]);
+  return { id: result.id };
+}
+
+export async function updateCar(
+  carId: string,
+  data: {
+    make?: string;
+    model?: string;
+    year?: number;
+    color?: string;
+    description?: string;
+    images?: string[];
+    specs?: Record<string, unknown> | null;
+    mods?: string[] | null;
+  }
+): Promise<void> {
+  await callDb<{ ok: true }>("updateCar", {
+    carId,
+    data: data as Record<string, unknown>,
   });
+  invalidateCurrentUserCaches(["cars:list", "read:getCar:"]);
 }
 
 export async function getCar(carId: string): Promise<Car | null> {
-  const firestore = ensureDb();
-  const snap = await getDoc(doc(firestore, "cars", carId));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return {
-    id: snap.id,
-    ownerId: data.ownerId,
-    ownerName: data.ownerName,
-    ownerPhoto: data.ownerPhoto,
-    make: data.make,
-    model: data.model,
-    year: data.year,
-    color: data.color,
-    description: data.description,
-    images: data.images || [],
-    specs: data.specs || undefined,
-    mods: data.mods || [],
-    likes: data.likesCount || 0,
-    createdAt: tsToDate(data.createdAt),
-  } as Car;
+  const result = await callDbReadCached<{ car: Record<string, unknown> | null }>("getCar", { carId });
+  return result.car ? mapCar(result.car) : null;
+}
+
+export async function deleteCar(carId: string): Promise<void> {
+  await callDb<{ ok: true }>("deleteCar", { carId });
+  invalidateCurrentUserCaches(["cars:list", "users:list", "read:getUser:"]);
 }
 
 // ─── EVENTS ──────────────────────────────────────────────
@@ -420,32 +951,14 @@ export async function getCar(carId: string): Promise<Car | null> {
 export function subscribeEvents(
   callback: (events: CarEvent[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "events"),
-    orderBy("date", "asc")
-  );
-  return onSnapshot(q, (snap) => {
-    const events = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        title: data.title,
-        description: data.description,
-        image: data.image,
-        date: tsToDate(data.date),
-        endDate: data.endDate ? tsToDate(data.endDate) : undefined,
-        location: data.location,
-        address: data.address,
-        coordinates: data.coordinates || undefined,
-        organizer: data.organizer,
-        attendees: data.attendeesCount || 0,
-        maxAttendees: data.maxAttendees || undefined,
-        category: data.category,
-        tags: data.tags || [],
-      } as CarEvent;
-    });
-    callback(events);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: "events:list",
+    loader: async () => {
+      const result = await callDb<{ events: Record<string, unknown>[] }>("listEvents");
+      return result.events.map(mapEvent);
+    },
+    onData: callback,
   });
 }
 
@@ -461,63 +974,37 @@ export async function rsvpEvent(
     userPhoto?: string;
   }
 ) {
-  const firestore = ensureDb();
-  const rsvpRef = doc(firestore, "events", eventId, "rsvps", userId);
-  const existing = await getDoc(rsvpRef);
-
-  if (data.status === "not-going") {
-    if (existing.exists()) {
-      await deleteDoc(rsvpRef);
-      await updateDoc(doc(firestore, "events", eventId), {
-        attendeesCount: increment(-1),
-      });
-    }
-    return;
-  }
-
-  if (!existing.exists()) {
-    await updateDoc(doc(firestore, "events", eventId), {
-      attendeesCount: increment(1),
-    });
-  }
-
-  const { note, userName, userPhoto, ...rsvpRest } = data;
-  await setDoc(rsvpRef, {
-    ...rsvpRest,
-    ...(note != null && { note }),
-    ...(userName ? { userName } : {}),
-    ...(userPhoto ? { userPhoto } : {}),
-    rsvpDate: serverTimestamp(),
+  await callDb<{ attending: boolean }>("rsvpEvent", {
+    eventId,
+    userId,
+    data: data as Record<string, unknown>,
   });
+  invalidateCurrentUserCaches([
+    "events:list",
+    `events:attendees:${eventId}`,
+    "read:checkRsvp:",
+  ]);
 }
 
 export async function checkRsvp(
   eventId: string,
   userId: string
 ): Promise<{ attending: boolean; data?: Record<string, unknown> }> {
-  const firestore = ensureDb();
-  const rsvpRef = doc(firestore, "events", eventId, "rsvps", userId);
-  const snap = await getDoc(rsvpRef);
-  if (snap.exists()) {
-    return { attending: true, data: snap.data() as Record<string, unknown> };
-  }
-  return { attending: false };
-}
+  const result = await callDbReadCached<{ attending: boolean; data?: Record<string, unknown> }>("checkRsvp", {
+    eventId,
+    userId,
+  });
 
-function rsvpDocToAttendee(id: string, data: Record<string, unknown>): EventAttendee | null {
-  const status = data.status as EventAttendee["status"] | undefined;
-  if (status !== "going" && status !== "interested") return null;
+  const responseData = result.data
+    ? {
+        ...result.data,
+        ...(result.data.rsvpDate ? { rsvpDate: toDate(result.data.rsvpDate) } : {}),
+      }
+    : undefined;
+
   return {
-    userId: id,
-    userName: String(data.userName || "User"),
-    userPhoto: String(data.userPhoto || ""),
-    createdAt: tsToDate(data.rsvpDate),
-    status,
-    guestCount: typeof data.guestCount === "number" ? data.guestCount : 0,
-    carsToDisplay: Array.isArray(data.carsToDisplay)
-      ? (data.carsToDisplay as string[]).filter((v) => typeof v === "string")
-      : [],
-    note: typeof data.note === "string" ? data.note : undefined,
+    attending: result.attending,
+    ...(responseData ? { data: responseData } : {}),
   };
 }
 
@@ -525,311 +1012,80 @@ export function subscribeEventAttendees(
   eventId: string,
   callback: (attendees: EventAttendee[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  return onSnapshot(collection(firestore, "events", eventId, "rsvps"), (snap) => {
-    const attendees = snap.docs
-      .map((d) => rsvpDocToAttendee(d.id, d.data()))
-      .filter((row): row is EventAttendee => Boolean(row))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    callback(attendees);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `events:attendees:${eventId}`,
+    loader: async () => {
+      const result = await callDb<{ attendees: Record<string, unknown>[] }>("listEventAttendees", {
+        eventId,
+      });
+      return result.attendees.map(mapEventAttendee);
+    },
+    onData: callback,
   });
 }
 
 // ─── USERS ───────────────────────────────────────────────
 
 export async function getUser(uid: string): Promise<User | null> {
-  const firestore = ensureDb();
-  const snap = await getDoc(doc(firestore, "users", uid));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return {
-    uid: snap.id,
-    displayName: data.displayName,
-    email: data.email,
-    photoURL: data.photoURL,
-    bannerURL: data.bannerURL || "",
-    bio: data.bio || "",
-    location: data.location || "",
-    joinedAt: tsToDate(data.joinedAt),
-    carsCount: data.carsCount || 0,
-    followersCount: data.followersCount || 0,
-    followingCount: data.followingCount || 0,
-    displayCar: data.displayCar || undefined,
-    e2eePublicKey: data.e2eePublicKey || undefined,
-  } as User;
+  const result = await callDbReadCached<{ user: Record<string, unknown> | null }>("getUser", { uid });
+  return result.user ? mapUser(result.user) : null;
 }
 
 export async function getAllUsers(): Promise<User[]> {
-  const firestore = ensureDb();
-  const snap = await getDocs(collection(firestore, "users"));
-  return snap.docs.map((d) => {
-    const data = d.data();
-    return {
-      uid: d.id,
-      displayName: data.displayName || "",
-      email: data.email || "",
-      photoURL: data.photoURL || "",
-      bannerURL: data.bannerURL || "",
-      bio: data.bio || "",
-      location: data.location || "",
-      joinedAt: tsToDate(data.joinedAt),
-      carsCount: data.carsCount || 0,
-      followersCount: data.followersCount || 0,
-      followingCount: data.followingCount || 0,
-      e2eePublicKey: data.e2eePublicKey || undefined,
-    } as User;
-  });
+  const result = await callDbReadCached<{ users: Record<string, unknown>[] }>("getAllUsers");
+  return result.users.map(mapUser);
 }
 
 export function subscribeUsers(callback: (users: User[]) => void): Unsubscribe {
-  const firestore = ensureDb();
-  return onSnapshot(collection(firestore, "users"), (snap) => {
-    const users = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        uid: d.id,
-        displayName: data.displayName || "",
-        email: data.email || "",
-        photoURL: data.photoURL || "",
-        bannerURL: data.bannerURL || "",
-        bio: data.bio || "",
-        location: data.location || "",
-        joinedAt: tsToDate(data.joinedAt),
-        carsCount: data.carsCount || 0,
-        followersCount: data.followersCount || 0,
-        followingCount: data.followingCount || 0,
-        displayCar: data.displayCar || undefined,
-        e2eePublicKey: data.e2eePublicKey || undefined,
-      } as User;
-    });
-    callback(users);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: "users:list",
+    loader: async () => {
+      const result = await callDb<{ users: Record<string, unknown>[] }>("listUsers");
+      return result.users.map(mapUser);
+    },
+    onData: callback,
   });
 }
 
 export async function createOrUpdateUser(uid: string, data: Partial<User>) {
-  const firestore = ensureDb();
-  await setDoc(
-    doc(firestore, "users", uid),
-    { ...data, updatedAt: serverTimestamp() },
-    { merge: true }
-  );
-}
-
-type ProfileReferencePatch = {
-  displayName?: string;
-  photoURL?: string;
-  displayCar?: User["displayCar"] | null;
-};
-
-function hasOwnField<T extends object, K extends PropertyKey>(obj: T, key: K): boolean {
-  return Object.prototype.hasOwnProperty.call(obj, key);
-}
-
-async function runSafeQuery(
-  label: string,
-  loader: () => Promise<QuerySnapshot<DocumentData>>
-): Promise<QuerySnapshot<DocumentData> | null> {
-  try {
-    return await loader();
-  } catch (err) {
-    console.warn(`Skipping profile reference sync for ${label}:`, err);
-    return null;
-  }
-}
-
-async function commitUpdatesInChunks(
-  firestore: ReturnType<typeof ensureDb>,
-  updates: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }>
-) {
-  const CHUNK_SIZE = 400;
-  for (let index = 0; index < updates.length; index += CHUNK_SIZE) {
-    const batch = writeBatch(firestore);
-    const chunk = updates.slice(index, index + CHUNK_SIZE);
-    for (const update of chunk) {
-      batch.update(update.ref, update.data);
-    }
-    try {
-      await batch.commit();
-    } catch (err) {
-      // If one document update is blocked by rules, retry each update independently
-      // so allowed profile references still get synced.
-      console.warn("Batch profile sync chunk failed; retrying individual updates.", err);
-      for (const update of chunk) {
-        try {
-          await updateDoc(update.ref, update.data);
-        } catch (singleErr) {
-          console.warn("Skipping profile sync update for document:", update.ref.path, singleErr);
-        }
-      }
-    }
-  }
+  await callDb<{ ok: true }>("createOrUpdateUser", {
+    uid,
+    data: data as Record<string, unknown>,
+  });
+  invalidateCurrentUserCaches([
+    "users:list",
+    "read:getUser:",
+    "read:getAllUsers:",
+    "posts:list:",
+    "cars:list",
+  ]);
 }
 
 export async function syncUserProfileReferences(uid: string, patch: ProfileReferencePatch) {
-  const firestore = ensureDb();
-  const hasDisplayName = typeof patch.displayName === "string";
-  const hasPhotoURL = typeof patch.photoURL === "string";
-  const hasDisplayCar = hasOwnField(patch, "displayCar");
-
-  if (!hasDisplayName && !hasPhotoURL && !hasDisplayCar) {
-    return;
-  }
-
-  const updates: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }> = [];
-  const queueUpdate = (ref: DocumentReference<DocumentData>, data: Record<string, unknown>) => {
-    if (Object.keys(data).length === 0) return;
-    updates.push({ ref, data });
-  };
-
-  const flairValue =
-    hasDisplayCar && patch.displayCar
-      ? {
-          make: patch.displayCar.make,
-          model: patch.displayCar.model,
-          year: patch.displayCar.year,
-          ...(patch.displayCar.carId ? { carId: patch.displayCar.carId } : {}),
-        }
-      : null;
-
-  const [
-    postsSnap,
-    carsSnap,
-    commentsSnap,
-    followerRows,
-    followedRows,
-    likesSnap,
-    notificationsSnap,
-    conversationSnap,
-    rsvpSnap,
-  ] = await Promise.all([
-    runSafeQuery("posts", () =>
-      getDocs(query(collection(firestore, "posts"), where("authorId", "==", uid)))
-    ),
-    runSafeQuery("cars", () =>
-      getDocs(query(collection(firestore, "cars"), where("ownerId", "==", uid)))
-    ),
-    runSafeQuery("comments", () =>
-      getDocs(query(collectionGroup(firestore, "comments"), where("authorId", "==", uid)))
-    ),
-    runSafeQuery("follows (as follower)", () =>
-      getDocs(query(collection(firestore, "follows"), where("followerId", "==", uid)))
-    ),
-    runSafeQuery("follows (as followed)", () =>
-      getDocs(query(collection(firestore, "follows"), where("followedId", "==", uid)))
-    ),
-    runSafeQuery("likes", () =>
-      getDocs(query(collectionGroup(firestore, "likes"), where("userId", "==", uid)))
-    ),
-    runSafeQuery("notifications", () =>
-      getDocs(query(collection(firestore, "notifications"), where("actorId", "==", uid)))
-    ),
-    runSafeQuery("conversations", () =>
-      getDocs(query(collection(firestore, "conversations"), where("participants", "array-contains", uid)))
-    ),
-    runSafeQuery("event RSVPs", () =>
-      getDocs(query(collectionGroup(firestore, "rsvps"), where("userId", "==", uid)))
-    ),
+  await callDb<{ updated: number }>("syncUserProfileReferences", {
+    uid,
+    patch: patch as Record<string, unknown>,
+  });
+  invalidateCurrentUserCaches([
+    "posts:list:",
+    "cars:list",
+    "comments:list:",
+    "carComments:list:",
+    "users:list",
   ]);
-
-  if (postsSnap) {
-    for (const row of postsSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.authorName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.authorPhoto = patch.photoURL || "";
-      if (hasDisplayCar) {
-        updateData.carTag = flairValue ? flairValue : deleteField();
-      }
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (carsSnap) {
-    for (const row of carsSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.ownerName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.ownerPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (commentsSnap) {
-    for (const row of commentsSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.authorName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.authorPhoto = patch.photoURL || "";
-      if (hasDisplayCar) {
-        updateData.authorCarTag = flairValue ? flairValue : deleteField();
-      }
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (followerRows) {
-    for (const row of followerRows.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.followerName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.followerPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (followedRows) {
-    for (const row of followedRows.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.followedName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.followedPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (likesSnap) {
-    for (const row of likesSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.userName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.userPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (notificationsSnap) {
-    for (const row of notificationsSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.actorName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.actorPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (conversationSnap) {
-    for (const row of conversationSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData[`participantNames.${uid}`] = patch.displayName || "User";
-      if (hasPhotoURL) updateData[`participantPhotos.${uid}`] = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  if (rsvpSnap) {
-    for (const row of rsvpSnap.docs) {
-      const updateData: Record<string, unknown> = {};
-      if (hasDisplayName) updateData.userName = patch.displayName || "User";
-      if (hasPhotoURL) updateData.userPhoto = patch.photoURL || "";
-      queueUpdate(row.ref, updateData);
-    }
-  }
-
-  try {
-    await commitUpdatesInChunks(firestore, updates);
-  } catch (err) {
-    console.warn("Profile reference sync partially failed:", err);
-  }
 }
 
 export async function clearUserDisplayCar(uid: string) {
-  const firestore = ensureDb();
-  await updateDoc(doc(firestore, "users", uid), {
-    displayCar: deleteField(),
-  } as Record<string, unknown>);
+  await callDb<{ ok: true }>("clearUserDisplayCar", { uid });
+  invalidateCurrentUserCaches([
+    "users:list",
+    "read:getUser:",
+    "posts:list:",
+    "comments:list:",
+    "carComments:list:",
+  ]);
 }
 
 export async function toggleFollow(
@@ -842,69 +1098,45 @@ export async function toggleFollow(
     followedPhoto: string;
   }
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const followRef = doc(
-    firestore,
-    "follows",
-    `${currentUserId}_${targetUserId}`
-  );
-  const snap = await getDoc(followRef);
-
-  if (snap.exists()) {
-    await deleteDoc(followRef);
-    return false;
-  } else {
-    await setDoc(followRef, {
-      followerId: currentUserId,
-      followedId: targetUserId,
-      followerName: meta.followerName,
-      followerPhoto: meta.followerPhoto,
-      followedName: meta.followedName,
-      followedPhoto: meta.followedPhoto,
-      createdAt: serverTimestamp(),
-    });
-    return true;
-  }
+  const result = await callDb<{ following: boolean }>("toggleFollow", {
+    currentUserId,
+    targetUserId,
+    meta: meta as Record<string, unknown>,
+  });
+  invalidateCurrentUserCaches([
+    `follows:followers:${targetUserId}`,
+    `follows:following:${currentUserId}`,
+    "follows:counts",
+    "users:list",
+    "read:checkFollowing:",
+    "read:getUser:",
+  ]);
+  return result.following;
 }
 
 export async function checkFollowing(
   currentUserId: string,
   targetUserId: string
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const followRef = doc(
-    firestore,
-    "follows",
-    `${currentUserId}_${targetUserId}`
-  );
-  const snap = await getDoc(followRef);
-  return snap.exists();
-}
-
-function followDocToRelation(id: string, data: Record<string, unknown>): FollowRelation {
-  return {
-    id,
-    followerId: String(data.followerId || ""),
-    followerName: String(data.followerName || "Unknown"),
-    followerPhoto: String(data.followerPhoto || ""),
-    followedId: String(data.followedId || ""),
-    followedName: String(data.followedName || "Unknown"),
-    followedPhoto: String(data.followedPhoto || ""),
-    createdAt: tsToDate(data.createdAt),
-  };
+  const result = await callDbReadCached<{ following: boolean }>("checkFollowing", {
+    currentUserId,
+    targetUserId,
+  });
+  return result.following;
 }
 
 export function subscribeFollowers(
   userId: string,
   callback: (relations: FollowRelation[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(collection(firestore, "follows"), where("followedId", "==", userId));
-  return onSnapshot(q, (snap) => {
-    const rows = snap.docs
-      .map((d) => followDocToRelation(d.id, d.data()))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    callback(rows);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `follows:followers:${userId}`,
+    loader: async () => {
+      const result = await callDb<{ rows: Record<string, unknown>[] }>("listFollowers", { userId });
+      return result.rows.map(mapFollow);
+    },
+    onData: callback,
   });
 }
 
@@ -912,39 +1144,25 @@ export function subscribeFollowing(
   userId: string,
   callback: (relations: FollowRelation[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(collection(firestore, "follows"), where("followerId", "==", userId));
-  return onSnapshot(q, (snap) => {
-    const rows = snap.docs
-      .map((d) => followDocToRelation(d.id, d.data()))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    callback(rows);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `follows:following:${userId}`,
+    loader: async () => {
+      const result = await callDb<{ rows: Record<string, unknown>[] }>("listFollowing", { userId });
+      return result.rows.map(mapFollow);
+    },
+    onData: callback,
   });
 }
 
 export function subscribeFollowCounts(
   callback: (counts: Record<string, { followers: number; following: number }>) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  return onSnapshot(collection(firestore, "follows"), (snap) => {
-    const counts: Record<string, { followers: number; following: number }> = {};
-
-    const ensure = (uid: string) => {
-      if (!counts[uid]) {
-        counts[uid] = { followers: 0, following: 0 };
-      }
-      return counts[uid];
-    };
-
-    for (const row of snap.docs) {
-      const data = row.data();
-      const followerId = String(data.followerId || "");
-      const followedId = String(data.followedId || "");
-      if (followerId) ensure(followerId).following += 1;
-      if (followedId) ensure(followedId).followers += 1;
-    }
-
-    callback(counts);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: "follows:counts",
+    loader: () => callDb<{ counts: Record<string, { followers: number; following: number }> }>("getFollowCounts"),
+    onData: (result) => callback(result.counts),
   });
 }
 
@@ -952,32 +1170,21 @@ export function subscribeFollowCounts(
 
 export function subscribeConversations(
   userId: string,
-  callback: (convos: Conversation[]) => void
+  callback: (convos: Conversation[]) => void,
+  options: { intervalMs?: number } = {}
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "conversations"),
-    where("participants", "array-contains", userId),
-    orderBy("lastMessageTime", "desc")
-  );
-  return onSnapshot(q, (snap) => {
-    const convos = snap.docs.map((d) => {
-      const data = d.data();
-      const otherId = (data.participants as string[]).find(
-        (id: string) => id !== userId
-      );
-      return {
-        id: d.id,
-        participantId: otherId || "",
-        participantName: data.participantNames?.[otherId || ""] || "Unknown",
-        participantPhoto:
-          data.participantPhotos?.[otherId || ""] || "",
-        lastMessage: data.lastMessage || "",
-        lastMessageTime: tsToDate(data.lastMessageTime),
-        unread: data.unreadCounts?.[userId] || 0,
-      } as Conversation;
-    });
-    callback(convos);
+  const intervalMs = options.intervalMs ?? POLL_BADGE_MS;
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs,
+    cacheKey: `messages:conversations:${userId}`,
+    loader: async () => {
+      const result = await callDb<{ conversations: Record<string, unknown>[] }>("listConversations", {
+        userId,
+      });
+      return result.conversations.map(mapConversation);
+    },
+    onData: callback,
   });
 }
 
@@ -985,30 +1192,17 @@ export function subscribeMessages(
   conversationId: string,
   callback: (messages: DirectMessage[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "conversations", conversationId, "messages"),
-    orderBy("timestamp", "asc")
-  );
-  return onSnapshot(q, (snap) => {
-    const messages = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs: POLL_FAST_MS,
+    cacheKey: `messages:list:${conversationId}`,
+    loader: async () => {
+      const result = await callDb<{ messages: Record<string, unknown>[] }>("listMessages", {
         conversationId,
-        senderId: data.senderId,
-        content: data.encrypted ? "" : (data.content || ""),
-        encrypted: data.encrypted || false,
-        ciphertext: data.ciphertext || undefined,
-        iv: data.iv || undefined,
-        senderPublicKey: data.senderPublicKey || undefined,
-        recipientPublicKey: data.recipientPublicKey || undefined,
-        attachmentUrl: data.attachmentUrl || undefined,
-        attachmentType: data.attachmentType || undefined,
-        timestamp: tsToDate(data.timestamp),
-      } as DirectMessage;
-    });
-    callback(messages);
+      });
+      return result.messages.map(mapMessage);
+    },
+    onData: callback,
   });
 }
 
@@ -1028,59 +1222,17 @@ export async function sendMessage(
     previewText?: string;
   }
 ) {
-  const firestore = ensureDb();
-  const plainContent = payload.content || "";
-  const previewText = payload.previewText || plainContent || (payload.attachmentUrl ? "Sent an image" : "Encrypted message");
-  await addDoc(
-    collection(firestore, "conversations", conversationId, "messages"),
-    {
-      senderId,
-      content: payload.encryptedPayload ? "" : plainContent,
-      encrypted: !!payload.encryptedPayload,
-      ...(payload.encryptedPayload && {
-        ciphertext: payload.encryptedPayload.ciphertext,
-        iv: payload.encryptedPayload.iv,
-        senderPublicKey: payload.encryptedPayload.senderPublicKey,
-        recipientPublicKey: payload.encryptedPayload.recipientPublicKey,
-      }),
-      ...(payload.attachmentUrl && { attachmentUrl: payload.attachmentUrl }),
-      ...(payload.attachmentType && { attachmentType: payload.attachmentType }),
-      timestamp: serverTimestamp(),
-    }
-  );
-
-  const convoRef = doc(firestore, "conversations", conversationId);
-  const convoSnap = await getDoc(convoRef);
-  if (!convoSnap.exists()) return;
-  const convoData = convoSnap.data() as Record<string, unknown>;
-  const participants = (convoData.participants as string[]) || [];
-  const currentUnread = (convoData.unreadCounts as Record<string, number>) || {};
-  const nextUnread: Record<string, number> = { ...currentUnread };
-  for (const participantId of participants) {
-    if (participantId === senderId) {
-      nextUnread[participantId] = 0;
-    } else {
-      nextUnread[participantId] = (nextUnread[participantId] || 0) + 1;
-    }
-  }
-
-  await updateDoc(convoRef, {
-    lastMessage: previewText,
-    lastMessageTime: serverTimestamp(),
-    unreadCounts: nextUnread,
+  await callDb<{ id: string }>("sendMessage", {
+    conversationId,
+    senderId,
+    payload: payload as Record<string, unknown>,
   });
+  invalidateCurrentUserCaches([`messages:list:${conversationId}`, "messages:conversations:"]);
 }
 
 export async function markConversationRead(conversationId: string, userId: string) {
-  const firestore = ensureDb();
-  const convoRef = doc(firestore, "conversations", conversationId);
-  const convoSnap = await getDoc(convoRef);
-  if (!convoSnap.exists()) return;
-  const convoData = convoSnap.data() as Record<string, unknown>;
-  const currentUnread = (convoData.unreadCounts as Record<string, number>) || {};
-  if ((currentUnread[userId] || 0) === 0) return;
-  const nextUnread = { ...currentUnread, [userId]: 0 };
-  await updateDoc(convoRef, { unreadCounts: nextUnread });
+  await callDb<{ ok: true }>("markConversationRead", { conversationId, userId });
+  invalidateCurrentUserCaches([`messages:list:${conversationId}`, `messages:conversations:${userId}`]);
 }
 
 export async function getOrCreateConversation(
@@ -1091,28 +1243,16 @@ export async function getOrCreateConversation(
   otherName: string,
   otherPhoto: string
 ): Promise<string> {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "conversations"),
-    where("participants", "array-contains", userId)
-  );
-  const snap = await getDocs(q);
-  const existing = snap.docs.find((d) => {
-    const data = d.data();
-    return (data.participants as string[]).includes(otherId);
+  const result = await callDb<{ conversationId: string }>("getOrCreateConversation", {
+    userId,
+    userName,
+    userPhoto,
+    otherId,
+    otherName,
+    otherPhoto,
   });
-
-  if (existing) return existing.id;
-
-  const newConvo = await addDoc(collection(firestore, "conversations"), {
-    participants: [userId, otherId],
-    participantNames: { [userId]: userName, [otherId]: otherName },
-    participantPhotos: { [userId]: userPhoto, [otherId]: otherPhoto },
-    lastMessage: "",
-    lastMessageTime: serverTimestamp(),
-    unreadCounts: { [userId]: 0, [otherId]: 0 },
-  });
-  return newConvo.id;
+  invalidateCurrentUserCaches([`messages:conversations:${userId}`]);
+  return result.conversationId;
 }
 
 export async function getConversation(conversationId: string): Promise<{
@@ -1121,82 +1261,18 @@ export async function getConversation(conversationId: string): Promise<{
   participantNames: Record<string, string>;
   participantPhotos: Record<string, string>;
 } | null> {
-  const firestore = ensureDb();
-  const snap = await getDoc(doc(firestore, "conversations", conversationId));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return {
-    id: snap.id,
-    participants: (data.participants as string[]) || [],
-    participantNames: (data.participantNames as Record<string, string>) || {},
-    participantPhotos: (data.participantPhotos as Record<string, string>) || {},
-  };
+  const result = await callDbReadCached<{
+    conversation: {
+      id: string;
+      participants: string[];
+      participantNames: Record<string, string>;
+      participantPhotos: Record<string, string>;
+    } | null;
+  }>("getConversation", { conversationId });
+  return result.conversation;
 }
 
 // ─── CALLS (WEBRTC SIGNALING) ───────────────────────────
-
-const CONVERSATION_CALL_PREFIX = "conv";
-
-type ParsedCallRef =
-  | { mode: "global"; callId: string }
-  | { mode: "conversation"; callId: string; conversationId: string };
-
-function parseCallRef(value: string): ParsedCallRef {
-  const parts = value.split(":");
-  if (parts.length === 3 && parts[0] === CONVERSATION_CALL_PREFIX) {
-    return { mode: "conversation", conversationId: parts[1], callId: parts[2] };
-  }
-  return { mode: "global", callId: value };
-}
-
-function toConversationCallRef(conversationId: string, callId: string): string {
-  return `${CONVERSATION_CALL_PREFIX}:${conversationId}:${callId}`;
-}
-
-function isPermissionDeniedError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const code = "code" in err ? String((err as { code?: unknown }).code || "") : "";
-  const message = "message" in err ? String((err as { message?: unknown }).message || "") : "";
-  return code === "permission-denied" || /insufficient permissions|permission denied/i.test(message);
-}
-
-function callDocToSession(id: string, data: Record<string, unknown>): CallSession {
-  return {
-    id,
-    conversationId: String(data.conversationId || ""),
-    callerId: String(data.callerId || ""),
-    calleeId: String(data.calleeId || ""),
-    type: (data.type as CallSession["type"]) || "audio",
-    status: (data.status as CallSession["status"]) || "ringing",
-    offer: (data.offer as RTCSessionDescriptionInit | undefined) || undefined,
-    answer: (data.answer as RTCSessionDescriptionInit | undefined) || undefined,
-    createdAt: tsToDate(data.createdAt),
-    answeredAt: data.answeredAt ? tsToDate(data.answeredAt) : undefined,
-    endedAt: data.endedAt ? tsToDate(data.endedAt) : undefined,
-    endedBy: data.endedBy ? String(data.endedBy) : undefined,
-  };
-}
-
-function conversationDocToSession(conversationId: string, data: Record<string, unknown>): CallSession | null {
-  const activeCall = data.activeCall as Record<string, unknown> | undefined;
-  if (!activeCall) return null;
-  const localCallId = String(activeCall.callId || "");
-  if (!localCallId) return null;
-  return {
-    id: toConversationCallRef(conversationId, localCallId),
-    conversationId,
-    callerId: String(activeCall.callerId || ""),
-    calleeId: String(activeCall.calleeId || ""),
-    type: (activeCall.type as CallSession["type"]) || "audio",
-    status: (activeCall.status as CallSession["status"]) || "ringing",
-    offer: (activeCall.offer as RTCSessionDescriptionInit | undefined) || undefined,
-    answer: (activeCall.answer as RTCSessionDescriptionInit | undefined) || undefined,
-    createdAt: tsToDate(activeCall.createdAt),
-    answeredAt: activeCall.answeredAt ? tsToDate(activeCall.answeredAt) : undefined,
-    endedAt: activeCall.endedAt ? tsToDate(activeCall.endedAt) : undefined,
-    endedBy: activeCall.endedBy ? String(activeCall.endedBy) : undefined,
-  };
-}
 
 export async function createCallOffer(input: {
   conversationId: string;
@@ -1205,159 +1281,56 @@ export async function createCallOffer(input: {
   type: "audio" | "video";
   offer: RTCSessionDescriptionInit;
 }): Promise<string> {
-  const firestore = ensureDb();
-  const offer = normalizeSessionDescription(input.offer);
-  try {
-    const ref = await addDoc(collection(firestore, "calls"), {
-      conversationId: input.conversationId,
-      callerId: input.callerId,
-      calleeId: input.calleeId,
-      type: input.type,
-      status: "ringing",
-      offer,
-      createdAt: serverTimestamp(),
-    });
-    return ref.id;
-  } catch (err) {
-    if (!isPermissionDeniedError(err)) throw err;
-    const localCallId = doc(collection(firestore, "conversations")).id;
-    await updateDoc(doc(firestore, "conversations", input.conversationId), {
-      activeCall: {
-        callId: localCallId,
-        callerId: input.callerId,
-        calleeId: input.calleeId,
-        type: input.type,
-        status: "ringing",
-        offer,
-        createdAt: serverTimestamp(),
-      },
-    });
-    return toConversationCallRef(input.conversationId, localCallId);
-  }
+  const result = await callDb<{ callId: string }>("createCallOffer", {
+    input: input as unknown as Record<string, unknown>,
+  });
+  return result.callId;
 }
 
 export async function answerCall(callId: string, answer: RTCSessionDescriptionInit) {
-  const firestore = ensureDb();
-  const normalizedAnswer = normalizeSessionDescription(answer);
-  const parsed = parseCallRef(callId);
-  if (parsed.mode === "global") {
-    await updateDoc(doc(firestore, "calls", parsed.callId), {
-      answer: normalizedAnswer,
-      status: "active",
-      answeredAt: serverTimestamp(),
-    });
-    return;
-  }
-  const convoRef = doc(firestore, "conversations", parsed.conversationId);
-  const convoSnap = await getDoc(convoRef);
-  if (!convoSnap.exists()) return;
-  const data = convoSnap.data() as Record<string, unknown>;
-  const activeCall = data.activeCall as Record<string, unknown> | undefined;
-  if (!activeCall || String(activeCall.callId || "") !== parsed.callId) return;
-  await updateDoc(convoRef, {
-    "activeCall.answer": normalizedAnswer,
-    "activeCall.status": "active",
-    "activeCall.answeredAt": serverTimestamp(),
+  await callDb<{ ok: true }>("answerCall", {
+    callId,
+    answer: answer as unknown as Record<string, unknown>,
   });
 }
 
 export async function endCall(callId: string, endedBy: string, status: "ended" | "declined" = "ended") {
-  const firestore = ensureDb();
-  const parsed = parseCallRef(callId);
-  if (parsed.mode === "global") {
-    await updateDoc(doc(firestore, "calls", parsed.callId), {
-      status,
-      endedBy,
-      endedAt: serverTimestamp(),
-    });
-    return;
-  }
-  const convoRef = doc(firestore, "conversations", parsed.conversationId);
-  const convoSnap = await getDoc(convoRef);
-  if (!convoSnap.exists()) return;
-  const data = convoSnap.data() as Record<string, unknown>;
-  const activeCall = data.activeCall as Record<string, unknown> | undefined;
-  if (!activeCall || String(activeCall.callId || "") !== parsed.callId) return;
-  await updateDoc(convoRef, {
-    "activeCall.status": status,
-    "activeCall.endedBy": endedBy,
-    "activeCall.endedAt": serverTimestamp(),
+  await callDb<{ ok: true }>("endCall", {
+    callId,
+    endedBy,
+    status,
   });
 }
 
 export function subscribeCall(callId: string, callback: (call: CallSession | null) => void): Unsubscribe {
-  const firestore = ensureDb();
-  const parsed = parseCallRef(callId);
-  if (parsed.mode === "global") {
-    return onSnapshot(doc(firestore, "calls", parsed.callId), (snap) => {
-      if (!snap.exists()) {
-        callback(null);
-        return;
-      }
-      callback(callDocToSession(snap.id, snap.data() as Record<string, unknown>));
-    });
-  }
-  return onSnapshot(doc(firestore, "conversations", parsed.conversationId), (snap) => {
-    if (!snap.exists()) {
-      callback(null);
-      return;
-    }
-    const data = snap.data() as Record<string, unknown>;
-    const session = conversationDocToSession(parsed.conversationId, data);
-    if (!session || parseCallRef(session.id).callId !== parsed.callId) {
-      callback(null);
-      return;
-    }
-    callback(session);
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs: POLL_CALL_MS,
+    cacheKey: `calls:get:${callId}`,
+    loader: async () => {
+      const result = await callDb<{ call: Record<string, unknown> | null }>("getCall", { callId });
+      return result.call ? mapCall(result.call) : null;
+    },
+    onData: callback,
   });
 }
 
 export function subscribeIncomingCalls(
   userId: string,
-  callback: (calls: CallSession[]) => void
+  callback: (calls: CallSession[]) => void,
+  options: { intervalMs?: number } = {}
 ): Unsubscribe {
-  const firestore = ensureDb();
-  let globalCalls: CallSession[] = [];
-  let conversationCalls: CallSession[] = [];
-
-  const emit = () => {
-    const merged = [...globalCalls, ...conversationCalls]
-      .filter((c) => c.calleeId === userId && c.status === "ringing")
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    callback(merged);
-  };
-
-  const unsubGlobal = onSnapshot(
-    query(collection(firestore, "calls"), where("calleeId", "==", userId)),
-    (snap) => {
-      globalCalls = snap.docs.map((d) => callDocToSession(d.id, d.data()));
-      emit();
+  const intervalMs = options.intervalMs ?? POLL_INCOMING_CALL_IDLE_MS;
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs,
+    cacheKey: `calls:incoming:${userId}`,
+    loader: async () => {
+      const result = await callDb<{ calls: Record<string, unknown>[] }>("listIncomingCalls", { userId });
+      return result.calls.map(mapCall);
     },
-    () => {
-      // If /calls is not allowed in deployed rules yet, keep conversation-doc fallback active.
-      globalCalls = [];
-      emit();
-    }
-  );
-
-  const unsubConversation = onSnapshot(
-    query(collection(firestore, "conversations"), where("participants", "array-contains", userId)),
-    (snap) => {
-      conversationCalls = snap.docs
-        .map((d) => conversationDocToSession(d.id, d.data() as Record<string, unknown>))
-        .filter((c): c is CallSession => Boolean(c));
-      emit();
-    },
-    () => {
-      conversationCalls = [];
-      emit();
-    }
-  );
-
-  return () => {
-    unsubGlobal();
-    unsubConversation();
-  };
+    onData: callback,
+  });
 }
 
 export async function addCallCandidate(
@@ -1365,16 +1338,15 @@ export async function addCallCandidate(
   role: "caller" | "callee",
   candidate: RTCIceCandidateInit
 ) {
-  const firestore = ensureDb();
   const parsed = parseCallRef(callId);
   if (parsed.mode === "conversation") {
-    // Conversation-doc fallback uses full SDP exchange and does not require trickle candidates.
     return;
   }
-  const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
-  await addDoc(collection(firestore, "calls", parsed.callId, path), {
-    candidate,
-    createdAt: serverTimestamp(),
+
+  await callDb<{ ok: true }>("addCallCandidate", {
+    callId,
+    role,
+    candidate: candidate as Record<string, unknown>,
   });
 }
 
@@ -1383,20 +1355,29 @@ export function subscribeCallCandidates(
   role: "caller" | "callee",
   callback: (candidate: RTCIceCandidateInit) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
   const parsed = parseCallRef(callId);
   if (parsed.mode === "conversation") {
     return () => {};
   }
-  const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
-  const q = query(collection(firestore, "calls", parsed.callId, path), orderBy("createdAt", "asc"));
-  return onSnapshot(q, (snap) => {
-    for (const change of snap.docChanges()) {
-      if (change.type === "added") {
-        const data = change.doc.data();
-        if (data.candidate) callback(data.candidate as RTCIceCandidateInit);
+
+  const seen = new Set<string>();
+
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs: POLL_CALL_MS,
+    cacheKey: `calls:candidates:${callId}:${role}`,
+    loader: () =>
+      callDb<{ candidates: Array<{ id: string; candidate: RTCIceCandidateInit }> }>(
+        "listCallCandidates",
+        { callId, role }
+      ),
+    onData: (result) => {
+      for (const row of result.candidates) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        callback(row.candidate);
       }
-    }
+    },
   });
 }
 
@@ -1404,51 +1385,32 @@ export function subscribeCallCandidates(
 
 export function subscribeNotifications(
   userId: string,
-  callback: (notifs: Notification[]) => void
+  callback: (notifs: Notification[]) => void,
+  options: { intervalMs?: number } = {}
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "notifications"),
-    where("userId", "==", userId),
-    orderBy("createdAt", "desc"),
-    limit(30)
-  );
-  return onSnapshot(q, (snap) => {
-    const notifs = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        type: data.type,
-        actorName: data.actorName,
-        actorPhoto: data.actorPhoto,
-        actorId: data.actorId,
-        message: data.message,
-        targetUrl: data.targetUrl,
-        read: data.read || false,
-        createdAt: tsToDate(data.createdAt),
-      } as Notification;
-    });
-    callback(notifs);
+  const intervalMs = options.intervalMs ?? POLL_BADGE_MS;
+  return createPollingSubscription({
+    strategy: "poll",
+    intervalMs,
+    cacheKey: `notifications:list:${userId}`,
+    loader: async () => {
+      const result = await callDb<{ notifications: Record<string, unknown>[] }>("listNotifications", {
+        userId,
+      });
+      return result.notifications.map(mapNotification);
+    },
+    onData: callback,
   });
 }
 
 export async function markNotificationRead(notifId: string) {
-  const firestore = ensureDb();
-  await updateDoc(doc(firestore, "notifications", notifId), { read: true });
+  await callDb<{ ok: true }>("markNotificationRead", { notifId });
+  invalidateCurrentUserCaches(["notifications:list:"]);
 }
 
 export async function markAllNotificationsRead(userId: string) {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "notifications"),
-    where("userId", "==", userId),
-    where("read", "==", false)
-  );
-  const snap = await getDocs(q);
-  const batch = snap.docs.map((d) =>
-    updateDoc(doc(firestore, "notifications", d.id), { read: true })
-  );
-  await Promise.all(batch);
+  await callDb<{ updated: number }>("markAllNotificationsRead", { userId });
+  invalidateCurrentUserCaches([`notifications:list:${userId}`]);
 }
 
 export async function createNotification(notif: {
@@ -1460,12 +1422,8 @@ export async function createNotification(notif: {
   message: string;
   targetUrl: string;
 }) {
-  const firestore = ensureDb();
-  await addDoc(collection(firestore, "notifications"), {
-    ...notif,
-    read: false,
-    createdAt: serverTimestamp(),
-  });
+  await callDb<{ id: string }>("createNotification", { notif: notif as Record<string, unknown> });
+  invalidateCurrentUserCaches(["notifications:list:"]);
 }
 
 // ─── BOOKMARKS ──────────────────────────────────────────
@@ -1474,44 +1432,34 @@ export async function toggleBookmark(
   userId: string,
   postId: string
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const bookmarkRef = doc(firestore, "users", userId, "bookmarks", postId);
-  const snap = await getDoc(bookmarkRef);
-
-  if (snap.exists()) {
-    await deleteDoc(bookmarkRef);
-    return false;
-  } else {
-    await setDoc(bookmarkRef, {
-      postId,
-      createdAt: serverTimestamp(),
-    });
-    return true;
-  }
+  const result = await callDb<{ bookmarked: boolean }>("toggleBookmark", {
+    userId,
+    postId,
+  });
+  invalidateCurrentUserCaches([`bookmarks:list:${userId}`, "read:checkBookmarked:"]);
+  return result.bookmarked;
 }
 
 export async function checkBookmarked(
   userId: string,
   postId: string
 ): Promise<boolean> {
-  const firestore = ensureDb();
-  const bookmarkRef = doc(firestore, "users", userId, "bookmarks", postId);
-  const snap = await getDoc(bookmarkRef);
-  return snap.exists();
+  const result = await callDbReadCached<{ bookmarked: boolean }>("checkBookmarked", {
+    userId,
+    postId,
+  });
+  return result.bookmarked;
 }
 
 export function subscribeBookmarks(
   userId: string,
   callback: (postIds: string[]) => void
 ): Unsubscribe {
-  const firestore = ensureDb();
-  const q = query(
-    collection(firestore, "users", userId, "bookmarks"),
-    orderBy("createdAt", "desc")
-  );
-  return onSnapshot(q, (snap) => {
-    const ids = snap.docs.map((d) => d.id);
-    callback(ids);
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `bookmarks:list:${userId}`,
+    loader: () => callDb<{ postIds: string[] }>("listBookmarks", { userId }),
+    onData: (result) => callback(result.postIds),
   });
 }
 
@@ -1520,20 +1468,15 @@ export function subscribeBookmarks(
 export async function getUserLikedPostIds(
   userId: string
 ): Promise<string[]> {
-  const firestore = ensureDb();
-  const q = query(collection(firestore, "posts"));
-  const postsSnap = await getDocs(q);
-  const likedIds: string[] = [];
+  const result = await callDbReadCached<{ postIds: string[] }>("getUserLikedPostIds", { userId });
+  return result.postIds;
+}
 
-  await Promise.all(
-    postsSnap.docs.map(async (postDoc) => {
-      const likeRef = doc(firestore, "posts", postDoc.id, "likes", userId);
-      const likeSnap = await getDoc(likeRef);
-      if (likeSnap.exists()) {
-        likedIds.push(postDoc.id);
-      }
-    })
-  );
-
-  return likedIds;
+export async function deletePost(postId: string): Promise<void> {
+  await callDb<{ ok: true }>("deletePost", { postId });
+  invalidateCurrentUserCaches([
+    "posts:list:",
+    "read:getUserLikedPostIds:",
+    "bookmarks:list:",
+  ]);
 }

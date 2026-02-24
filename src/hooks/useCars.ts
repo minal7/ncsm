@@ -6,6 +6,7 @@ import { isConfigured } from "@/lib/firebase";
 import {
   subscribeCars,
   createCar,
+  updateCar as updateCarRemote,
   toggleLike,
   getCar as firestoreGetCar,
   getUser,
@@ -13,11 +14,41 @@ import {
   clearUserDisplayCar,
   syncUserProfileReferences,
   subscribeUsers,
+  deleteCar as deleteCarRemote,
 } from "@/lib/firestore";
-import { deleteDoc, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { mockCars } from "@/lib/mock-data";
 import type { Car, User as ProfileUser } from "@/types";
+
+type CarUpdateInput = {
+  make?: string;
+  model?: string;
+  year?: number;
+  color?: string;
+  description?: string;
+  images?: string[];
+  specs?: Car["specs"] | null;
+  mods?: string[] | null;
+};
+
+function applyCarUpdate(base: Car, patch: CarUpdateInput): Car {
+  const next: Car = { ...base };
+
+  if (typeof patch.make === "string") next.make = patch.make;
+  if (typeof patch.model === "string") next.model = patch.model;
+  if (typeof patch.year === "number") next.year = patch.year;
+  if (typeof patch.color === "string") next.color = patch.color;
+  if (typeof patch.description === "string") next.description = patch.description;
+  if (Array.isArray(patch.images)) next.images = patch.images;
+
+  if ("specs" in patch) {
+    next.specs = patch.specs || undefined;
+  }
+  if ("mods" in patch) {
+    next.mods = patch.mods ?? [];
+  }
+
+  return next;
+}
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -128,6 +159,25 @@ export function useCars() {
         20000,
         "Car submission timed out. Check network and Firestore rules."
       );
+      setCars((prev) => [
+        {
+          id: createdRef.id,
+          ownerId: user.uid,
+          ownerName: user.displayName || "User",
+          ownerPhoto: user.photoURL || "",
+          make: data.make,
+          model: data.model,
+          year: data.year,
+          color: data.color,
+          description: data.description,
+          images: data.images,
+          specs: data.specs as Car["specs"],
+          mods: data.mods,
+          likes: 0,
+          createdAt: new Date(),
+        },
+        ...prev,
+      ]);
       try {
         const profile = await getUser(user.uid);
         if (!profile?.displayCar) {
@@ -179,7 +229,7 @@ export function useCars() {
 
   const removeCar = useCallback(
     async (carId: string) => {
-      if (!useFirebase || !user || !db) {
+      if (!useFirebase || !user) {
         setCars((prev) => prev.filter((c) => c.id !== carId));
         return;
       }
@@ -192,10 +242,65 @@ export function useCars() {
       } catch {
         // Ignore profile cleanup failures; still proceed with delete.
       }
-      await deleteDoc(doc(db, "cars", carId));
+      await deleteCarRemote(carId);
+      setCars((prev) => prev.filter((c) => c.id !== carId));
     },
     [useFirebase, user]
   );
 
-  return { cars: enrichedCars, loading, addCar, likeCar, getCarById, removeCar };
+  const updateCar = useCallback(
+    async (carId: string, data: CarUpdateInput) => {
+      const currentCar = cars.find((c) => c.id === carId);
+      if (!currentCar) return;
+      const nextCar = applyCarUpdate(currentCar, data);
+
+      if (!useFirebase || !user) {
+        setCars((prev) => prev.map((c) => (c.id === carId ? applyCarUpdate(c, data) : c)));
+        return;
+      }
+      await updateCarRemote(carId, {
+        ...(data.make !== undefined ? { make: data.make } : {}),
+        ...(data.model !== undefined ? { model: data.model } : {}),
+        ...(data.year !== undefined ? { year: data.year } : {}),
+        ...(data.color !== undefined ? { color: data.color } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.images !== undefined ? { images: data.images } : {}),
+        ...("specs" in data ? { specs: data.specs as Record<string, unknown> | null } : {}),
+        ...("mods" in data ? { mods: data.mods ?? null } : {}),
+      });
+
+      // Keep flair in sync if this edited car is currently selected as display car.
+      if (currentCar.ownerId === user.uid) {
+        try {
+          const profile = await getUser(user.uid);
+          const selectedFlair = profile?.displayCar;
+          const matchesById = selectedFlair?.carId === carId;
+          const matchesLegacyTag =
+            !!selectedFlair &&
+            !selectedFlair.carId &&
+            selectedFlair.year === currentCar.year &&
+            selectedFlair.make === currentCar.make &&
+            selectedFlair.model === currentCar.model;
+
+          if (matchesById || matchesLegacyTag) {
+            const nextDisplayCar = {
+              make: nextCar.make,
+              model: nextCar.model,
+              year: nextCar.year,
+              carId,
+            };
+            await createOrUpdateUser(user.uid, { displayCar: nextDisplayCar });
+            await syncUserProfileReferences(user.uid, { displayCar: nextDisplayCar });
+          }
+        } catch {
+          // Keep car update success even if flair sync fails.
+        }
+      }
+
+      setCars((prev) => prev.map((c) => (c.id === carId ? applyCarUpdate(c, data) : c)));
+    },
+    [useFirebase, user, cars]
+  );
+
+  return { cars: enrichedCars, loading, addCar, likeCar, getCarById, removeCar, updateCar };
 }

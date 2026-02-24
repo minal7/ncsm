@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Car } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { toggleLike, checkLiked, createNotification, subscribeLikeCount } from "@/lib/firestore";
+import { toggleLike, checkLiked, createNotification } from "@/lib/firestore";
 import {
   Heart,
   Gauge,
@@ -21,29 +21,34 @@ interface CarCardProps {
 export function CarCard({ car }: CarCardProps) {
   const router = useRouter();
   const { user, isDemoMode } = useAuth();
+  const userId = user?.uid;
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
-  const [liveLikeCount, setLiveLikeCount] = useState(car.likes);
-  const [localLikeCount, setLocalLikeCount] = useState(car.likes);
-  const displayLikeCount = useFirebase ? liveLikeCount : localLikeCount;
+  const [displayLikeCount, setDisplayLikeCount] = useState(car.likes);
 
   useEffect(() => {
-    if (useFirebase && user) {
-      checkLiked("cars", car.id, user.uid).then(setLiked).catch(() => {});
+    if (!useFirebase || !userId) {
+      setLiked(false);
+      return;
     }
-  }, [useFirebase, user, car.id]);
+
+    let isActive = true;
+    checkLiked("cars", car.id, userId)
+      .then((result) => {
+        if (!isActive) return;
+        setLiked(result);
+      })
+      .catch(() => {});
+
+    return () => {
+      isActive = false;
+    };
+  }, [useFirebase, userId, car.id]);
 
   useEffect(() => {
-    setLiveLikeCount(car.likes);
-    setLocalLikeCount(car.likes);
+    setDisplayLikeCount(car.likes);
   }, [car.id, car.likes]);
-
-  useEffect(() => {
-    if (!useFirebase) return;
-    const unsub = subscribeLikeCount("cars", car.id, setLiveLikeCount);
-    return () => unsub();
-  }, [useFirebase, car.id]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -56,7 +61,11 @@ export function CarCard({ car }: CarCardProps) {
           userName: user.displayName || "User",
           userPhoto: user.photoURL || "",
         });
+        const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
         setLiked(nowLiked);
+        if (delta !== 0) {
+          setDisplayLikeCount((count) => Math.max(0, count + delta));
+        }
         if (nowLiked && car.ownerId !== user.uid) {
           createNotification({
             userId: car.ownerId,
@@ -71,7 +80,7 @@ export function CarCard({ car }: CarCardProps) {
       } else {
         setLiked((prev) => {
           const next = !prev;
-          setLocalLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
+          setDisplayLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
           return next;
         });
       }
@@ -104,7 +113,9 @@ export function CarCard({ car }: CarCardProps) {
             onClick={handleLike}
             disabled={likeBusy}
             className={`absolute top-3 right-3 p-2 rounded-full glass transition-all ${
-              liked ? "bg-danger/80 text-white" : "bg-black/30 text-white hover:bg-black/50"
+              liked
+                ? "bg-danger/80 text-white"
+                : "bg-black/30 text-white hover:bg-black/50"
             }`}
           >
             <Heart className={`w-4 h-4 ${liked ? "fill-white" : ""}`} />

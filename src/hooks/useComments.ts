@@ -22,18 +22,27 @@ type PostAuthorMeta = {
   photo: string;
 };
 
-export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
+type UseCommentsOptions = {
+  enabled?: boolean;
+};
+
+export function useComments(
+  postId: string,
+  postAuthor?: PostAuthorMeta,
+  options: UseCommentsOptions = {}
+) {
   const { user, isDemoMode } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
   const useFirebase = isConfigured && !isDemoMode;
+  const enabled = options.enabled ?? true;
   const canWrite = useFirebase && !!user;
   const pendingRef = useRef<Comment[]>([]);
   const { cars } = useCars();
 
   useEffect(() => {
-    if (!useFirebase) return;
+    if (!useFirebase || !enabled) return;
     const unsub = subscribeUsers((users) => {
       const next: Record<string, ProfileUser> = {};
       for (const profile of users) {
@@ -42,7 +51,7 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
       setProfilesById(next);
     });
     return () => unsub();
-  }, [useFirebase]);
+  }, [useFirebase, enabled]);
 
   // Enrich comments with live user profiles and resolve flair car IDs.
   const enrichedComments = useMemo(() => {
@@ -78,6 +87,7 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
   }, [comments, cars, profilesById]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (!useFirebase) {
       const fallback = mockComments[postId] || [];
       queueMicrotask(() => {
@@ -100,7 +110,7 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase, postId]);
+  }, [enabled, useFirebase, postId]);
 
   const postComment = useCallback(
     async (content: string, replyTo?: string, replyToName?: string) => {
@@ -184,5 +194,5 @@ export function useComments(postId: string, postAuthor?: PostAuthorMeta) {
     [canWrite, user, postId, comments, postAuthor]
   );
 
-  return { comments: enrichedComments, loading, postComment };
+  return { comments: enrichedComments, loading: enabled ? loading : false, postComment };
 }

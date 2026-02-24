@@ -8,8 +8,6 @@ import { isConfigured } from "@/lib/firebase";
 import {
   toggleLike,
   checkLiked,
-  subscribeLikeCount,
-  subscribeCommentCount,
   toggleBookmark,
   checkBookmarked,
   createNotification,
@@ -21,56 +19,73 @@ import { CommentSection } from "./CommentSection";
 interface PostCardProps {
   post: Post;
   onDelete?: (postId: string) => void;
+  initialLiked?: boolean;
+  initialSaved?: boolean;
+  skipStatusFetch?: boolean;
 }
 
-export function PostCard({ post, onDelete }: PostCardProps) {
+export function PostCard({
+  post,
+  onDelete,
+  initialLiked,
+  initialSaved,
+  skipStatusFetch = false,
+}: PostCardProps) {
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const [liked, setLiked] = useState(post.isLiked || false);
+  const hasLikedOverride = typeof initialLiked === "boolean";
+  const hasSavedOverride = typeof initialSaved === "boolean";
+  const [liked, setLiked] = useState(
+    hasLikedOverride ? Boolean(initialLiked) : post.isLiked || false
+  );
   const [likeBusy, setLikeBusy] = useState(false);
-  const [liveLikeCount, setLiveLikeCount] = useState(post.likes);
-  const [localLikeCount, setLocalLikeCount] = useState(post.likes);
-  const [liveCommentCount, setLiveCommentCount] = useState(post.comments);
-  const [localCommentCount, setLocalCommentCount] = useState(post.comments);
-  const [saved, setSaved] = useState(false);
+  const [displayLikeCount, setDisplayLikeCount] = useState(post.likes);
+  const [displayCommentCount, setDisplayCommentCount] = useState(post.comments);
+  const [saved, setSaved] = useState(hasSavedOverride ? Boolean(initialSaved) : false);
   const [showShareToast, setShowShareToast] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReportToast, setShowReportToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const displayLikeCount = useFirebase ? liveLikeCount : localLikeCount;
-  const displayCommentCount = useFirebase ? liveCommentCount : localCommentCount;
 
   const isOwner = user?.uid === post.authorId;
 
   useEffect(() => {
-    if (useFirebase && user) {
+    if (!useFirebase || !user || skipStatusFetch) return;
+
+    if (!hasLikedOverride) {
       checkLiked("posts", post.id, user.uid).then(setLiked).catch(() => { });
+    }
+    if (!hasSavedOverride) {
       checkBookmarked(user.uid, post.id).then(setSaved).catch(() => { });
     }
-  }, [useFirebase, user, post.id]);
+  }, [useFirebase, user, post.id, hasLikedOverride, hasSavedOverride, skipStatusFetch]);
 
   useEffect(() => {
-    setLiveLikeCount(post.likes);
-    setLocalLikeCount(post.likes);
+    if (!hasLikedOverride) {
+      setLiked(post.isLiked || false);
+    }
+  }, [post.id, post.isLiked, hasLikedOverride]);
+
+  useEffect(() => {
+    if (hasLikedOverride) {
+      setLiked(Boolean(initialLiked));
+    }
+  }, [post.id, hasLikedOverride, initialLiked]);
+
+  useEffect(() => {
+    if (hasSavedOverride) {
+      setSaved(Boolean(initialSaved));
+    }
+  }, [post.id, hasSavedOverride, initialSaved]);
+
+  useEffect(() => {
+    setDisplayLikeCount(post.likes);
   }, [post.id, post.likes]);
 
   useEffect(() => {
-    setLiveCommentCount(post.comments);
-    setLocalCommentCount(post.comments);
+    setDisplayCommentCount(post.comments);
   }, [post.id, post.comments]);
-
-  useEffect(() => {
-    if (!useFirebase) return;
-    const unsub = subscribeLikeCount("posts", post.id, setLiveLikeCount);
-    return () => unsub();
-  }, [useFirebase, post.id]);
-
-  useEffect(() => {
-    if (!useFirebase) return;
-    const unsub = subscribeCommentCount(post.id, setLiveCommentCount);
-    return () => unsub();
-  }, [useFirebase, post.id]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -89,7 +104,11 @@ export function PostCard({ post, onDelete }: PostCardProps) {
           userName: user.displayName || "User",
           userPhoto: user.photoURL || "",
         });
+        const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
         setLiked(nowLiked);
+        if (delta !== 0) {
+          setDisplayLikeCount((count) => Math.max(0, count + delta));
+        }
         if (nowLiked && post.authorId !== user.uid) {
           createNotification({
             userId: post.authorId,
@@ -104,7 +123,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
       } else {
         setLiked((prev) => {
           const next = !prev;
-          setLocalLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
+          setDisplayLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
           return next;
         });
       }

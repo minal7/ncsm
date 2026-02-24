@@ -21,9 +21,9 @@ import {
 } from "lucide-react";
 
 export function Navbar() {
-  const { theme, setTheme, resolvedTheme } = useTheme();
-  const { user, signIn, logOut, isDemoMode, setDemoMode, signingIn, loading: authLoading } = useAuth();
-  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications();
+  const { setTheme, resolvedTheme } = useTheme();
+  const { user, logOut, isDemoMode, setDemoMode, loading: authLoading } = useAuth();
+  const { unreadCount: notifUnread, loading: notifLoading } = useNotifications({ intervalMs: 3000 });
   const { conversations, loading: convLoading } = useConversations();
   const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
   const notifBadge = notifLoading ? 0 : notifUnread;
@@ -32,7 +32,12 @@ export function Navbar() {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setMounted(true);
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
+  }, []);
 
   const isLoggedIn = !authLoading && (user || isDemoMode);
 

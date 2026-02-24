@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { Image, Send, X, Loader2 } from "lucide-react";
+import { Image as ImageIcon, Send, X, Loader2 } from "lucide-react";
 
 interface CreatePostProps {
   onPost: (content: string, images: string[]) => Promise<void>;
@@ -90,7 +90,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
               <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleImageSelect} className="hidden" />
               <button onClick={() => fileInputRef.current?.click()}
                 className="p-2 rounded-lg hover:bg-surface-hover text-text-muted hover:text-primary transition-colors">
-                <Image className="w-4 h-4" />
+                <ImageIcon className="w-4 h-4" />
               </button>
               {imagePreviews.length > 0 && (
                 <span className="text-[10px] text-text-muted ml-1">{imagePreviews.length}/4 photos</span>

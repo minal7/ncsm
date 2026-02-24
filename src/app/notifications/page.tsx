@@ -15,7 +15,8 @@ const typeColors: Record<Notification["type"], string> = {
 };
 
 export default function NotificationsPage() {
-  const { notifications, loading, markRead, markAllRead, unreadCount } = useNotifications();
+  const { notifications, loading, markRead, markAllRead, unreadCount } =
+    useNotifications({ intervalMs: 2500, cacheHistory: true, cacheLimit: 200 });
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -24,7 +25,9 @@ export default function NotificationsPage() {
           <div className="p-2 bg-accent/10 rounded-xl"><Bell className="w-6 h-6 text-accent" /></div>
           <div>
             <h1 className="text-2xl font-bold text-text-primary">Notifications</h1>
-            <p className="text-sm text-text-muted">{unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}</p>
+            <p className="text-sm text-text-muted">
+              {loading ? "Loading notifications..." : unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+            </p>
           </div>
         </div>
         {unreadCount > 0 && (

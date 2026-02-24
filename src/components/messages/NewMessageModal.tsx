@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getAllUsers } from "@/lib/firestore";
 import { isConfigured } from "@/lib/firebase";
 import { mockUsers } from "@/lib/mock-data";
-import { X, Search, MessageCircle } from "lucide-react";
+import { X, Search, MessageCircle, Loader2 } from "lucide-react";
 import type { User } from "@/types";
 
 interface NewMessageModalProps {
@@ -21,6 +21,8 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   const { user, isDemoMode } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [users, setUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersReady, setUsersReady] = useState(false);
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const fallbackUsers = useMemo(
     () => mockUsers.filter((u) => u.uid !== user?.uid),
@@ -28,12 +30,34 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   );
 
   useEffect(() => {
-    if (!isOpen || !useFirebase) return;
+    if (!isOpen || !useFirebase) {
+      const timeoutId = setTimeout(() => {
+        setUsersLoading(false);
+        setUsersReady(!useFirebase);
+      }, 0);
+      return () => clearTimeout(timeoutId);
+    }
+    let cancelled = false;
+    const loadingTimeoutId = setTimeout(() => {
+      if (cancelled) return;
+      setUsersLoading(true);
+      setUsersReady(false);
+    }, 0);
     getAllUsers().then((rows) => {
+      if (cancelled) return;
       setUsers(rows.filter((u) => u.uid !== user?.uid));
+      setUsersLoading(false);
+      setUsersReady(true);
     }).catch(() => {
+      if (cancelled) return;
       setUsers(fallbackUsers);
+      setUsersLoading(false);
+      setUsersReady(true);
     });
+    return () => {
+      cancelled = true;
+      clearTimeout(loadingTimeoutId);
+    };
   }, [isOpen, useFirebase, user?.uid, fallbackUsers]);
 
   if (!isOpen) return null;
@@ -44,6 +68,7 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
         u.displayName.toLowerCase().includes(searchQuery.toLowerCase())
       )
     : sourceUsers;
+  const showUsersLoading = useFirebase && (!usersReady || usersLoading);
 
   const handleSelect = async (targetUser: User) => {
     const convId = await startConversation(targetUser.uid, targetUser.displayName, targetUser.photoURL);
@@ -69,7 +94,11 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {filtered.length > 0 ? (
+          {showUsersLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="w-5 h-5 text-primary animate-spin" />
+            </div>
+          ) : filtered.length > 0 ? (
             <div className="divide-y divide-border">
               {filtered.map((user) => (
                 <button key={user.uid} onClick={() => handleSelect(user)}

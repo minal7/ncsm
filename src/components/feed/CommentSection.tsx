@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useComments } from "@/hooks/useComments";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { checkLiked, createNotification, toggleLike, subscribeLikeCount } from "@/lib/firestore";
+import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
-import { Heart, Send, ChevronDown, ChevronUp, X, Tag } from "lucide-react";
+import { Heart, Send, ChevronDown, ChevronUp, X, Tag, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Comment } from "@/types";
 
@@ -38,9 +38,7 @@ function CommentLikeButton({
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
-  const [liveCount, setLiveCount] = useState(count);
-  const [localCount, setLocalCount] = useState(count);
-  const displayCount = useFirebase ? liveCount : localCount;
+  const [displayCount, setDisplayCount] = useState(count);
 
   const collectionPath = `posts/${postId}/comments`;
 
@@ -53,15 +51,8 @@ function CommentLikeButton({
   }, [useFirebase, user, collectionPath, commentId]);
 
   useEffect(() => {
-    setLiveCount(count);
-    setLocalCount(count);
+    setDisplayCount(count);
   }, [count, commentId]);
-
-  useEffect(() => {
-    if (!useFirebase) return;
-    const unsub = subscribeLikeCount(collectionPath, commentId, setLiveCount);
-    return () => unsub();
-  }, [useFirebase, collectionPath, commentId]);
 
   const handleLike = async () => {
     if (likeBusy) return;
@@ -72,7 +63,11 @@ function CommentLikeButton({
           userName: user.displayName || "User",
           userPhoto: user.photoURL || "",
         });
+        const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
         setLiked(nowLiked);
+        if (delta !== 0) {
+          setDisplayCount((value) => Math.max(0, value + delta));
+        }
         if (nowLiked && targetAuthor.id !== user.uid) {
           createNotification({
             userId: targetAuthor.id,
@@ -87,7 +82,7 @@ function CommentLikeButton({
       } else {
         setLiked((prev) => {
           const next = !prev;
-          setLocalCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          setDisplayCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
           return next;
         });
       }
@@ -226,7 +221,7 @@ function ThreadNode({
 export function CommentSection({ postId, commentCount, postAuthor }: CommentSectionProps) {
   const { user } = useAuth();
   const [expanded, setExpanded] = useState(false);
-  const { comments, postComment } = useComments(postId, postAuthor);
+  const { comments, loading, postComment } = useComments(postId, postAuthor, { enabled: expanded });
   const [newComment, setNewComment] = useState("");
   const [replyingTo, setReplyingTo] = useState<{
     id: string;
@@ -247,7 +242,11 @@ export function CommentSection({ postId, commentCount, postAuthor }: CommentSect
     setNewComment("");
   };
 
-  const displayCount = comments.length || commentCount;
+  const displayCount = expanded
+    ? loading
+      ? commentCount
+      : comments.length || commentCount
+    : commentCount;
 
   return (
     <div className="border-t border-border">
@@ -311,18 +310,26 @@ export function CommentSection({ postId, commentCount, postAuthor }: CommentSect
           </div>
 
           <div className="space-y-3">
-            {roots.map((comment) => (
-              <ThreadNode
-                key={comment.id}
-                comment={comment}
-                postId={postId}
-                byParent={byParent}
-                depth={0}
-                onReply={handleReply}
-              />
-            ))}
-            {roots.length === 0 && (
-              <p className="text-xs text-text-muted py-2">No comments yet.</p>
+            {loading ? (
+              <div className="flex justify-center py-4">
+                <Loader2 className="w-4 h-4 text-primary animate-spin" />
+              </div>
+            ) : (
+              <>
+                {roots.map((comment) => (
+                  <ThreadNode
+                    key={comment.id}
+                    comment={comment}
+                    postId={postId}
+                    byParent={byParent}
+                    depth={0}
+                    onReply={handleReply}
+                  />
+                ))}
+                {roots.length === 0 && (
+                  <p className="text-xs text-text-muted py-2">No comments yet.</p>
+                )}
+              </>
             )}
           </div>
         </div>

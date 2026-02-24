@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import {
-  Settings, User, Bell, Shield, Palette, LogOut, ChevronRight,
+  Settings, User, Bell, Shield, Palette, LogOut,
   Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -23,7 +23,7 @@ export default function SettingsPage() {
   const { user, logOut, isDemoMode } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
-  const { cars } = useCars();
+  const { cars, loading: carsLoading } = useCars();
   const [activeSection, setActiveSection] = useState<SettingsSection>("account");
   const [notifSettings, setNotifSettings] = useState({
     likes: true, comments: true, follows: true, events: true, messages: true, email: false,
@@ -34,12 +34,16 @@ export default function SettingsPage() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [displayCarId, setDisplayCarId] = useState<string>("");
   const [displayCarSaving, setDisplayCarSaving] = useState(false);
+  const userId = user?.uid;
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const userCars = user ? cars.filter((c) => c.ownerId === user.uid) : [];
+  const userCars = useMemo(
+    () => (userId ? cars.filter((c) => c.ownerId === userId) : []),
+    [cars, userId]
+  );
 
   useEffect(() => {
-    if (!useFirebase || !user) return;
-    getUser(user.uid).then((profile) => {
+    if (!useFirebase || !userId) return;
+    getUser(userId).then((profile) => {
       if (profile?.displayCar) {
         const match = userCars.find((c) => c.id === profile.displayCar?.carId) ||
           userCars.find(
@@ -53,7 +57,7 @@ export default function SettingsPage() {
         setDisplayCarId("");
       }
     }).catch(() => { });
-  }, [useFirebase, user?.uid, userCars.length]);
+  }, [useFirebase, userId, userCars]);
 
   const handleDisplayCarChange = async (carId: string) => {
     setDisplayCarId(carId);
@@ -142,7 +146,7 @@ export default function SettingsPage() {
                     <select
                       value={displayCarId}
                       onChange={(e) => handleDisplayCarChange(e.target.value)}
-                      disabled={displayCarSaving || userCars.length === 0}
+                      disabled={displayCarSaving || carsLoading || userCars.length === 0}
                       className="bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50 min-w-[140px]"
                     >
                       <option value="">None</option>
@@ -152,10 +156,14 @@ export default function SettingsPage() {
                         </option>
                       ))}
                     </select>
-                    {displayCarSaving && <span className="text-xs text-text-muted">Saving…</span>}
+                    {(displayCarSaving || carsLoading) && (
+                      <span className="text-xs text-text-muted">
+                        {carsLoading ? "Loading garage..." : "Saving…"}
+                      </span>
+                    )}
                   </div>
                 )}
-                {useFirebase && userCars.length === 0 && (
+                {useFirebase && !carsLoading && userCars.length === 0 && (
                   <div className="p-3 bg-primary/5 border border-primary/20 rounded-xl">
                     <p className="text-sm text-text-primary">Add a car to your garage to pick a flair.</p>
                     <button onClick={() => router.push("/garage")} className="mt-2 text-xs font-medium text-primary hover:underline">

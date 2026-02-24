@@ -12,7 +12,7 @@ const POSTS_PER_PAGE = 10;
 export default function FeedPage() {
   const [filter, setFilter] = useState<FeedFilter>("trending");
   const [visibleCount, setVisibleCount] = useState(POSTS_PER_PAGE);
-  const { posts, loading, addPost, removePost } = usePosts();
+  const { posts, loading, addPost, removePost, likedPostIds, bookmarkedPostIds } = usePosts();
 
   const sortedPosts = useMemo(
     () => sortPostsForFeed(posts, filter),
@@ -51,7 +51,14 @@ export default function FeedPage() {
       ) : (
         <div className="space-y-4">
           {visiblePosts.map((post) => (
-            <PostCard key={post.id} post={post} onDelete={removePost} />
+            <PostCard
+              key={post.id}
+              post={post}
+              onDelete={removePost}
+              initialLiked={likedPostIds.has(post.id)}
+              initialSaved={bookmarkedPostIds.has(post.id)}
+              skipStatusFetch
+            />
           ))}
         </div>
       )}

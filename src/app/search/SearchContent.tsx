@@ -12,7 +12,7 @@ import { useEvents } from "@/hooks/useEvents";
 import { PostCard } from "@/components/feed/PostCard";
 import { CarCard } from "@/components/garage/CarCard";
 import { EventCard } from "@/components/events/EventCard";
-import { Search, Users, Car, CalendarDays, FileText } from "lucide-react";
+import { Search, Users, Car, CalendarDays, FileText, Loader2 } from "lucide-react";
 import type { User } from "@/types";
 
 type SearchTab = "all" | "cars" | "people" | "posts" | "events";
@@ -24,15 +24,38 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
   const [activeTab, setActiveTab] = useState<SearchTab>("all");
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [followCountsByUser, setFollowCountsByUser] = useState<Record<string, { followers: number; following: number }>>({});
-  const { cars: allCars } = useCars();
-  const { posts: allPosts } = usePosts();
-  const { events: allEvents } = useEvents();
+  const [usersLoading, setUsersLoading] = useState(useFirebase);
+  const [followCountsLoading, setFollowCountsLoading] = useState(useFirebase);
+  const { cars: allCars, loading: carsLoading } = useCars();
+  const { posts: allPosts, loading: postsLoading, likedPostIds, bookmarkedPostIds } = usePosts();
+  const { events: allEvents, loading: eventsLoading } = useEvents();
 
   useEffect(() => {
-    if (!useFirebase) return;
-    const unsubUsers = subscribeUsers(setAllUsers);
-    const unsubFollowCounts = subscribeFollowCounts(setFollowCountsByUser);
+    if (!useFirebase) {
+      queueMicrotask(() => {
+        setAllUsers([]);
+        setFollowCountsByUser({});
+        setUsersLoading(false);
+        setFollowCountsLoading(false);
+      });
+      return;
+    }
+
+    const loadingTimeoutId = setTimeout(() => {
+      setUsersLoading(true);
+      setFollowCountsLoading(true);
+    }, 0);
+
+    const unsubUsers = subscribeUsers((users) => {
+      setAllUsers(users);
+      setUsersLoading(false);
+    });
+    const unsubFollowCounts = subscribeFollowCounts((counts) => {
+      setFollowCountsByUser(counts);
+      setFollowCountsLoading(false);
+    });
     return () => {
+      clearTimeout(loadingTimeoutId);
       unsubUsers();
       unsubFollowCounts();
     };
@@ -68,6 +91,11 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
   }, [query, searchableUsers, allCars, allPosts, allEvents]);
 
   const totalResults = results.users.length + results.cars.length + results.posts.length + results.events.length;
+  const loadingResults =
+    carsLoading ||
+    postsLoading ||
+    eventsLoading ||
+    (useFirebase && (usersLoading || followCountsLoading));
 
   const tabs: { value: SearchTab; label: string; icon: typeof Search; count: number }[] = [
     { value: "all", label: "All", icon: Search, count: totalResults },
@@ -94,6 +122,11 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
       </div>
 
       {query.trim() && (
+        loadingResults ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          </div>
+        ) : (
         <>
           <div className="flex gap-1 mb-6 overflow-x-auto pb-1">
             {tabs.map((tab) => {
@@ -143,7 +176,15 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
             <div className="mb-8">
               {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Posts</h2>}
               <div className="max-w-2xl space-y-4">
-                {results.posts.map((post) => <PostCard key={post.id} post={post} />)}
+                {results.posts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    initialLiked={likedPostIds.has(post.id)}
+                    initialSaved={bookmarkedPostIds.has(post.id)}
+                    skipStatusFetch
+                  />
+                ))}
               </div>
             </div>
           )}
@@ -165,6 +206,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
             </div>
           )}
         </>
+        )
       )}
 
       {!query.trim() && (

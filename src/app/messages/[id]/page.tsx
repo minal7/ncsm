@@ -120,10 +120,11 @@ export default function ConversationPage() {
   const router = useRouter();
   const { user } = useAuth();
   const convId = params.id as string;
-  const { conversations } = useConversations();
+  const { conversations, loading: conversationsLoading } = useConversations({ intervalMs: 2500 });
   const conversation = conversations.find((c) => c.id === convId);
   const {
     messages,
+    loading: messagesLoading,
     sendMessage,
     e2eeReady,
     e2eeEnabled,
@@ -226,7 +227,7 @@ export default function ConversationPage() {
         if (prev && prev.id === next?.id) return next;
         return next;
       });
-    });
+    }, { intervalMs: 1500 });
     return () => unsub();
   }, [user, convId]);
 
@@ -428,6 +429,14 @@ export default function ConversationPage() {
     }
   }, [activeCall?.type]);
 
+  if (conversationsLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+      </div>
+    );
+  }
+
   if (!conversation) {
     return (
       <div className="text-center py-20">
@@ -575,34 +584,47 @@ export default function ConversationPage() {
       )}
 
       <div className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
-        {messages.map((msg, index) => {
-          const isOwn = msg.senderId === currentUserId;
-          const showTime = index === 0 || (messages[index - 1].timestamp.getTime() + 300000 < msg.timestamp.getTime());
-          return (
-            <div key={msg.id}>
-              {showTime && (
-                <div className="text-center my-3">
-                  <span className="text-[10px] text-text-muted bg-surface-hover px-2 py-0.5 rounded-full">{formatMessageDate(msg.timestamp)}</span>
-                </div>
-              )}
-              <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover border border-border text-text-primary rounded-bl-sm"}`}>
-                  {msg.content && <div>{msg.content}</div>}
-                  {msg.attachmentUrl && (
-                    <img
-                      src={msg.attachmentUrl}
-                      alt="Message attachment"
-                      className={`mt-2 rounded-xl border ${isOwn ? "border-white/20" : "border-border"} max-h-64 object-cover`}
-                    />
+        {messagesLoading ? (
+          <div className="flex justify-center py-12">
+            <Loader2 className="w-5 h-5 text-primary animate-spin" />
+          </div>
+        ) : (
+          <>
+            {messages.map((msg, index) => {
+              const isOwn = msg.senderId === currentUserId;
+              const showTime = index === 0 || (messages[index - 1].timestamp.getTime() + 300000 < msg.timestamp.getTime());
+              return (
+                <div key={msg.id}>
+                  {showTime && (
+                    <div className="text-center my-3">
+                      <span className="text-[10px] text-text-muted bg-surface-hover px-2 py-0.5 rounded-full">{formatMessageDate(msg.timestamp)}</span>
+                    </div>
                   )}
-                  {msg.decryptError && (
-                    <div className={`text-[10px] mt-1 ${isOwn ? "text-white/80" : "text-danger"}`}>Unable to decrypt</div>
-                  )}
+                  <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover border border-border text-text-primary rounded-bl-sm"}`}>
+                      {msg.content && <div>{msg.content}</div>}
+                      {msg.attachmentUrl && (
+                        <img
+                          src={msg.attachmentUrl}
+                          alt="Message attachment"
+                          className={`mt-2 rounded-xl border ${isOwn ? "border-white/20" : "border-border"} max-h-64 object-cover`}
+                        />
+                      )}
+                      {msg.decryptError && (
+                        <div className={`text-[10px] mt-1 ${isOwn ? "text-white/80" : "text-danger"}`}>Unable to decrypt</div>
+                      )}
+                    </div>
+                  </div>
                 </div>
+              );
+            })}
+            {!messagesLoading && messages.length === 0 && (
+              <div className="text-center py-10 text-sm text-text-muted">
+                No messages yet. Start the conversation.
               </div>
-            </div>
-          );
-        })}
+            )}
+          </>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
