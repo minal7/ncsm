@@ -97,6 +97,12 @@ function optionalString(value: unknown, max = 500): string | undefined {
   return value.trim().slice(0, max);
 }
 
+function optionalVerbatimString(value: unknown, max = 500): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "string") return undefined;
+  return value.slice(0, max);
+}
+
 function requireDocId(value: unknown, label: string): string {
   const id = requireString(value, label, { min: 1, max: 200 });
   if (!DOC_SEGMENT_RE.test(id)) {
@@ -1790,7 +1796,8 @@ async function opCreateCallOffer(
   const offerRaw = requireRecord(input.offer, "input.offer");
   const offer = normalizeSessionDescription({
     type: requireString(offerRaw.type, "input.offer.type", { min: 1, max: 20 }) as RTCSdpType,
-    sdp: optionalString(offerRaw.sdp, 200000),
+    // SDP must keep exact line endings; trimming can corrupt parse in strict browsers.
+    sdp: optionalVerbatimString(offerRaw.sdp, 200000),
   });
 
   const ref = await db.collection("calls").add({
@@ -1815,7 +1822,8 @@ async function opAnswerCall(
   const answerRaw = requireRecord(payload.answer, "answer");
   const answer = normalizeSessionDescription({
     type: requireString(answerRaw.type, "answer.type", { min: 1, max: 20 }) as RTCSdpType,
-    sdp: optionalString(answerRaw.sdp, 200000),
+    // SDP must keep exact line endings; trimming can corrupt parse in strict browsers.
+    sdp: optionalVerbatimString(answerRaw.sdp, 200000),
   });
 
   const { parsed, call } = await readCallForParticipant(db, authUid, callId);
