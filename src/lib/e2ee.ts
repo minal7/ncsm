@@ -1,8 +1,14 @@
+import type { E2EEPrivateKeyBackup } from "@/types";
+
 function ensureBrowserCrypto() {
   if (typeof window === "undefined" || !window.crypto?.subtle) {
     throw new Error("WebCrypto is only available in the browser");
   }
   return window.crypto;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -29,6 +35,12 @@ const privateKeyStorageKey = (uid: string) => `ncsm_e2ee_private_${uid}`;
 const publicKeyStorageKey = (uid: string) => `ncsm_e2ee_public_${uid}`;
 const keyRingStorageKey = (uid: string) => `ncsm_e2ee_keyring_${uid}`;
 const MAX_LOCAL_KEY_HISTORY = 8;
+const BACKUP_VERSION = 1;
+const BACKUP_ALGORITHM = "PBKDF2-AES-GCM";
+const BACKUP_PBKDF2_ITERATIONS = 210_000;
+const BACKUP_MIN_PASSPHRASE_LENGTH = 8;
+const BACKUP_MIN_ITERATIONS = 100_000;
+const BACKUP_MAX_ITERATIONS = 1_000_000;
 
 type StoredE2EEKey = {
   publicKey: string;
@@ -36,7 +48,17 @@ type StoredE2EEKey = {
   createdAt: number;
 };
 
+type BackupCipherPayload = {
+  privateJwk: JsonWebKey;
+  publicKey: string;
+};
+
+type EnsureLocalE2EEOptions = {
+  allowGenerate?: boolean;
+};
+
 function readKeyRing(uid: string): StoredE2EEKey[] {
+  if (typeof window === "undefined") return [];
   const raw = window.localStorage.getItem(keyRingStorageKey(uid));
   if (!raw) return [];
 
@@ -71,6 +93,7 @@ function readKeyRing(uid: string): StoredE2EEKey[] {
 }
 
 function writeKeyRing(uid: string, entries: StoredE2EEKey[]): void {
+  if (typeof window === "undefined") return;
   window.localStorage.setItem(
     keyRingStorageKey(uid),
     JSON.stringify(entries.slice(0, MAX_LOCAL_KEY_HISTORY))
@@ -116,8 +139,104 @@ async function deriveAesKey(privateKey: CryptoKey, peerPublicRaw: Uint8Array): P
   return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
-export async function ensureLocalE2EEKeyPair(uid: string): Promise<{ publicKey: string }> {
+function validatePassphrase(passphrase: string): string {
+  const normalized = passphrase.normalize("NFKC");
+  if (normalized.length < BACKUP_MIN_PASSPHRASE_LENGTH) {
+    throw new Error(`Passphrase must be at least ${BACKUP_MIN_PASSPHRASE_LENGTH} characters.`);
+  }
+  return normalized;
+}
+
+function isValidBackupDate(value: Date | undefined): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+function parseBackupEnvelope(backup: E2EEPrivateKeyBackup): {
+  salt: Uint8Array;
+  iv: Uint8Array;
+  iterations: number;
+  ciphertext: Uint8Array;
+} {
+  if (backup.algorithm !== BACKUP_ALGORITHM || backup.version !== BACKUP_VERSION) {
+    throw new Error("Unsupported encrypted key backup format.");
+  }
+
+  const iterations = Math.trunc(backup.iterations);
+  if (
+    !Number.isFinite(iterations) ||
+    iterations < BACKUP_MIN_ITERATIONS ||
+    iterations > BACKUP_MAX_ITERATIONS
+  ) {
+    throw new Error("Invalid encrypted key backup metadata.");
+  }
+
+  if (!backup.salt || !backup.iv || !backup.ciphertext) {
+    throw new Error("Encrypted key backup is incomplete.");
+  }
+
+  try {
+    return {
+      salt: base64ToBytes(backup.salt),
+      iv: base64ToBytes(backup.iv),
+      iterations,
+      ciphertext: base64ToBytes(backup.ciphertext),
+    };
+  } catch {
+    throw new Error("Encrypted key backup is corrupted.");
+  }
+}
+
+function parseBackupCipherPayload(value: unknown): BackupCipherPayload | null {
+  if (!isRecord(value)) return null;
+  if (!isRecord(value.privateJwk) || typeof value.publicKey !== "string" || !value.publicKey.trim()) {
+    return null;
+  }
+  return {
+    privateJwk: value.privateJwk as JsonWebKey,
+    publicKey: value.publicKey,
+  };
+}
+
+async function deriveBackupAesKey(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<CryptoKey> {
+  const crypto = ensureBrowserCrypto();
+  const passphraseKey = await crypto.subtle.importKey(
+    "raw",
+    bytesToArrayBuffer(new TextEncoder().encode(passphrase)),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: bytesToArrayBuffer(salt),
+      iterations,
+    },
+    passphraseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+export function hasLocalE2EEKeyPair(uid: string): boolean {
+  if (typeof window === "undefined") return false;
+  const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
+  const publicRaw = window.localStorage.getItem(publicKeyStorageKey(uid));
+  return Boolean(privateRaw && publicRaw);
+}
+
+export async function ensureLocalE2EEKeyPair(
+  uid: string,
+  options: EnsureLocalE2EEOptions = {}
+): Promise<{ publicKey: string } | null> {
   ensureBrowserCrypto();
+  const allowGenerate = options.allowGenerate !== false;
   const existingPrivate = window.localStorage.getItem(privateKeyStorageKey(uid));
   const existingPublic = window.localStorage.getItem(publicKeyStorageKey(uid));
   if (existingPrivate && existingPublic) {
@@ -137,6 +256,10 @@ export async function ensureLocalE2EEKeyPair(uid: string): Promise<{ publicKey: 
     return { publicKey: latest.publicKey };
   }
 
+  if (!allowGenerate) {
+    return null;
+  }
+
   const pair = await window.crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" },
     true,
@@ -153,8 +276,114 @@ export async function ensureLocalE2EEKeyPair(uid: string): Promise<{ publicKey: 
   return { publicKey };
 }
 
+export async function createEncryptedPrivateKeyBackup(
+  uid: string,
+  passphrase: string,
+  previousBackup?: E2EEPrivateKeyBackup
+): Promise<{ publicKey: string; backup: E2EEPrivateKeyBackup }> {
+  const crypto = ensureBrowserCrypto();
+  const normalizedPassphrase = validatePassphrase(passphrase);
+  const ensured = await ensureLocalE2EEKeyPair(uid, { allowGenerate: true });
+  if (!ensured) {
+    throw new Error("Unable to initialize encryption keys.");
+  }
+
+  const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
+  if (!privateRaw) {
+    throw new Error("Missing private key.");
+  }
+
+  let privateJwk: JsonWebKey;
+  try {
+    privateJwk = JSON.parse(privateRaw) as JsonWebKey;
+  } catch {
+    throw new Error("Invalid private key data.");
+  }
+
+  await importPrivateJwk(privateJwk);
+
+  const payload: BackupCipherPayload = {
+    privateJwk,
+    publicKey: ensured.publicKey,
+  };
+  const encodedPayload = new TextEncoder().encode(JSON.stringify(payload));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const backupKey = await deriveBackupAesKey(normalizedPassphrase, salt, BACKUP_PBKDF2_ITERATIONS);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: bytesToArrayBuffer(iv) },
+      backupKey,
+      bytesToArrayBuffer(encodedPayload)
+    )
+  );
+
+  const now = new Date();
+  const createdAt = isValidBackupDate(previousBackup?.createdAt) ? previousBackup.createdAt : now;
+  return {
+    publicKey: ensured.publicKey,
+    backup: {
+      version: BACKUP_VERSION,
+      algorithm: BACKUP_ALGORITHM,
+      iterations: BACKUP_PBKDF2_ITERATIONS,
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(ciphertext),
+      createdAt,
+      updatedAt: now,
+    },
+  };
+}
+
+export async function restoreLocalE2EEKeyPairFromBackup(
+  uid: string,
+  backup: E2EEPrivateKeyBackup,
+  passphrase: string
+): Promise<{ publicKey: string }> {
+  const crypto = ensureBrowserCrypto();
+  const normalizedPassphrase = validatePassphrase(passphrase);
+  const parsedBackup = parseBackupEnvelope(backup);
+  const backupKey = await deriveBackupAesKey(
+    normalizedPassphrase,
+    parsedBackup.salt,
+    parsedBackup.iterations
+  );
+
+  let decrypted: Uint8Array;
+  try {
+    decrypted = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytesToArrayBuffer(parsedBackup.iv) },
+        backupKey,
+        bytesToArrayBuffer(parsedBackup.ciphertext)
+      )
+    );
+  } catch {
+    throw new Error("Invalid passphrase.");
+  }
+
+  let parsedPayload: unknown;
+  try {
+    parsedPayload = JSON.parse(new TextDecoder().decode(decrypted)) as unknown;
+  } catch {
+    throw new Error("Encrypted key backup payload is corrupted.");
+  }
+
+  const backupPayload = parseBackupCipherPayload(parsedPayload);
+  if (!backupPayload) {
+    throw new Error("Encrypted key backup payload is invalid.");
+  }
+
+  await importPrivateJwk(backupPayload.privateJwk);
+  window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(backupPayload.privateJwk));
+  window.localStorage.setItem(publicKeyStorageKey(uid), backupPayload.publicKey);
+  upsertKeyRingEntry(uid, backupPayload.publicKey, backupPayload.privateJwk);
+
+  return { publicKey: backupPayload.publicKey };
+}
+
 async function getLocalPrivateKey(uid: string, ownPublicKeyHint?: string): Promise<CryptoKey> {
-  await ensureLocalE2EEKeyPair(uid);
+  await ensureLocalE2EEKeyPair(uid, { allowGenerate: false });
 
   if (ownPublicKeyHint) {
     const keyRing = readKeyRing(uid);
@@ -186,8 +415,11 @@ export async function encryptForPeer(
   plaintext: string
 ): Promise<{ ciphertext: string; iv: string; senderPublicKey: string }> {
   const crypto = ensureBrowserCrypto();
-  const { publicKey } = await ensureLocalE2EEKeyPair(uid);
-  const privateKey = await getLocalPrivateKey(uid);
+  const ensured = await ensureLocalE2EEKeyPair(uid, { allowGenerate: true });
+  if (!ensured) {
+    throw new Error("Unable to initialize encryption keys.");
+  }
+  const privateKey = await getLocalPrivateKey(uid, ensured.publicKey);
   const sharedKey = await deriveAesKey(privateKey, base64ToBytes(peerPublicKeyBase64));
   const ivBytes = crypto.getRandomValues(new Uint8Array(12));
   const encoded = new TextEncoder().encode(plaintext);
@@ -201,7 +433,7 @@ export async function encryptForPeer(
   return {
     ciphertext: bytesToBase64(encrypted),
     iv: bytesToBase64(ivBytes),
-    senderPublicKey: publicKey,
+    senderPublicKey: ensured.publicKey,
   };
 }
 

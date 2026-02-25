@@ -10,6 +10,7 @@ import type {
   FollowRelation,
   Notification,
   User,
+  E2EEPrivateKeyBackup,
   InteractionUser,
   EventAttendee,
 } from "@/types";
@@ -200,6 +201,39 @@ function toOptionalDisplayCar(value: unknown): User["displayCar"] | undefined {
   };
 }
 
+function toE2EEPrivateKeyBackup(value: unknown): E2EEPrivateKeyBackup | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.version !== "number" ||
+    row.algorithm !== "PBKDF2-AES-GCM" ||
+    typeof row.iterations !== "number" ||
+    typeof row.salt !== "string" ||
+    typeof row.iv !== "string" ||
+    typeof row.ciphertext !== "string"
+  ) {
+    return undefined;
+  }
+
+  const backup: E2EEPrivateKeyBackup = {
+    version: row.version,
+    algorithm: "PBKDF2-AES-GCM",
+    iterations: row.iterations,
+    salt: row.salt,
+    iv: row.iv,
+    ciphertext: row.ciphertext,
+  };
+
+  if (row.createdAt) {
+    backup.createdAt = toDate(row.createdAt);
+  }
+  if (row.updatedAt) {
+    backup.updatedAt = toDate(row.updatedAt);
+  }
+
+  return backup;
+}
+
 function mapPost(value: Record<string, unknown>): Post {
   return {
     id: String(value.id || ""),
@@ -306,6 +340,7 @@ function mapUser(value: Record<string, unknown>): User {
     followingCount: typeof value.followingCount === "number" ? value.followingCount : 0,
     displayCar: toOptionalDisplayCar(value.displayCar),
     e2eePublicKey: typeof value.e2eePublicKey === "string" ? value.e2eePublicKey : undefined,
+    e2eePrivateKeyBackup: toE2EEPrivateKeyBackup(value.e2eePrivateKeyBackup),
   };
 }
 

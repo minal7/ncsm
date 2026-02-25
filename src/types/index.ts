@@ -1,3 +1,22 @@
+export interface E2EEPrivateKeyBackup {
+  /** Payload schema version for backward-compatible migrations. */
+  version: number;
+  /** Symmetric backup algorithm used to encrypt the private key blob. */
+  algorithm: "PBKDF2-AES-GCM";
+  /** PBKDF2 iteration count used for key derivation from passphrase. */
+  iterations: number;
+  /** Base64 salt for PBKDF2 derivation. */
+  salt: string;
+  /** Base64 IV for AES-GCM encryption. */
+  iv: string;
+  /** Base64 encrypted payload that contains { privateJwk, publicKey }. */
+  ciphertext: string;
+  /** When this backup was first created. */
+  createdAt?: Date;
+  /** Last time this backup blob was updated. */
+  updatedAt?: Date;
+}
+
 export interface User {
   uid: string;
   displayName: string;
@@ -14,6 +33,8 @@ export interface User {
   displayCar?: { make: string; model: string; year: number; carId?: string };
   /** Public key used for end-to-end encrypted direct messages. */
   e2eePublicKey?: string;
+  /** Passphrase-encrypted private key backup for cross-device restore. */
+  e2eePrivateKeyBackup?: E2EEPrivateKeyBackup;
 }
 
 export interface Car {

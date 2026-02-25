@@ -54,39 +54,52 @@ export function EventCard({ event }: EventCardProps) {
   const [rsvpResolved, setRsvpResolved] = useState(!useFirebase || !user);
 
   useEffect(() => {
-    const timeoutId = setTimeout(() => {
+    const timeoutId = window.setTimeout(() => {
       setAttendeeCount(event.attendees);
     }, 0);
-    return () => clearTimeout(timeoutId);
+    return () => window.clearTimeout(timeoutId);
   }, [event.id, event.attendees]);
 
   useEffect(() => {
     if (!useFirebase || !user) {
-      const timeoutId = setTimeout(() => {
+      const timeoutId = window.setTimeout(() => {
         setAttending(Boolean(event.isAttending));
         setRsvpResolved(true);
       }, 0);
-      return () => clearTimeout(timeoutId);
+      return () => window.clearTimeout(timeoutId);
     }
 
-    const resetId = setTimeout(() => {
-      setRsvpResolved(false);
-    }, 0);
     let isActive = true;
-    checkRsvp(event.id, user.uid)
-      .then((result) => {
-        if (!isActive) return;
-        setAttending(result.attending);
-      })
-      .catch(() => {})
-      .finally(() => {
+    let resolveTimeoutId: number | null = null;
+    const initId = window.setTimeout(() => {
+      if (!isActive) return;
+      setRsvpResolved(false);
+      resolveTimeoutId = window.setTimeout(() => {
         if (!isActive) return;
         setRsvpResolved(true);
-      });
+      }, 10_000);
+
+      checkRsvp(event.id, user.uid)
+        .then((result) => {
+          if (!isActive) return;
+          setAttending(result.attending);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!isActive) return;
+          if (resolveTimeoutId != null) {
+            window.clearTimeout(resolveTimeoutId);
+          }
+          setRsvpResolved(true);
+        });
+    }, 0);
 
     return () => {
-      clearTimeout(resetId);
       isActive = false;
+      window.clearTimeout(initId);
+      if (resolveTimeoutId != null) {
+        window.clearTimeout(resolveTimeoutId);
+      }
     };
   }, [useFirebase, user, event.id, event.isAttending]);
 

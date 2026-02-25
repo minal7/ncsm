@@ -26,6 +26,9 @@ const MAX_TEXT_CONTENT = 4000;
 const MAX_MESSAGE_CONTENT = 8000;
 const DOC_SEGMENT_RE = /^[A-Za-z0-9_-]{1,200}$/;
 const CONVERSATION_CALL_PREFIX = "conv";
+const E2EE_BACKUP_ALGORITHM = "PBKDF2-AES-GCM";
+const E2EE_BACKUP_MIN_ITERATIONS = 100_000;
+const E2EE_BACKUP_MAX_ITERATIONS = 1_000_000;
 
 type RecordValue = Record<string, unknown>;
 
@@ -250,6 +253,66 @@ function normalizeDisplayCar(value: unknown): User["displayCar"] | null | undefi
   };
 }
 
+function normalizeE2EEPrivateKeyBackup(
+  value: unknown,
+  options: { allowNull?: boolean; strict?: boolean } = {}
+): User["e2eePrivateKeyBackup"] | null | undefined {
+  const { allowNull = false, strict = false } = options;
+  if (value === null) {
+    return allowNull ? null : undefined;
+  }
+  if (!isRecord(value)) {
+    if (strict && value !== undefined) {
+      throw new DbApiError(400, "e2eePrivateKeyBackup must be an object", "invalid_payload");
+    }
+    return undefined;
+  }
+
+  const version = typeof value.version === "number" ? Math.trunc(value.version) : undefined;
+  const algorithm = optionalString(value.algorithm, 64);
+  const iterations = typeof value.iterations === "number" ? Math.trunc(value.iterations) : undefined;
+  const salt = optionalString(value.salt, 4096);
+  const iv = optionalString(value.iv, 4096);
+  const ciphertext = optionalString(value.ciphertext, 50000);
+
+  const valid =
+    version != null &&
+    version >= 1 &&
+    algorithm === E2EE_BACKUP_ALGORITHM &&
+    iterations != null &&
+    Number.isFinite(iterations) &&
+    iterations >= E2EE_BACKUP_MIN_ITERATIONS &&
+    iterations <= E2EE_BACKUP_MAX_ITERATIONS &&
+    Boolean(salt) &&
+    Boolean(iv) &&
+    Boolean(ciphertext);
+
+  if (!valid) {
+    if (strict) {
+      throw new DbApiError(400, "e2eePrivateKeyBackup is invalid", "invalid_payload");
+    }
+    return undefined;
+  }
+
+  const backup: User["e2eePrivateKeyBackup"] = {
+    version,
+    algorithm: E2EE_BACKUP_ALGORITHM,
+    iterations,
+    salt: salt!,
+    iv: iv!,
+    ciphertext: ciphertext!,
+  };
+
+  if (value.createdAt) {
+    backup.createdAt = toDate(value.createdAt);
+  }
+  if (value.updatedAt) {
+    backup.updatedAt = toDate(value.updatedAt);
+  }
+
+  return backup;
+}
+
 function mapPost(doc: { id: string; data: () => DocumentData | undefined }): Post {
   const data = doc.data() || {};
   return {
@@ -343,6 +406,7 @@ function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): Ca
 
 function mapUser(doc: { id: string; data: () => DocumentData | undefined }): User {
   const data = doc.data() || {};
+  const e2eePrivateKeyBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup);
   return {
     uid: doc.id,
     displayName: String(data.displayName || ""),
@@ -357,6 +421,7 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
     followingCount: typeof data.followingCount === "number" ? data.followingCount : 0,
     displayCar: normalizeDisplayCar(data.displayCar) || undefined,
     e2eePublicKey: optionalString(data.e2eePublicKey, 8192),
+    e2eePrivateKeyBackup: e2eePrivateKeyBackup || undefined,
   };
 }
 
@@ -1156,6 +1221,17 @@ async function opCreateOrUpdateUser(
   }
   if (typeof data.e2eePublicKey === "string") {
     update.e2eePublicKey = data.e2eePublicKey.slice(0, 8192);
+  }
+  if (hasOwnField(data, "e2eePrivateKeyBackup")) {
+    const normalizedBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup, {
+      allowNull: true,
+      strict: true,
+    });
+    if (normalizedBackup === null) {
+      update.e2eePrivateKeyBackup = FieldValue.delete();
+    } else if (normalizedBackup) {
+      update.e2eePrivateKeyBackup = normalizedBackup;
+    }
   }
 
   if (hasOwnField(data, "displayCar")) {

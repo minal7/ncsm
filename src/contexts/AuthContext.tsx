@@ -26,7 +26,6 @@ import {
   getUser,
   syncUserProfileReferences,
 } from "@/lib/firestore";
-import { ensureLocalE2EEKeyPair } from "@/lib/e2ee";
 
 interface AuthContextType {
   user: User | null;
@@ -137,25 +136,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => unsubscribe();
   }, []);
-
-  const userId = user?.uid;
-  useEffect(() => {
-    if (!isConfigured || !userId) return;
-    let cancelled = false;
-    const syncE2EEKey = async () => {
-      try {
-        const { publicKey } = await ensureLocalE2EEKeyPair(userId);
-        if (cancelled) return;
-        await createOrUpdateUser(userId, { e2eePublicKey: publicKey });
-      } catch {
-        // Encryption key sync is best effort.
-      }
-    };
-    syncE2EEKey();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
 
   const signIn = useCallback(async (): Promise<{ user: User | null; isNew: boolean }> => {
     if (!isConfigured) {
@@ -276,11 +256,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUserFromProfile = useCallback(
     async (data: { displayName?: string; photoURL?: string }) => {
-      if (!isConfigured || !userId) return;
+      if (!isConfigured || !user?.uid) return;
       const refreshed = await updateAuthProfile(data);
       setUser(cloneUser(refreshed));
     },
-    [userId]
+    [user]
   );
 
   return (

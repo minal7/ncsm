@@ -126,8 +126,11 @@ export default function ConversationPage() {
     messages,
     loading: messagesLoading,
     sendMessage,
+    unlockEncryptedMessages,
+    setupEncryptedBackup,
     e2eeReady,
     e2eeEnabled,
+    e2eeActionRequired,
   } = useDirectMessages(convId);
   const { upload, uploading } = useImageUpload();
   const [newMessage, setNewMessage] = useState("");
@@ -135,7 +138,10 @@ export default function ConversationPage() {
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [callError, setCallError] = useState<string>("");
-  const [uploadError, setUploadError] = useState("");
+  const [composerError, setComposerError] = useState("");
+  const [e2eePassphrase, setE2eePassphrase] = useState("");
+  const [e2eeActionBusy, setE2eeActionBusy] = useState(false);
+  const [e2eeActionError, setE2eeActionError] = useState("");
   const [needsPlaybackGesture, setNeedsPlaybackGesture] = useState(false);
   const [isCallConnecting, setIsCallConnecting] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -218,6 +224,13 @@ export default function ConversationPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  useEffect(() => {
+    setE2eeActionError("");
+    if (!e2eeActionRequired) {
+      setE2eePassphrase("");
+    }
+  }, [e2eeActionRequired]);
 
   useEffect(() => {
     if (!user) return;
@@ -450,21 +463,26 @@ export default function ConversationPage() {
 
   const handleSend = async () => {
     if (!newMessage.trim()) return;
-    await sendMessage(newMessage.trim());
-    setNewMessage("");
+    setComposerError("");
+    try {
+      await sendMessage(newMessage.trim());
+      setNewMessage("");
+    } catch (err) {
+      setComposerError(err instanceof Error ? err.message : "Unable to send message.");
+    }
   };
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setSendingImage(true);
-    setUploadError("");
+    setComposerError("");
     try {
       const url = await upload(file, `messages/${convId}`);
       await sendMessage({ attachmentUrl: url, attachmentType: "image" });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to upload image.";
-      setUploadError(message);
+      setComposerError(message);
     } finally {
       setSendingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -485,6 +503,41 @@ export default function ConversationPage() {
       : "Call ended"
     : "";
 
+  const e2eeStatusText = !e2eeReady
+    ? "Initializing encryption..."
+    : e2eeEnabled
+    ? "End-to-end encrypted"
+    : e2eeActionRequired === "unlock"
+    ? "Unlock encrypted history"
+    : e2eeActionRequired === "setup-backup"
+    ? "Backup passphrase required"
+    : e2eeActionRequired === "missing-key"
+    ? "Private key missing on this device"
+    : "Encryption unavailable";
+
+  const handleE2EEAction = async () => {
+    if (!e2eeActionRequired) return;
+    if (e2eePassphrase.length < 8) {
+      setE2eeActionError("Passphrase must be at least 8 characters.");
+      return;
+    }
+
+    setE2eeActionBusy(true);
+    setE2eeActionError("");
+    try {
+      if (e2eeActionRequired === "unlock") {
+        await unlockEncryptedMessages(e2eePassphrase);
+      } else {
+        await setupEncryptedBackup(e2eePassphrase);
+      }
+      setE2eePassphrase("");
+    } catch (err) {
+      setE2eeActionError(err instanceof Error ? err.message : "Unable to update encryption keys.");
+    } finally {
+      setE2eeActionBusy(false);
+    }
+  };
+
   return (
     <div className="max-w-2xl mx-auto flex flex-col h-[calc(100vh-180px)] md:h-[calc(100vh-120px)]">
       <div className="flex items-center gap-3 pb-4 border-b border-border shrink-0">
@@ -497,7 +550,7 @@ export default function ConversationPage() {
             <h2 className="font-semibold text-sm text-text-primary truncate">{conversation.participantName}</h2>
             <div className="text-[11px] flex items-center gap-1 text-text-muted">
               <Lock className="w-3 h-3" />
-              {!e2eeReady ? "Initializing encryption..." : e2eeEnabled ? "End-to-end encrypted" : "Encryption unavailable"}
+              {e2eeStatusText}
             </div>
           </div>
         </Link>
@@ -520,6 +573,43 @@ export default function ConversationPage() {
           </button>
         </div>
       </div>
+
+      {e2eeActionRequired && (
+        <div className="my-3 p-3 rounded-xl border border-border bg-surface-hover">
+          <div className="text-xs text-text-primary">
+            {e2eeActionRequired === "unlock"
+              ? "Enter your encryption passphrase to unlock older messages on this device."
+              : e2eeActionRequired === "setup-backup"
+              ? "Set an encryption passphrase so you can restore message history on other devices."
+              : "This device cannot access your previous encryption key. Set a new passphrase to generate a new key pair (older encrypted messages will remain unreadable on this device)."}
+          </div>
+          <div className="mt-2 flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              value={e2eePassphrase}
+              onChange={(e) => setE2eePassphrase(e.target.value)}
+              placeholder="Encryption passphrase (min 8 chars)"
+              className="flex-1 px-3 py-2 rounded-lg border border-border bg-surface text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
+            <button
+              onClick={handleE2EEAction}
+              disabled={e2eeActionBusy}
+              className="px-3 py-2 rounded-lg text-xs bg-primary text-white disabled:opacity-60"
+            >
+              {e2eeActionBusy
+                ? "Working..."
+                : e2eeActionRequired === "unlock"
+                ? "Unlock"
+                : e2eeActionRequired === "setup-backup"
+                ? "Save Backup"
+                : "Generate New Key"}
+            </button>
+          </div>
+          {e2eeActionError && (
+            <div className="mt-2 text-xs text-danger">{e2eeActionError}</div>
+          )}
+        </div>
+      )}
 
       {incomingCall && !activeCall && (
         <div className="my-3 px-4 py-3 rounded-xl border border-primary/30 bg-primary/10 flex items-center justify-between gap-3">
@@ -638,15 +728,18 @@ export default function ConversationPage() {
           >
             {uploading || sendingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImageIcon className="w-5 h-5" />}
           </button>
-          <textarea value={newMessage} onChange={(e) => setNewMessage(e.target.value)}
+          <textarea value={newMessage} onChange={(e) => {
+            setNewMessage(e.target.value);
+            if (composerError) setComposerError("");
+          }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             placeholder="Type a message..." className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
           <button onClick={handleSend} disabled={!newMessage.trim()} className="p-2 bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
             <Send className="w-4 h-4" />
           </button>
         </div>
-        {uploadError && (
-          <div className="mt-2 text-xs text-danger">{uploadError}</div>
+        {composerError && (
+          <div className="mt-2 text-xs text-danger">{composerError}</div>
         )}
       </div>
     </div>

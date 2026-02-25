@@ -12,9 +12,16 @@ import {
   createOrUpdateUser,
   markConversationRead,
 } from "@/lib/firestore";
-import { ensureLocalE2EEKeyPair, encryptForPeer, decryptFromPeer } from "@/lib/e2ee";
+import {
+  ensureLocalE2EEKeyPair,
+  encryptForPeer,
+  decryptFromPeer,
+  createEncryptedPrivateKeyBackup,
+  hasLocalE2EEKeyPair,
+  restoreLocalE2EEKeyPairFromBackup,
+} from "@/lib/e2ee";
 import { mockConversations, mockDirectMessages } from "@/lib/mock-data";
-import type { Conversation, DirectMessage } from "@/types";
+import type { Conversation, DirectMessage, User } from "@/types";
 
 type UseConversationsOptions = {
   intervalMs?: number;
@@ -82,18 +89,23 @@ type SendMessageInput =
       attachmentType?: "image";
     };
 
+type E2EEActionRequired = "unlock" | "setup-backup" | "missing-key";
+
 export function useDirectMessages(conversationId: string) {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [e2eeReady, setE2eeReady] = useState(false);
-  const [e2eeEnabled, setE2eeEnabled] = useState(false);
   const [peerPublicKey, setPeerPublicKey] = useState<string>("");
   const [peerId, setPeerId] = useState<string>("");
+  const [hasLocalPrivateKey, setHasLocalPrivateKey] = useState(false);
+  const [e2eeActionRequired, setE2eeActionRequired] = useState<E2EEActionRequired | null>(null);
+  const [privateKeyBackup, setPrivateKeyBackup] = useState<User["e2eePrivateKeyBackup"]>();
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
   const publicKeyCacheRef = useRef<Record<string, string>>({});
   const knownPeerKeysRef = useRef<Record<string, Set<string>>>({});
+  const e2eeEnabled = hasLocalPrivateKey && Boolean(peerPublicKey);
 
   const rememberPeerPublicKey = useCallback((uid: string, key: string) => {
     const normalized = key.trim();
@@ -125,7 +137,9 @@ export function useDirectMessages(conversationId: string) {
   useEffect(() => {
     if (!useFirebase || !user) {
       setE2eeReady(false);
-      setE2eeEnabled(false);
+      setHasLocalPrivateKey(false);
+      setE2eeActionRequired(null);
+      setPrivateKeyBackup(undefined);
       setPeerPublicKey("");
       setPeerId("");
       return;
@@ -133,37 +147,70 @@ export function useDirectMessages(conversationId: string) {
     let cancelled = false;
     const init = async () => {
       try {
-        const { publicKey } = await ensureLocalE2EEKeyPair(user.uid);
-        publicKeyCacheRef.current[user.uid] = publicKey;
-        rememberPeerPublicKey(user.uid, publicKey);
         const me = await getUser(user.uid);
-        if (!me?.e2eePublicKey || me.e2eePublicKey !== publicKey) {
-          await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey });
+        if (cancelled) return;
+
+        let localPublicKey = "";
+        const hasLocalKeyMaterial = hasLocalE2EEKeyPair(user.uid);
+        if (hasLocalKeyMaterial) {
+          const local = await ensureLocalE2EEKeyPair(user.uid, { allowGenerate: false });
+          localPublicKey = local?.publicKey || "";
+        }
+
+        if (!localPublicKey && !me?.e2eePublicKey && !me?.e2eePrivateKeyBackup) {
+          const generated = await ensureLocalE2EEKeyPair(user.uid, { allowGenerate: true });
+          localPublicKey = generated?.publicKey || "";
+        }
+
+        if (localPublicKey) {
+          publicKeyCacheRef.current[user.uid] = localPublicKey;
+          rememberPeerPublicKey(user.uid, localPublicKey);
+          if (!me?.e2eePublicKey || me.e2eePublicKey !== localPublicKey) {
+            await createOrUpdateUser(user.uid, { e2eePublicKey: localPublicKey }).catch(() => {});
+          }
+        }
+
+        const nextHasLocalPrivateKey = Boolean(localPublicKey);
+        let nextAction: E2EEActionRequired | null = null;
+        if (nextHasLocalPrivateKey) {
+          if (!me?.e2eePrivateKeyBackup) {
+            nextAction = "setup-backup";
+          }
+        } else if (me?.e2eePrivateKeyBackup) {
+          nextAction = "unlock";
+        } else if (me?.e2eePublicKey) {
+          nextAction = "missing-key";
         }
 
         const convo = await getConversation(conversationId);
         const nextPeerId = convo?.participants.find((id) => id !== user.uid);
         if (!nextPeerId) {
           if (!cancelled) {
+            setHasLocalPrivateKey(nextHasLocalPrivateKey);
+            setPrivateKeyBackup(me?.e2eePrivateKeyBackup);
+            setE2eeActionRequired(nextAction);
             setPeerId("");
             setPeerPublicKey("");
-            setE2eeEnabled(false);
           }
           return;
         }
 
         const peerKey = await readPublicKeyForUser(nextPeerId);
         if (!cancelled) {
+          setHasLocalPrivateKey(nextHasLocalPrivateKey);
+          setPrivateKeyBackup(me?.e2eePrivateKeyBackup);
+          setE2eeActionRequired(nextAction);
           setPeerId(nextPeerId);
           if (peerKey) rememberPeerPublicKey(nextPeerId, peerKey);
           setPeerPublicKey(peerKey || "");
-          setE2eeEnabled(!!peerKey);
         }
       } catch {
         if (!cancelled) {
+          setHasLocalPrivateKey(false);
+          setPrivateKeyBackup(undefined);
+          setE2eeActionRequired(null);
           setPeerId("");
           setPeerPublicKey("");
-          setE2eeEnabled(false);
         }
       } finally {
         if (!cancelled) setE2eeReady(true);
@@ -176,6 +223,58 @@ export function useDirectMessages(conversationId: string) {
       cancelled = true;
     };
   }, [useFirebase, user, conversationId, readPublicKeyForUser, rememberPeerPublicKey]);
+
+  const unlockEncryptedMessages = useCallback(
+    async (passphrase: string) => {
+      if (!useFirebase || !user) {
+        throw new Error("Sign in is required.");
+      }
+
+      const me = await getUser(user.uid);
+      const backup = me?.e2eePrivateKeyBackup || privateKeyBackup;
+      if (!backup) {
+        throw new Error("No encrypted key backup was found for this account.");
+      }
+
+      const { publicKey } = await restoreLocalE2EEKeyPairFromBackup(user.uid, backup, passphrase);
+      publicKeyCacheRef.current[user.uid] = publicKey;
+      rememberPeerPublicKey(user.uid, publicKey);
+      if (!me?.e2eePublicKey || me.e2eePublicKey !== publicKey) {
+        await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey });
+      }
+
+      setPrivateKeyBackup(backup);
+      setHasLocalPrivateKey(true);
+      setE2eeActionRequired(null);
+    },
+    [useFirebase, user, privateKeyBackup, rememberPeerPublicKey]
+  );
+
+  const setupEncryptedBackup = useCallback(
+    async (passphrase: string) => {
+      if (!useFirebase || !user) {
+        throw new Error("Sign in is required.");
+      }
+
+      const me = await getUser(user.uid);
+      const { publicKey, backup } = await createEncryptedPrivateKeyBackup(
+        user.uid,
+        passphrase,
+        me?.e2eePrivateKeyBackup || privateKeyBackup
+      );
+      await createOrUpdateUser(user.uid, {
+        e2eePublicKey: publicKey,
+        e2eePrivateKeyBackup: backup,
+      });
+
+      publicKeyCacheRef.current[user.uid] = publicKey;
+      rememberPeerPublicKey(user.uid, publicKey);
+      setPrivateKeyBackup(backup);
+      setHasLocalPrivateKey(true);
+      setE2eeActionRequired(null);
+    },
+    [useFirebase, user, privateKeyBackup, rememberPeerPublicKey]
+  );
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {
@@ -208,6 +307,19 @@ export function useDirectMessages(conversationId: string) {
       const decrypted = await Promise.all(
         incoming.map(async (msg) => {
           if (!msg.encrypted || !msg.ciphertext || !msg.iv) return msg;
+
+          if (!hasLocalPrivateKey) {
+            const lockedContent = e2eeActionRequired === "unlock"
+              ? "Locked encrypted message"
+              : e2eeActionRequired === "missing-key"
+              ? "Encrypted message (key unavailable on this device)"
+              : "Encrypted message";
+            return {
+              ...msg,
+              content: lockedContent,
+              decryptError: true,
+            };
+          }
 
           const ownPublicKeyHint = msg.senderId === user.uid ? msg.senderPublicKey : msg.recipientPublicKey;
           const peerKeyCandidates = msg.senderId === user.uid
@@ -272,6 +384,8 @@ export function useDirectMessages(conversationId: string) {
     user,
     peerId,
     peerPublicKey,
+    hasLocalPrivateKey,
+    e2eeActionRequired,
     getKnownPeerPublicKeys,
     rememberPeerPublicKey,
     readPublicKeyForUser,
@@ -313,7 +427,20 @@ export function useDirectMessages(conversationId: string) {
           }
         | undefined;
 
-      if (rawContent && e2eeEnabled && peerPublicKey) {
+      const shouldEncryptText = Boolean(rawContent && peerPublicKey);
+      if (shouldEncryptText) {
+        if (!e2eeReady) {
+          throw new Error("Encryption is still initializing.");
+        }
+        if (!hasLocalPrivateKey) {
+          if (e2eeActionRequired === "unlock") {
+            throw new Error("Unlock your encrypted key backup before sending messages.");
+          }
+          if (e2eeActionRequired === "missing-key") {
+            throw new Error("This device is missing your encryption key.");
+          }
+          throw new Error("Encryption keys are unavailable on this device.");
+        }
         const encrypted = await encryptForPeer(user.uid, peerPublicKey, rawContent);
         encryptedPayload = {
           ...encrypted,
@@ -329,14 +456,25 @@ export function useDirectMessages(conversationId: string) {
         previewText: rawContent || (attachmentUrl ? "Sent an image" : "Encrypted message"),
       });
     },
-    [useFirebase, user, conversationId, e2eeEnabled, peerPublicKey]
+    [
+      useFirebase,
+      user,
+      conversationId,
+      peerPublicKey,
+      e2eeReady,
+      hasLocalPrivateKey,
+      e2eeActionRequired,
+    ]
   );
 
   return {
     messages,
     loading,
     sendMessage: sendMsg,
+    unlockEncryptedMessages,
+    setupEncryptedBackup,
     e2eeReady,
     e2eeEnabled,
+    e2eeActionRequired,
   };
 }
