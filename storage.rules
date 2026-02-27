@@ -23,16 +23,16 @@ service firebase.storage {
       allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
     }
 
-    match /posts/{all=**} {
-      allow write: if isAuth() && isImageUpload();
+    match /posts/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
     }
 
-    match /cars/{all=**} {
-      allow write: if isAuth() && isImageUpload();
+    match /cars/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
     }
 
-    match /messages/{all=**} {
-      allow write: if isAuth() && isImageUpload();
+    match /messages/{conversationId}/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
     }
   }
 }

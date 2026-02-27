@@ -404,7 +404,27 @@ function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): Ca
   };
 }
 
-function mapUser(doc: { id: string; data: () => DocumentData | undefined }): User {
+function mapUserPublic(doc: { id: string; data: () => DocumentData | undefined }): User {
+  const data = doc.data() || {};
+  return {
+    uid: doc.id,
+    displayName: String(data.displayName || ""),
+    email: "", // Hide email for public
+    photoURL: String(data.photoURL || ""),
+    bannerURL: String(data.bannerURL || ""),
+    bio: String(data.bio || ""),
+    location: String(data.location || ""),
+    joinedAt: toDate(data.joinedAt),
+    carsCount: typeof data.carsCount === "number" ? data.carsCount : 0,
+    followersCount: typeof data.followersCount === "number" ? data.followersCount : 0,
+    followingCount: typeof data.followingCount === "number" ? data.followingCount : 0,
+    displayCar: normalizeDisplayCar(data.displayCar) || undefined,
+    e2eePublicKey: optionalString(data.e2eePublicKey, 8192),
+    e2eePrivateKeyBackup: undefined, // Hide private key backup for public
+  };
+}
+
+function mapUserPrivate(doc: { id: string; data: () => DocumentData | undefined }): User {
   const data = doc.data() || {};
   const e2eePrivateKeyBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup);
   return {
@@ -1167,18 +1187,26 @@ async function opListEventAttendees(
   return { attendees };
 }
 
-async function opGetUser(db: Firestore, payload: RecordValue): Promise<{ user: User | null }> {
+async function opGetUser(
+  db: Firestore,
+  payload: RecordValue,
+  authUid: string
+): Promise<{ user: User | null }> {
   const uid = requireDocId(payload.uid, "uid");
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) {
     return { user: null };
   }
-  return { user: mapUser(snap) };
+  // Only return full private data if the requesting user is the owner
+  if (authUid === uid) {
+    return { user: mapUserPrivate(snap) };
+  }
+  return { user: mapUserPublic(snap) };
 }
 
 async function opGetAllUsers(db: Firestore): Promise<{ users: User[] }> {
   const snap = await db.collection("users").get();
-  return { users: snap.docs.map(mapUser) };
+  return { users: snap.docs.map(mapUserPublic) };
 }
 
 async function opListUsers(db: Firestore): Promise<{ users: User[] }> {
@@ -2394,7 +2422,7 @@ export async function runDbOperation(params: {
     case "listEventAttendees":
       return opListEventAttendees(db, payloadObj);
     case "getUser":
-      return opGetUser(db, payloadObj);
+      return opGetUser(db, payloadObj, authUid);
     case "getAllUsers":
       return opGetAllUsers(db);
     case "listUsers":
