@@ -50,8 +50,18 @@ let lastPruneAt = 0;
 function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
+    // In many hosting environments (Vercel, AWS, etc.), the first IP in the list is the client IP.
+    // However, if there are multiple proxies, we might want to trust the last one (closest to us) if we knew the trusted proxy list.
+    // Without specific trusted proxy configuration, taking the first one is the standard approach for identifying the original client.
     return forwarded.split(",")[0]?.trim() || "unknown";
   }
+
+  // Fallback to other headers if available, or 'unknown'
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) {
+    return realIp.trim();
+  }
+
   return "unknown";
 }
 

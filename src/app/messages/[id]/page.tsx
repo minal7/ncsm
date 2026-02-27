@@ -478,7 +478,7 @@ export default function ConversationPage() {
     setSendingImage(true);
     setComposerError("");
     try {
-      const url = await upload(file, `messages/${convId}`);
+      const url = await upload(file, `messages/${convId}/${user?.uid || "unknown"}`);
       await sendMessage({ attachmentUrl: url, attachmentType: "image" });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to upload image.";
