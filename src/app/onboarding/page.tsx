@@ -222,18 +222,18 @@ export default function OnboardingPage() {
                 <h2 className="text-[17px] font-bold text-text-primary mb-2">You&apos;re all set!</h2>
                 <p className="text-[13px] text-text-muted mb-6">Here&apos;s a preview of your profile</p>
 
-                <div className="bg-surface-hover border border-border rounded-2xl p-5 mb-6 text-left">
+                <div className="bg-surface-hover rounded-2xl shadow-subtle p-5 mb-6 text-left">
                   <div className="flex items-center gap-4">
                     <img
                       src={avatarPreview || "https://api.dicebear.com/9.x/avataaars/svg?seed=New"}
                       alt="Avatar"
-                      className="w-16 h-16 rounded-full object-cover border-2 border-border"
+                      className="w-16 h-16 rounded-full object-cover shadow-subtle"
                     />
                     <div>
                       <h3 className="font-bold text-text-primary">{displayName || "User"}</h3>
-                      {bio && <p className="text-xs text-text-secondary mt-0.5 line-clamp-2">{bio}</p>}
+                      {bio && <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">{bio}</p>}
                       {location && (
-                        <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
+                        <p className="text-[11px] text-text-muted mt-1 flex items-center gap-1">
                           <MapPin className="w-3 h-3" />{location}
                         </p>
                       )}
