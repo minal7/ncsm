@@ -241,10 +241,10 @@ export default function OnboardingPage() {
                   </div>
                 </div>
 
-                <p className="text-xs text-text-muted mb-6">You can always edit your profile later from the Profile page.</p>
+                <p className="text-[11px] text-text-muted mb-6">You can always edit your profile later from the Profile page.</p>
 
                 <button onClick={handleComplete} disabled={saving || uploading}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors">
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors">
                   {saving || uploading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -257,7 +257,7 @@ export default function OnboardingPage() {
                   )}
                 </button>
 
-                <button onClick={() => setStep(2)} className="w-full mt-2 py-2 text-sm text-text-muted hover:text-text-secondary transition-colors">
+                <button onClick={() => setStep(2)} className="w-full mt-2 py-2 text-[13px] text-text-muted hover:text-text-secondary transition-colors">
                   Go back and edit
                 </button>
               </div>
