@@ -607,21 +607,21 @@ export default function CarDetailPage() {
                   )}
                 </div>
               </Link>
-              {owner.bio && <p className="text-xs text-text-secondary mb-3">{owner.bio}</p>}
+              {owner.bio && <p className="text-[11px] text-text-secondary mb-3">{owner.bio}</p>}
               <div className="flex gap-4 mb-3 text-center">
-                <div><div className="text-sm font-bold text-text-primary">{ownerCarsCount}</div><div className="text-[10px] text-text-muted">Cars</div></div>
-                <div><div className="text-sm font-bold text-text-primary">{ownerProfile.loading ? "..." : ownerFollowersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
+                <div><div className="text-[13px] font-bold text-text-primary">{ownerCarsCount}</div><div className="text-[10px] text-text-muted">Cars</div></div>
+                <div><div className="text-[13px] font-bold text-text-primary">{ownerProfile.loading ? "..." : ownerFollowersCount.toLocaleString()}</div><div className="text-[10px] text-text-muted">Followers</div></div>
               </div>
               <div className="flex gap-2">
-                <Link href={`/user/${owner.uid}`} className="flex-1 py-2 text-center bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">
+                <Link href={`/user/${owner.uid}`} className="flex-1 py-2 text-center bg-surface-hover shadow-subtle rounded-full text-[11px] font-medium text-text-secondary hover:bg-border transition-colors">
                   View Profile
                 </Link>
                 <button
                   onClick={ownerProfile.toggleFollow}
                   disabled={ownerProfile.followBusy}
-                  className={`flex items-center justify-center gap-1 flex-1 py-2 rounded-xl text-xs font-medium transition-colors ${
+                  className={`flex items-center justify-center gap-1 flex-1 py-2 rounded-full text-[11px] font-medium transition-colors ${
                     ownerProfile.isFollowing
-                      ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger"
+                      ? "bg-surface-hover shadow-subtle text-text-secondary hover:bg-danger/10 hover:text-danger"
                       : "bg-primary text-white hover:bg-primary-hover"
                   } disabled:opacity-60`}
                 >
@@ -641,7 +641,7 @@ export default function CarDetailPage() {
                   <Link key={otherCar.id} href={`/garage/${otherCar.id}`} className="flex items-center gap-3 p-2 rounded-xl hover:bg-surface-hover transition-colors">
                     <img src={otherCar.images?.[0] ?? "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=400&q=80"} alt={`${otherCar.year} ${otherCar.make} ${otherCar.model}`} className="w-16 h-12 rounded-lg object-cover" />
                     <div>
-                      <div className="text-sm font-medium text-text-primary">{otherCar.year} {otherCar.make} {otherCar.model}</div>
+                      <div className="text-[13px] font-medium text-text-primary">{otherCar.year} {otherCar.make} {otherCar.model}</div>
                       {otherCar.specs?.horsepower && <div className="text-[11px] text-text-muted">{otherCar.specs.horsepower} HP</div>}
                     </div>
                   </Link>
@@ -652,7 +652,7 @@ export default function CarDetailPage() {
 
           <div className="bg-surface rounded-2xl shadow-subtle p-5">
             <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-2">Added to Garage</h3>
-            <p className="text-sm text-text-primary">{format(car.createdAt, "MMMM d, yyyy")}</p>
+            <p className="text-[13px] text-text-primary">{format(car.createdAt, "MMMM d, yyyy")}</p>
           </div>
         </div>
       </div>

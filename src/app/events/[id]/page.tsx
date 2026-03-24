@@ -413,7 +413,7 @@ export default function EventDetailPage() {
               <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-3">People Going</h3>
               {attendeesLoading ? (
                 <div className="flex items-center gap-2 text-[13px] text-text-muted">
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
                   Loading attendees...
                 </div>
               ) : attendees.length > 0 ? (
@@ -444,7 +444,7 @@ export default function EventDetailPage() {
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setShowRSVP(false)}>
           <div className="bg-surface rounded-2xl shadow-subtle w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-border">
-              <h2 className="text-lg font-bold text-text-primary">RSVP to Event</h2>
+              <h2 className="text-[17px] font-bold text-text-primary">RSVP to Event</h2>
               <button onClick={() => setShowRSVP(false)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors"><X className="w-5 h-5 text-text-muted" /></button>
             </div>
 
@@ -473,7 +473,7 @@ export default function EventDetailPage() {
 
                   {carsLoading ? (
                     <div className="flex items-center gap-2 text-[13px] text-text-muted">
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
                       Loading your cars...
                     </div>
                   ) : myCars.length > 0 ? (

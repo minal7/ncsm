@@ -86,7 +86,7 @@ export default function OnboardingPage() {
   return (
     <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
       <div className="w-full max-w-lg">
-        <div className="bg-surface border border-border rounded-2xl overflow-hidden animate-slide-up">
+        <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden animate-slide-up">
           {/* Progress */}
           <div className="flex gap-1 p-4 pb-0">
             {[1, 2, 3].map((s) => (
@@ -100,8 +100,8 @@ export default function OnboardingPage() {
                 <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center mb-4">
                   <Car className="w-8 h-8 text-white" />
                 </div>
-                <h1 className="text-2xl font-bold text-text-primary mb-2">Welcome to NCSM!</h1>
-                <p className="text-sm text-text-muted mb-8">
+                <h1 className="text-[28px] font-bold tracking-tight text-text-primary mb-2">Welcome to NCSM!</h1>
+                <p className="text-[13px] text-text-muted mb-8">
                   Let&apos;s set up your profile so other car enthusiasts can find and connect with you.
                 </p>
 
@@ -110,7 +110,7 @@ export default function OnboardingPage() {
                     <img
                       src={avatarPreview || "https://api.dicebear.com/9.x/avataaars/svg?seed=New"}
                       alt="Your avatar"
-                      className="w-28 h-28 rounded-full object-cover border-4 border-border"
+                      className="w-28 h-28 rounded-full object-cover border-4 border-border shadow-subtle"
                     />
                     <input ref={avatarInputRef} type="file" accept="image/*" onChange={handleAvatarSelect} className="hidden" />
                     <button onClick={() => avatarInputRef.current?.click()}
@@ -118,12 +118,12 @@ export default function OnboardingPage() {
                       <Camera className="w-4 h-4" />
                     </button>
                   </div>
-                  <p className="text-xs text-text-muted">Tap the camera icon to change your photo</p>
+                  <p className="text-[11px] text-text-muted">Tap the camera icon to change your photo</p>
                 </div>
 
                 <div className="text-left space-y-4">
                   <div>
-                    <label className="text-sm font-medium text-text-primary mb-1.5 block">Display Name</label>
+                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block">Display Name</label>
                     {suggestedNames.length > 0 && (
                       <div className="flex flex-wrap gap-2 mb-2">
                         {suggestedNames.map((name) => (
@@ -131,7 +131,7 @@ export default function OnboardingPage() {
                             key={name}
                             type="button"
                             onClick={() => setDisplayName(name)}
-                            className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-medium border transition-colors ${
                               displayName === name
                                 ? "bg-primary text-white border-primary"
                                 : "bg-surface-hover text-text-secondary border-border hover:bg-border"
@@ -147,17 +147,17 @@ export default function OnboardingPage() {
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="What should people call you?"
-                      className="w-full bg-surface-hover border border-border rounded-xl px-4 py-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
+                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
                 </div>
 
                 <div className="flex gap-3 mt-8">
-                  <button onClick={handleSkip} className="flex-1 py-3 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors">
+                  <button onClick={handleSkip} className="flex-1 py-3 bg-surface-hover border-none shadow-subtle rounded-xl text-[13px] font-medium text-text-secondary hover:bg-border transition-colors">
                     Skip for now
                   </button>
                   <button onClick={() => setStep(2)} disabled={!displayName.trim()}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
+                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
                     Next <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -171,8 +171,8 @@ export default function OnboardingPage() {
                     <FileText className="w-5 h-5 text-secondary" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-text-primary">Tell us about you</h2>
-                    <p className="text-xs text-text-muted">Help others know what you&apos;re into</p>
+                    <h2 className="text-[17px] font-bold text-text-primary">Tell us about you</h2>
+                    <p className="text-[11px] text-text-muted">Help others know what you&apos;re into</p>
                   </div>
                 </div>
 
@@ -197,7 +197,7 @@ export default function OnboardingPage() {
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
                       placeholder="e.g. Los Angeles, CA"
-                      className="w-full bg-surface-hover border border-border rounded-xl px-4 py-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
+                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
                 </div>
