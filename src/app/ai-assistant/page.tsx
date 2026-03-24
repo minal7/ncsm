@@ -69,6 +69,10 @@ export default function AIAssistantPage() {
         }),
       });
 
+      if (!response.ok) {
+        throw new Error("API request failed");
+      }
+
       const data = await response.json();
 
       const assistantMessage: ChatMessage = {

@@ -270,17 +270,59 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 22. **HP and mileage allowed negative values** (`src/components/garage/AddCarModal.tsx`)
     - Now has min=0 constraint; HP also capped at max=10000
 
+### Backend Security Fixes
+
+23. **Seed endpoint had no protection** (`src/app/api/seed/route.ts`)
+    - Any anonymous user could wipe and reseed the entire database
+    - Now blocked in production (`NODE_ENV === "production"`)
+
+24. **Seed endpoint leaked internal error details** (`src/app/api/seed/route.ts`)
+    - `details: String(error)` could expose stack traces
+    - Removed internal details from error response
+
+25. **Gemini API prompt injection via role field** (`src/app/api/gemini/route.ts`)
+    - User-supplied `role` field was interpolated directly into the prompt
+    - Now sanitized to only allow "User" or "Assistant" roles
+
+26. **Gemini API returned 200 on errors** (`src/app/api/gemini/route.ts`)
+    - Missing API key and server errors both returned HTTP 200
+    - Now returns 503 for missing config and 500 for server errors
+
+27. **AI assistant didn't check response status** (`src/app/ai-assistant/page.tsx`)
+    - `response.ok` was never checked before parsing JSON
+    - Now throws on non-200 responses to trigger error handling
+
 ---
 
-## Known Issues (Not Fixed - Low Priority)
+## Known Issues (Not Fixed - Require Architectural Changes)
 
-1. **Notification/privacy settings not persisted** - Toggle switches in settings page are local state only, reset on page refresh. Requires backend schema changes to persist.
+### Backend / Data Integrity
+1. **Notification/privacy settings not persisted** - Toggle switches in settings page are local state only, reset on page refresh. Requires backend schema changes.
 
-2. **Feed loads all posts** - `usePosts` subscribes to entire posts collection. For post detail page, this means loading all posts to find one. Should ideally have a `getPost(id)` single-document fetch.
+2. **Follow counts never maintained** - `opToggleFollow` creates/deletes follow docs but never updates `followersCount`/`followingCount` on user documents. Counts computed from scratch each time.
 
-3. **Duplicate user subscriptions** - `useComments` and `usePosts` each subscribe to all users independently, doubling Firestore reads.
+3. **`opToggleFollow` / `opToggleBookmark` race conditions** - Check-then-write without transactions. Concurrent requests can create duplicates or miss deletes.
 
-4. **Floating-point feed ranking tiebreakers** - Trending sort tiebreakers are effectively dead code since float scores rarely match exactly.
+4. **`opGetOrCreateConversation` can create duplicate conversations** - Check-then-create is not transactional. Two concurrent calls between same users can create two separate conversation documents.
+
+5. **`opMarkAllNotificationsRead` can exceed Firestore batch limit** - Single batch commit with no 500-operation limit. Users with 500+ unread notifications will hit Firestore limits.
+
+6. **Gemini API endpoint has no authentication** - Any anonymous caller can consume Gemini API quota. Should require auth token.
+
+7. **`opSyncUserProfileReferences` overwrites post carTag** - When user changes display car flair, it overwrites `carTag` on all their posts. Post's `carTag` should represent the car the post is about, not author flair.
+
+8. **`opListUsers` / `opGetAllUsers` expose sensitive fields** - Returns `e2eePublicKey` and `e2eePrivateKeyBackup` to any authenticated user. Should filter sensitive fields.
+
+9. **No pagination on large collections** - `opListCars`, `opListEvents`, `opListComments`, `opGetFollowCounts` all fetch entire collections without limits.
+
+10. **In-memory rate limiting doesn't work across serverless instances** - Rate limit map is per-process. Each cold start gets its own empty map.
+
+### Frontend
+11. **Feed loads all posts** - `usePosts` subscribes to entire posts collection. Should have single-document fetch for detail pages.
+
+12. **Duplicate user subscriptions** - `useComments` and `usePosts` each subscribe to all users independently, doubling Firestore reads.
+
+13. **Floating-point feed ranking tiebreakers** - Trending sort tiebreakers are effectively dead code since float scores rarely match exactly.
 
 ---
 
