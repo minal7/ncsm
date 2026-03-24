@@ -178,18 +178,18 @@ export default function OnboardingPage() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="text-sm font-medium text-text-primary mb-1.5 block">Bio</label>
+                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block">Bio</label>
                     <textarea
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       placeholder="e.g. JDM enthusiast, weekend track warrior, Supra owner..."
                       rows={3}
-                      className="w-full bg-surface-hover border border-border rounded-xl px-4 py-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
+                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
                     />
                   </div>
 
                   <div>
-                    <label className="text-sm font-medium text-text-primary mb-1.5 block flex items-center gap-1.5">
+                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5" /> Location
                     </label>
                     <input
@@ -203,11 +203,11 @@ export default function OnboardingPage() {
                 </div>
 
                 <div className="flex gap-3 mt-8">
-                  <button onClick={() => setStep(1)} className="flex-1 py-3 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors">
+                  <button onClick={() => setStep(1)} className="flex-1 py-3 bg-surface-hover border-none shadow-subtle rounded-xl text-[13px] font-medium text-text-secondary hover:bg-border transition-colors">
                     Back
                   </button>
                   <button onClick={() => setStep(3)}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors">
+                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover transition-colors">
                     Next <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -219,8 +219,8 @@ export default function OnboardingPage() {
                 <div className="w-16 h-16 mx-auto rounded-full bg-success/10 flex items-center justify-center mb-4">
                   <CheckCircle2 className="w-8 h-8 text-success" />
                 </div>
-                <h2 className="text-lg font-bold text-text-primary mb-2">You&apos;re all set!</h2>
-                <p className="text-sm text-text-muted mb-6">Here&apos;s a preview of your profile</p>
+                <h2 className="text-[17px] font-bold text-text-primary mb-2">You&apos;re all set!</h2>
+                <p className="text-[13px] text-text-muted mb-6">Here&apos;s a preview of your profile</p>
 
                 <div className="bg-surface-hover border border-border rounded-2xl p-5 mb-6 text-left">
                   <div className="flex items-center gap-4">
