@@ -24,29 +24,29 @@ export default function FeedPage() {
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text-primary">Feed</h1>
-        <p className="text-sm text-text-muted mt-1">See what the community is sharing</p>
+      <div className="mb-8">
+        <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Feed</h1>
+        <p className="text-[14px] text-text-muted mt-1">See what the community is sharing</p>
       </div>
 
       <CreatePost onPost={addPost} />
 
-      <div className="flex items-center gap-1 mb-6 bg-surface border border-border rounded-xl p-1">
+      <div className="flex items-center gap-1 mb-8 bg-surface rounded-xl p-1 shadow-subtle">
         {([
           { key: "trending" as const, label: "Trending", icon: TrendingUp },
           { key: "latest" as const, label: "Latest", icon: Clock },
           { key: "hot" as const, label: "Hot", icon: Flame },
         ]).map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setFilter(key)}
-            className={`flex items-center gap-1.5 flex-1 justify-center py-2 px-3 rounded-lg text-sm font-medium transition-all ${filter === key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
-            <Icon className="w-4 h-4" />{label}
+            className={`flex items-center gap-1.5 flex-1 justify-center py-2 px-3 rounded-lg text-[13px] font-medium transition-all duration-300 ${filter === key ? "bg-text-primary text-surface shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
+            <Icon className="w-3.5 h-3.5" />{label}
           </button>
         ))}
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <div className="flex justify-center py-16">
+          <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       ) : (
         <div className="space-y-4">
@@ -64,12 +64,12 @@ export default function FeedPage() {
       )}
 
       {!loading && hasMore && (
-        <div className="text-center mt-8">
+        <div className="text-center mt-10">
           <button
             onClick={() => setVisibleCount((c) => c + POSTS_PER_PAGE)}
-            className="px-6 py-2.5 bg-surface border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-surface-hover transition-colors"
+            className="px-6 py-2.5 bg-surface rounded-full text-[13px] font-medium text-text-secondary shadow-subtle hover:shadow-elevated transition-all duration-300"
           >
-            Load More Posts
+            Load More
           </button>
         </div>
       )}

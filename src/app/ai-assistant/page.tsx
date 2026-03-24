@@ -26,7 +26,7 @@ export default function AIAssistantPage() {
     {
       role: "assistant",
       content:
-        "Hey there, gearhead! I'm your AI car assistant powered by Gemini. I can help you with car identification, modification advice, buying tips, maintenance questions, or just chat about cars. What's on your mind? 🏎️",
+        "Hey there, gearhead! I'm your AI car assistant powered by Gemini. I can help you with car identification, modification advice, buying tips, maintenance questions, or just chat about cars. What's on your mind?",
       timestamp: new Date(),
     },
   ]);
@@ -108,7 +108,7 @@ export default function AIAssistantPage() {
       {
         role: "assistant",
         content:
-          "Chat cleared! What would you like to know about cars? 🚗",
+          "Chat cleared! What would you like to know about cars?",
         timestamp: new Date(),
       },
     ]);
@@ -116,32 +116,30 @@ export default function AIAssistantPage() {
 
   return (
     <div className="max-w-3xl mx-auto flex flex-col h-[calc(100vh-180px)] md:h-[calc(100vh-120px)]">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4 shrink-0">
+      <div className="flex items-center justify-between mb-6 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-gradient-to-br from-primary to-secondary rounded-xl">
-            <Sparkles className="w-6 h-6 text-white" />
+          <div className="p-2.5 bg-gradient-to-br from-primary to-accent rounded-[14px] shadow-elevated">
+            <Sparkles className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-text-primary">
+            <h1 className="text-[20px] font-bold tracking-tight text-text-primary">
               AI Car Assistant
             </h1>
-            <p className="text-xs text-text-muted">
+            <p className="text-[11px] text-text-muted">
               Powered by Google Gemini
             </p>
           </div>
         </div>
         <button
           onClick={clearChat}
-          className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-danger transition-colors"
+          className="p-2 rounded-full hover:bg-surface-hover text-text-muted hover:text-danger transition-colors"
           title="Clear chat"
         >
           <Trash2 className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-2">
+      <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-1">
         {messages.map((message, index) => (
           <div
             key={index}
@@ -152,21 +150,21 @@ export default function AIAssistantPage() {
             <div
               className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                 message.role === "assistant"
-                  ? "bg-gradient-to-br from-primary to-secondary"
-                  : "bg-gradient-to-br from-accent to-warning"
+                  ? "bg-gradient-to-br from-primary to-accent"
+                  : "bg-surface-hover"
               }`}
             >
               {message.role === "assistant" ? (
                 <Bot className="w-4 h-4 text-white" />
               ) : (
-                <User className="w-4 h-4 text-white" />
+                <User className="w-4 h-4 text-text-secondary" />
               )}
             </div>
             <div
-              className={`max-w-[80%] px-4 py-3 rounded-2xl text-sm leading-relaxed ${
+              className={`max-w-[80%] px-4 py-3 rounded-2xl text-[14px] leading-relaxed ${
                 message.role === "user"
-                  ? "bg-primary text-white rounded-tr-sm"
-                  : "bg-surface border border-border text-text-primary rounded-tl-sm"
+                  ? "bg-primary text-white rounded-tr-md"
+                  : "bg-surface shadow-subtle text-text-primary rounded-tl-md"
               }`}
             >
               <div className="whitespace-pre-wrap">{message.content}</div>
@@ -176,14 +174,14 @@ export default function AIAssistantPage() {
 
         {isLoading && (
           <div className="flex gap-3 animate-fade-in">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
               <Bot className="w-4 h-4 text-white" />
             </div>
-            <div className="bg-surface border border-border rounded-2xl rounded-tl-sm px-4 py-3">
-              <div className="flex gap-1">
-                <div className="w-2 h-2 bg-text-muted rounded-full animate-bounce" />
-                <div className="w-2 h-2 bg-text-muted rounded-full animate-bounce [animation-delay:0.2s]" />
-                <div className="w-2 h-2 bg-text-muted rounded-full animate-bounce [animation-delay:0.4s]" />
+            <div className="bg-surface shadow-subtle rounded-2xl rounded-tl-md px-4 py-3">
+              <div className="flex gap-1.5">
+                <div className="w-1.5 h-1.5 bg-text-muted rounded-full animate-bounce" />
+                <div className="w-1.5 h-1.5 bg-text-muted rounded-full animate-bounce [animation-delay:0.2s]" />
+                <div className="w-1.5 h-1.5 bg-text-muted rounded-full animate-bounce [animation-delay:0.4s]" />
               </div>
             </div>
           </div>
@@ -192,10 +190,9 @@ export default function AIAssistantPage() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Suggestions */}
       {messages.length <= 1 && (
         <div className="mb-4 shrink-0">
-          <div className="flex items-center gap-1.5 mb-2 text-xs text-text-muted">
+          <div className="flex items-center gap-1.5 mb-2.5 text-[11px] text-text-muted">
             <Lightbulb className="w-3.5 h-3.5" />
             Try asking:
           </div>
@@ -204,7 +201,7 @@ export default function AIAssistantPage() {
               <button
                 key={q}
                 onClick={() => handleSuggestion(q)}
-                className="px-3 py-1.5 bg-surface border border-border rounded-full text-xs text-text-secondary hover:bg-surface-hover hover:border-primary/30 transition-all"
+                className="px-3 py-1.5 bg-surface rounded-full text-[12px] text-text-secondary shadow-subtle hover:shadow-elevated hover:text-text-primary transition-all"
               >
                 {q}
               </button>
@@ -213,9 +210,8 @@ export default function AIAssistantPage() {
         </div>
       )}
 
-      {/* Input */}
-      <div className="shrink-0 bg-surface border border-border rounded-2xl p-3 flex items-end gap-2">
-        <button onClick={() => alert("Car photo identification coming soon!")} className="p-2 rounded-xl hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0 mb-0.5" title="Identify car from photo">
+      <div className="shrink-0 bg-surface rounded-2xl p-3 shadow-elevated flex items-end gap-2">
+        <button onClick={() => alert("Car photo identification coming soon!")} className="p-2 rounded-full hover:bg-surface-hover text-text-muted hover:text-primary transition-colors shrink-0 mb-0.5" title="Identify car from photo">
           <Camera className="w-5 h-5" />
         </button>
         <textarea
@@ -224,13 +220,13 @@ export default function AIAssistantPage() {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Ask me anything about cars..."
-          className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[120px]"
+          className="flex-1 bg-transparent text-[14px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[120px]"
           rows={1}
         />
         <button
           onClick={handleSend}
           disabled={!input.trim() || isLoading}
-          className="p-2 rounded-xl bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0 mb-0.5"
+          className="p-2 rounded-full bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0 mb-0.5"
         >
           <Send className="w-4 h-4" />
         </button>

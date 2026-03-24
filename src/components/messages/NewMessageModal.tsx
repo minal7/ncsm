@@ -77,10 +77,10 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface border border-border rounded-2xl w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface shadow-float rounded-2xl w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-5 border-b border-border shrink-0">
-          <h2 className="text-lg font-bold text-text-primary">New Message</h2>
+          <h2 className="text-[17px] font-bold text-text-primary">New Message</h2>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
             <X className="w-5 h-5 text-text-muted" />
           </button>
@@ -90,7 +90,7 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
             <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search people..." autoFocus
-              className="w-full pl-10 pr-4 py-2.5 bg-surface-hover border border-border rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
+              className="w-full pl-10 pr-4 py-2.5 bg-surface-hover border-none rounded-xl text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -105,8 +105,8 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
                   className="flex items-center gap-3 w-full p-4 hover:bg-surface-hover transition-colors text-left">
                   <img src={user.photoURL} alt={user.displayName} className="w-10 h-10 rounded-full object-cover" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-text-primary truncate">{user.displayName}</p>
-                    <p className="text-xs text-text-muted truncate">{user.bio}</p>
+                    <p className="text-[13px] font-semibold text-text-primary truncate">{user.displayName}</p>
+                    <p className="text-[11px] text-text-muted truncate">{user.bio}</p>
                   </div>
                   <MessageCircle className="w-4 h-4 text-text-muted shrink-0" />
                 </button>
@@ -115,7 +115,7 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
           ) : (
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-text-muted mx-auto mb-2 opacity-30" />
-              <p className="text-sm text-text-muted">No users found</p>
+              <p className="text-[13px] text-text-muted">No users found</p>
             </div>
           )}
         </div>

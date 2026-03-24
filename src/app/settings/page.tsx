@@ -97,57 +97,54 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 bg-primary/10 rounded-xl"><Settings className="w-6 h-6 text-primary" /></div>
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Settings</h1>
-          <p className="text-sm text-text-muted">Manage your account and preferences</p>
-        </div>
+      <div className="mb-8">
+        <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Settings</h1>
+        <p className="text-[14px] text-text-muted mt-1">Manage your account and preferences</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6">
         <nav className="flex md:flex-col gap-1 overflow-x-auto pb-1 md:pb-0">
           {sections.map(({ key, label, icon: Icon }) => (
             <button key={key} onClick={() => setActiveSection(key)}
-              className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${activeSection === key ? "bg-primary text-white" : "text-text-secondary hover:bg-surface-hover"}`}>
-              <Icon className="w-4 h-4" />{label}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium whitespace-nowrap transition-all ${activeSection === key ? "bg-surface-hover text-text-primary" : "text-text-muted hover:bg-surface-hover hover:text-text-secondary"}`}>
+              <Icon className={`w-4 h-4 ${activeSection === key ? "text-primary" : ""}`} />{label}
             </button>
           ))}
           <div className="hidden md:block border-t border-border my-2" />
-          <button onClick={handleLogout} className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-medium text-danger hover:bg-danger/10 transition-colors whitespace-nowrap">
+          <button onClick={handleLogout} className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-danger hover:bg-danger/5 transition-colors whitespace-nowrap">
             <LogOut className="w-4 h-4" />Sign Out
           </button>
         </nav>
 
-        <div className="bg-surface border border-border rounded-2xl p-6">
+        <div className="bg-surface rounded-2xl p-6 shadow-subtle">
           {activeSection === "account" && (
             <div className="space-y-6">
-              <h2 className="text-lg font-semibold text-text-primary">Account</h2>
-              <div className="flex items-center gap-4 p-4 bg-surface-hover rounded-xl">
+              <h2 className="text-[17px] font-semibold text-text-primary">Account</h2>
+              <div className="flex items-center gap-4 p-4 bg-surface-hover rounded-2xl">
                 <img src={user?.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt="Avatar" className="w-14 h-14 rounded-full object-cover" />
                 <div>
-                  <p className="font-semibold text-text-primary">{user?.displayName || "Demo User"}</p>
-                  <p className="text-sm text-text-muted">{user?.email || "demo@ncsm.app"}</p>
+                  <p className="font-semibold text-[14px] text-text-primary">{user?.displayName || "Demo User"}</p>
+                  <p className="text-[12px] text-text-muted">{user?.email || "demo@ncsm.app"}</p>
                 </div>
-                <button onClick={() => router.push("/profile")} className="ml-auto px-3 py-1.5 bg-primary/10 text-primary rounded-lg text-xs font-medium hover:bg-primary/20 transition-colors">Edit Profile</button>
+                <button onClick={() => router.push("/profile")} className="ml-auto px-3.5 py-1.5 bg-primary/10 text-primary rounded-full text-[12px] font-medium hover:bg-primary/15 transition-colors">Edit Profile</button>
               </div>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-3 bg-surface-hover rounded-xl">
-                  <div className="flex items-center gap-2"><Globe className="w-4 h-4 text-text-muted" /><span className="text-sm text-text-primary">Language</span></div>
-                  <span className="text-sm text-text-muted">English</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between p-3.5 bg-surface-hover rounded-xl">
+                  <div className="flex items-center gap-2.5"><Globe className="w-4 h-4 text-text-muted" /><span className="text-[13px] text-text-primary">Language</span></div>
+                  <span className="text-[13px] text-text-muted">English</span>
                 </div>
                 {useFirebase && (
-                  <div className="flex items-center gap-3 p-3 bg-surface-hover rounded-xl">
+                  <div className="flex items-center gap-3 p-3.5 bg-surface-hover rounded-xl">
                     <Car className="w-4 h-4 text-text-muted shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <span className="text-sm text-text-primary block">Display car (flair)</span>
-                      <span className="text-xs text-text-muted">Shown next to your name on posts, comments, and interactions. Must be a car from your garage.</span>
+                      <span className="text-[13px] text-text-primary block">Display car (flair)</span>
+                      <span className="text-[11px] text-text-muted">Shown next to your name on posts and comments</span>
                     </div>
                     <select
                       value={displayCarId}
                       onChange={(e) => handleDisplayCarChange(e.target.value)}
                       disabled={displayCarSaving || carsLoading || userCars.length === 0}
-                      className="bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50 min-w-[140px]"
+                      className="bg-surface border border-border rounded-xl px-3 py-1.5 text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 min-w-[140px]"
                     >
                       <option value="">None</option>
                       {userCars.map((car) => (
@@ -157,39 +154,39 @@ export default function SettingsPage() {
                       ))}
                     </select>
                     {(displayCarSaving || carsLoading) && (
-                      <span className="text-xs text-text-muted">
-                        {carsLoading ? "Loading garage..." : "Saving…"}
+                      <span className="text-[11px] text-text-muted">
+                        {carsLoading ? "Loading garage..." : "Saving..."}
                       </span>
                     )}
                   </div>
                 )}
                 {useFirebase && !carsLoading && userCars.length === 0 && (
-                  <div className="p-3 bg-primary/5 border border-primary/20 rounded-xl">
-                    <p className="text-sm text-text-primary">Add a car to your garage to pick a flair.</p>
-                    <button onClick={() => router.push("/garage")} className="mt-2 text-xs font-medium text-primary hover:underline">
+                  <div className="p-3.5 bg-primary/5 rounded-xl">
+                    <p className="text-[13px] text-text-primary">Add a car to your garage to pick a flair.</p>
+                    <button onClick={() => router.push("/garage")} className="mt-1.5 text-[12px] font-medium text-primary hover:text-primary-hover transition-colors">
                       Go to Garage
                     </button>
                   </div>
                 )}
                 {isDemoMode && (
-                  <div className="p-3 bg-warning/10 border border-warning/20 rounded-xl">
-                    <p className="text-sm text-warning font-medium">Demo Mode Active</p>
-                    <p className="text-xs text-text-muted mt-0.5">Sign in with Google to enable all features</p>
+                  <div className="p-3.5 bg-warning/8 rounded-xl">
+                    <p className="text-[13px] text-warning font-medium">Demo Mode Active</p>
+                    <p className="text-[11px] text-text-muted mt-0.5">Sign in with Google to enable all features</p>
                   </div>
                 )}
               </div>
               <div className="pt-4 border-t border-border">
                 {!showDeleteConfirm ? (
-                  <button onClick={() => setShowDeleteConfirm(true)} className="flex items-center gap-2 text-sm text-danger hover:text-danger/80 transition-colors">
+                  <button onClick={() => setShowDeleteConfirm(true)} className="flex items-center gap-2 text-[13px] text-danger hover:text-danger/80 transition-colors">
                     <Trash2 className="w-4 h-4" /> Delete Account
                   </button>
                 ) : (
-                  <div className="p-4 bg-danger/5 border border-danger/20 rounded-xl animate-fade-in">
-                    <p className="text-sm text-text-primary font-medium mb-1">Are you sure?</p>
-                    <p className="text-xs text-text-muted mb-3">This will permanently delete your account and all data. This cannot be undone.</p>
+                  <div className="p-4 bg-danger/5 rounded-2xl animate-fade-in">
+                    <p className="text-[13px] text-text-primary font-medium mb-1">Are you sure?</p>
+                    <p className="text-[11px] text-text-muted mb-3">This will permanently delete your account and all data.</p>
                     <div className="flex gap-2">
-                      <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
-                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-lg text-xs font-medium hover:bg-danger/90 transition-colors">Delete Account</button>
+                      <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover rounded-xl text-[12px] font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
+                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-xl text-[12px] font-medium hover:bg-danger/90 transition-colors">Delete Account</button>
                     </div>
                   </div>
                 )}
@@ -199,8 +196,8 @@ export default function SettingsPage() {
 
           {activeSection === "notifications" && (
             <div className="space-y-6">
-              <h2 className="text-lg font-semibold text-text-primary">Notifications</h2>
-              <div className="space-y-3">
+              <h2 className="text-[17px] font-semibold text-text-primary">Notifications</h2>
+              <div className="space-y-2">
                 {([
                   { key: "likes" as const, label: "Likes on your posts" },
                   { key: "comments" as const, label: "Comments on your posts" },
@@ -209,12 +206,12 @@ export default function SettingsPage() {
                   { key: "messages" as const, label: "New messages" },
                   { key: "email" as const, label: "Email notifications" },
                 ]).map(({ key, label }) => (
-                  <div key={key} className="flex items-center justify-between p-3 bg-surface-hover rounded-xl">
-                    <span className="text-sm text-text-primary">{label}</span>
+                  <div key={key} className="flex items-center justify-between p-3.5 bg-surface-hover rounded-xl">
+                    <span className="text-[13px] text-text-primary">{label}</span>
                     <button onClick={() => setNotifSettings((s) => ({ ...s, [key]: !s[key] }))}
-                      className={`relative w-10 h-5 rounded-full transition-colors ${notifSettings[key] ? "bg-primary" : "bg-border"}`}>
-                      <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform shadow-sm ${notifSettings[key] ? "left-5.5 translate-x-0" : "left-0.5"}`}
-                        style={{ left: notifSettings[key] ? "22px" : "2px" }} />
+                      className={`relative w-11 h-6 rounded-full transition-colors ${notifSettings[key] ? "bg-primary" : "bg-border"}`}>
+                      <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
+                        style={{ left: notifSettings[key] ? "22px" : "4px" }} />
                     </button>
                   </div>
                 ))}
@@ -224,24 +221,24 @@ export default function SettingsPage() {
 
           {activeSection === "privacy" && (
             <div className="space-y-6">
-              <h2 className="text-lg font-semibold text-text-primary">Privacy & Security</h2>
-              <div className="space-y-3">
+              <h2 className="text-[17px] font-semibold text-text-primary">Privacy & Security</h2>
+              <div className="space-y-2">
                 {([
                   { key: "profilePublic" as const, label: "Public profile", desc: "Anyone can see your profile", icon: Eye },
                   { key: "showLocation" as const, label: "Show location", desc: "Display your location on profile", icon: Globe },
                   { key: "showEmail" as const, label: "Show email", desc: "Display email on your profile", icon: Lock },
                   { key: "allowDMs" as const, label: "Allow messages", desc: "Let anyone send you messages", icon: Shield },
                 ]).map(({ key, label, desc, icon: Icon }) => (
-                  <div key={key} className="flex items-center gap-3 p-3 bg-surface-hover rounded-xl">
+                  <div key={key} className="flex items-center gap-3 p-3.5 bg-surface-hover rounded-xl">
                     <Icon className="w-4 h-4 text-text-muted shrink-0" />
                     <div className="flex-1">
-                      <span className="text-sm text-text-primary block">{label}</span>
-                      <span className="text-xs text-text-muted">{desc}</span>
+                      <span className="text-[13px] text-text-primary block">{label}</span>
+                      <span className="text-[11px] text-text-muted">{desc}</span>
                     </div>
                     <button onClick={() => setPrivacySettings((s) => ({ ...s, [key]: !s[key] }))}
-                      className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${privacySettings[key] ? "bg-primary" : "bg-border"}`}>
-                      <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
-                        style={{ left: privacySettings[key] ? "22px" : "2px" }} />
+                      className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${privacySettings[key] ? "bg-primary" : "bg-border"}`}>
+                      <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
+                        style={{ left: privacySettings[key] ? "22px" : "4px" }} />
                     </button>
                   </div>
                 ))}
@@ -251,9 +248,9 @@ export default function SettingsPage() {
 
           {activeSection === "appearance" && (
             <div className="space-y-6">
-              <h2 className="text-lg font-semibold text-text-primary">Appearance</h2>
+              <h2 className="text-[17px] font-semibold text-text-primary">Appearance</h2>
               <div>
-                <label className="text-sm text-text-muted mb-3 block">Theme</label>
+                <label className="text-[12px] text-text-muted mb-3 block uppercase tracking-wider font-semibold">Theme</label>
                 <div className="grid grid-cols-3 gap-3">
                   {([
                     { key: "light", label: "Light", icon: Sun },
@@ -261,9 +258,9 @@ export default function SettingsPage() {
                     { key: "system", label: "System", icon: Monitor },
                   ]).map(({ key, label, icon: Icon }) => (
                     <button key={key} onClick={() => setTheme(key)}
-                      className={`flex flex-col items-center gap-2 p-4 rounded-xl border transition-all ${theme === key ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface-hover text-text-secondary hover:bg-border"}`}>
+                      className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-all ${theme === key ? "bg-primary/10 text-primary ring-2 ring-primary/30" : "bg-surface-hover text-text-secondary hover:bg-border"}`}>
                       <Icon className="w-5 h-5" />
-                      <span className="text-xs font-medium">{label}</span>
+                      <span className="text-[12px] font-medium">{label}</span>
                     </button>
                   ))}
                 </div>
