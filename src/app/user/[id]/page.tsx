@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@/contexts/AuthContext";
 import Link from "next/link";
 import { useUserProfile } from "@/hooks/useUser";
 import { useCars } from "@/hooks/useCars";
@@ -28,7 +29,9 @@ type ProfileTab = "cars" | "posts";
 export default function UserProfilePage() {
   const params = useParams();
   const router = useRouter();
+  const { user: currentUser } = useAuth();
   const uid = params.id as string;
+  const isSelf = currentUser?.uid === uid;
   const {
     profile: user,
     isFollowing,
@@ -89,38 +92,41 @@ export default function UserProfilePage() {
             <img src={user.photoURL} alt={user.displayName} className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-surface bg-surface-hover object-cover" />
           </div>
           <div className="flex justify-end pt-3 mb-8 sm:mb-4 gap-2">
-            <button
-              onClick={async () => {
-                const convId = await startConversation(
-                  user.uid,
-                  user.displayName,
-                  user.photoURL
-                );
-                router.push(`/messages/${convId}`);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" /> Message
-            </button>
-            <button
-              onClick={toggleFollow}
-              disabled={followBusy}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all disabled:opacity-60 ${
-                isFollowing
-                  ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20"
-                  : "bg-primary text-white hover:bg-primary-hover"
-              }`}
-            >
-              {isFollowing ? (<><UserCheck className="w-3.5 h-3.5" /> Following</>) : (<><UserPlus className="w-3.5 h-3.5" /> Follow</>)}
-            </button>
+            {!isSelf && (
+              <>
+                <button
+                  onClick={async () => {
+                    const convId = await startConversation(
+                      user.uid,
+                      user.displayName,
+                      user.photoURL
+                    );
+                    router.push(`/messages/${convId}`);
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Message
+                </button>
+                <button
+                  onClick={toggleFollow}
+                  disabled={followBusy}
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all disabled:opacity-60 ${
+                    isFollowing
+                      ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20"
+                      : "bg-primary text-white hover:bg-primary-hover"
+                  }`}
+                >
+                  {isFollowing ? (<><UserCheck className="w-3.5 h-3.5" /> Following</>) : (<><UserPlus className="w-3.5 h-3.5" /> Follow</>)}
+                </button>
+              </>
+            )}
           </div>
           <div className="mt-2 sm:mt-6">
             <h1 className="text-xl sm:text-2xl font-bold text-text-primary">{user.displayName}</h1>
-            <p className="text-sm text-text-muted mt-0.5">{user.email}</p>
             {user.bio && <p className="text-sm text-text-secondary mt-2 max-w-lg">{user.bio}</p>}
             <div className="flex flex-wrap items-center gap-4 mt-3 text-sm text-text-muted">
               {user.location && (<div className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{user.location}</div>)}
-              <div className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />Joined {format(user.joinedAt, "MMMM yyyy")}</div>
+              <div className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />Joined {format(user.joinedAt instanceof Date ? user.joinedAt : typeof user.joinedAt === "object" && user.joinedAt && "toDate" in user.joinedAt ? (user.joinedAt as { toDate: () => Date }).toDate() : new Date(user.joinedAt), "MMMM yyyy")}</div>
             </div>
             <div className="flex items-center gap-6 mt-4">
               <div className="text-center"><div className="text-lg font-bold text-text-primary">{contentLoading ? "..." : carsCount}</div><div className="text-xs text-text-muted">Cars</div></div>

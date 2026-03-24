@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import Link from "next/link";
 import { EventCard } from "@/components/events/EventCard";
 import { useEvents } from "@/hooks/useEvents";
 import { EventCategory } from "@/types";
@@ -78,7 +79,10 @@ export default function EventsPage() {
     return events;
   }, [allEvents, searchQuery, selectedCategory, timeFilter]);
 
-  const attendingEvents = allEvents.filter((e) => e.isAttending);
+  const now = new Date();
+  const attendingEvents = allEvents.filter(
+    (e) => e.isAttending && isAfter(e.date, now)
+  );
 
   return (
     <div>
@@ -106,9 +110,10 @@ export default function EventsPage() {
           </h2>
           <div className="space-y-2">
             {attendingEvents.slice(0, 3).map((event) => (
-              <div
+              <Link
+                href={`/events/${event.id}`}
                 key={event.id}
-                className="flex items-center gap-3 bg-surface/50 rounded-xl p-3"
+                className="flex items-center gap-3 bg-surface/50 rounded-xl p-3 hover:bg-surface/80 transition-colors"
               >
                 <div className="text-center bg-surface rounded-lg px-2 py-1 min-w-[50px]">
                   <div className="text-[10px] font-bold text-primary uppercase">
@@ -128,7 +133,7 @@ export default function EventsPage() {
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-              </div>
+              </Link>
             ))}
           </div>
         </div>

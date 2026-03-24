@@ -45,6 +45,7 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
   const handleAvatarSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
     setAvatarFile(file);
     setAvatarPreview(URL.createObjectURL(file));
   };
@@ -52,6 +53,7 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
   const handleBannerSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (bannerPreview) URL.revokeObjectURL(bannerPreview);
     setBannerFile(file);
     setBannerPreview(URL.createObjectURL(file));
   };

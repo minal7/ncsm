@@ -176,7 +176,7 @@ export default function ProfilePage() {
               )}
               <div className="flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
-                Joined {format(profile.joinedAt, "MMMM yyyy")}
+                Joined {format(profile.joinedAt instanceof Date ? profile.joinedAt : typeof profile.joinedAt === "object" && profile.joinedAt && "toDate" in profile.joinedAt ? (profile.joinedAt as { toDate: () => Date }).toDate() : new Date(profile.joinedAt), "MMMM yyyy")}
               </div>
             </div>
 

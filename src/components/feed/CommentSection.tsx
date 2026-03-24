@@ -14,6 +14,7 @@ import type { Comment } from "@/types";
 interface CommentSectionProps {
   postId: string;
   commentCount: number;
+  forceExpanded?: boolean;
   postAuthor?: {
     id: string;
     name: string;
@@ -218,9 +219,13 @@ function ThreadNode({
   );
 }
 
-export function CommentSection({ postId, commentCount, postAuthor }: CommentSectionProps) {
+export function CommentSection({ postId, commentCount, forceExpanded, postAuthor }: CommentSectionProps) {
   const { user } = useAuth();
   const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (forceExpanded) setExpanded(true);
+  }, [forceExpanded]);
   const { comments, loading, postComment } = useComments(postId, postAuthor, { enabled: expanded });
   const [newComment, setNewComment] = useState("");
   const [replyingTo, setReplyingTo] = useState<{

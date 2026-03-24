@@ -7,7 +7,7 @@ import { X, Upload, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 interface AddCarModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (car: NewCarData) => void;
+  onAdd: (car: NewCarData) => void | Promise<void>;
 }
 
 export interface NewCarData {
@@ -60,11 +60,14 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     const newFiles = [...imageFiles, ...files].slice(0, 6);
+    // Revoke old object URLs before creating new ones
+    imagePreviews.forEach((url) => URL.revokeObjectURL(url));
     setImageFiles(newFiles);
     setImagePreviews(newFiles.map((f) => URL.createObjectURL(f)));
   };
 
   const removeImage = (index: number) => {
+    URL.revokeObjectURL(imagePreviews[index]);
     setImageFiles((prev) => prev.filter((_, i) => i !== index));
     setImagePreviews((prev) => prev.filter((_, i) => i !== index));
   };
@@ -104,7 +107,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
           imageFiles.map((f) => upload(f, "cars"))
         );
       }
-      onAdd({ ...formData, images: imageUrls });
+      await onAdd({ ...formData, images: imageUrls });
       setFormData({ make: "", model: "", year: "", color: "", description: "", engine: "", horsepower: "", transmission: "", drivetrain: "", mileage: "", mods: [], images: [] });
       setImageFiles([]);
       setImagePreviews([]);
@@ -157,7 +160,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
                 </div>
                 <div>
                   <label className="text-xs text-text-muted mb-1 block">Year *</label>
-                  <input type="number" value={formData.year} onChange={(e) => update("year", e.target.value)} placeholder="e.g. 1994" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                  <input type="number" min="1885" max={new Date().getFullYear() + 2} value={formData.year} onChange={(e) => update("year", e.target.value)} placeholder="e.g. 1994" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
                 <div>
                   <label className="text-xs text-text-muted mb-1 block">Color</label>
@@ -214,7 +217,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
                 </div>
                 <div>
                   <label className="text-xs text-text-muted mb-1 block">Horsepower</label>
-                  <input type="number" value={formData.horsepower} onChange={(e) => update("horsepower", e.target.value)} placeholder="e.g. 320" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                  <input type="number" min="0" max="10000" value={formData.horsepower} onChange={(e) => update("horsepower", e.target.value)} placeholder="e.g. 320" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
                 <div>
                   <label className="text-xs text-text-muted mb-1 block">Transmission</label>
@@ -240,7 +243,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
               </div>
               <div>
                 <label className="text-xs text-text-muted mb-1 block">Mileage</label>
-                <input type="number" value={formData.mileage} onChange={(e) => update("mileage", e.target.value)} placeholder="e.g. 85000" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                <input type="number" min="0" value={formData.mileage} onChange={(e) => update("mileage", e.target.value)} placeholder="e.g. 85000" className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50" />
               </div>
             </>
           )}

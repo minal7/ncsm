@@ -12,6 +12,11 @@ const POSTS_PER_PAGE = 10;
 export default function FeedPage() {
   const [filter, setFilter] = useState<FeedFilter>("trending");
   const [visibleCount, setVisibleCount] = useState(POSTS_PER_PAGE);
+
+  const handleFilterChange = (newFilter: FeedFilter) => {
+    setFilter(newFilter);
+    setVisibleCount(POSTS_PER_PAGE);
+  };
   const { posts, loading, addPost, removePost, likedPostIds, bookmarkedPostIds } = usePosts();
 
   const sortedPosts = useMemo(
@@ -37,7 +42,7 @@ export default function FeedPage() {
           { key: "latest" as const, label: "Latest", icon: Clock },
           { key: "hot" as const, label: "Hot", icon: Flame },
         ]).map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => setFilter(key)}
+          <button key={key} onClick={() => handleFilterChange(key)}
             className={`flex items-center gap-1.5 flex-1 justify-center py-2 px-3 rounded-lg text-sm font-medium transition-all ${filter === key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
             <Icon className="w-4 h-4" />{label}
           </button>
@@ -50,16 +55,24 @@ export default function FeedPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {visiblePosts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              onDelete={removePost}
-              initialLiked={likedPostIds.has(post.id)}
-              initialSaved={bookmarkedPostIds.has(post.id)}
-              skipStatusFetch
-            />
-          ))}
+          {visiblePosts.length === 0 ? (
+            <div className="text-center py-16">
+              <Clock className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
+              <h3 className="text-lg font-semibold text-text-primary mb-1">No posts yet</h3>
+              <p className="text-sm text-text-muted">Be the first to share something with the community!</p>
+            </div>
+          ) : (
+            visiblePosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                onDelete={removePost}
+                initialLiked={likedPostIds.has(post.id)}
+                initialSaved={bookmarkedPostIds.has(post.id)}
+                skipStatusFetch
+              />
+            ))
+          )}
         </div>
       )}
 
