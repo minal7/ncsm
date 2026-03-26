@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCarComments } from "@/hooks/useCarComments";
+import { useCars } from "@/hooks/useCars";
 import { isConfigured } from "@/lib/firebase";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
@@ -192,7 +193,12 @@ export default function CarThreadPage() {
   const router = useRouter();
   const carId = params.id as string;
   const commentId = params.commentId as string;
-  const { comments, loading, postComment } = useCarComments(carId);
+  const { cars } = useCars();
+  const car = cars.find((c) => c.id === carId);
+  const carOwner = car
+    ? { id: car.ownerId, name: car.ownerName, photo: car.ownerPhoto }
+    : undefined;
+  const { comments, loading, postComment } = useCarComments(carId, carOwner);
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [replyText, setReplyText] = useState("");
 

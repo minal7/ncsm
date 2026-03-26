@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
           response:
             "The AI assistant is not configured yet. Please add GEMINI_API_KEY to your environment variables.",
         },
-        { status: 200 }
+        { status: 503 }
       );
     }
 
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
         typeof (m as { content: unknown }).content === "string"
       )
       .map((m) => ({
-        role: m.role.slice(0, MAX_ROLE_LENGTH),
+        role: m.role === "assistant" ? "Assistant" : "User",
         content: m.content.slice(0, MAX_MESSAGE_LENGTH),
       }))
       .map((m) => `${m.role}: ${m.content}`)
@@ -182,7 +182,7 @@ Respond helpfully:`;
         response:
           "I'm having trouble connecting to the AI service right now. Please try again in a moment.",
       },
-      { status: 200 }
+      { status: 500 }
     );
   }
 }

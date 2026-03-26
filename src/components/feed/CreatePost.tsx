@@ -23,11 +23,14 @@ export function CreatePost({ onPost }: CreatePostProps) {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     const newFiles = [...imageFiles, ...files].slice(0, 4);
+    // Revoke old object URLs before creating new ones
+    imagePreviews.forEach((url) => URL.revokeObjectURL(url));
     setImageFiles(newFiles);
     setImagePreviews(newFiles.map((f) => URL.createObjectURL(f)));
   };
 
   const removeImage = (index: number) => {
+    URL.revokeObjectURL(imagePreviews[index]);
     setImageFiles((prev) => prev.filter((_, i) => i !== index));
     setImagePreviews((prev) => prev.filter((_, i) => i !== index));
   };

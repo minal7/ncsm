@@ -37,11 +37,17 @@ export default function NotificationsPage() {
         <div className="flex justify-center py-16"><Loader2 className="w-5 h-5 text-text-muted animate-spin" /></div>
       ) : (
         <div className="bg-surface rounded-2xl overflow-hidden shadow-subtle divide-y divide-border">
+          {notifications.length === 0 && (
+            <div className="text-center py-12">
+              <Bell className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" />
+              <p className="text-[13px] text-text-muted">No notifications yet</p>
+            </div>
+          )}
           {notifications.map((notif) => {
             const Icon = typeIcons[notif.type];
             const colorClass = typeColors[notif.type];
             return (
-              <Link key={notif.id} href={notif.targetUrl} onClick={() => markRead(notif.id)}
+              <Link key={notif.id} href={notif.targetUrl} onClick={() => !notif.read && markRead(notif.id)}
                 className={`flex items-start gap-3 p-4 hover:bg-surface-hover transition-colors ${!notif.read ? "bg-primary/3" : ""}`}>
                 <div className="relative shrink-0">
                   <img src={notif.actorPhoto} alt={notif.actorName} className="w-10 h-10 rounded-full object-cover" />

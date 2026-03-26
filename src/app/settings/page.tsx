@@ -181,12 +181,12 @@ export default function SettingsPage() {
                     <Trash2 className="w-4 h-4" /> Delete Account
                   </button>
                 ) : (
-                  <div className="p-4 bg-danger/5 rounded-2xl animate-fade-in">
+                  <div className="p-4 bg-danger/5 border border-danger/20 rounded-2xl animate-fade-in">
                     <p className="text-[13px] text-text-primary font-medium mb-1">Are you sure?</p>
-                    <p className="text-[11px] text-text-muted mb-3">This will permanently delete your account and all data.</p>
+                    <p className="text-[11px] text-text-muted mb-3">This will sign you out. To fully delete your data, please contact support after signing out.</p>
                     <div className="flex gap-2">
                       <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover rounded-xl text-[12px] font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
-                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-xl text-[12px] font-medium hover:bg-danger/90 transition-colors">Delete Account</button>
+                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-xl text-[12px] font-medium hover:bg-danger/90 transition-colors">Sign Out</button>
                     </div>
                   </div>
                 )}

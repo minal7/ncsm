@@ -8,7 +8,7 @@ import { ArrowLeft, FileText, Loader2 } from "lucide-react";
 export default function PostDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { posts, loading, likedPostIds, bookmarkedPostIds } = usePosts();
+  const { posts, loading, removePost, likedPostIds, bookmarkedPostIds } = usePosts();
   const post = posts.find((p) => p.id === params.id);
 
   if (loading) {
@@ -35,6 +35,7 @@ export default function PostDetailPage() {
       </button>
       <PostCard
         post={post}
+        onDelete={removePost}
         initialLiked={likedPostIds.has(post.id)}
         initialSaved={bookmarkedPostIds.has(post.id)}
         skipStatusFetch

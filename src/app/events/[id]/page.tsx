@@ -190,14 +190,18 @@ export default function EventDetailPage() {
   const handleQuickAttend = async () => {
     if (!rsvpResolved || submittingRsvp) return;
     if (attending) {
-      await rsvpAction(event.id, {
-        status: "not-going",
-        guestCount: 0,
-        carsToDisplay: [],
-      });
-      setAttending(false);
-      if (!useFirebase) setAttendeeCount((c) => Math.max(0, c - 1));
-      setRsvpStatus("not-going");
+      try {
+        await rsvpAction(event.id, {
+          status: "not-going",
+          guestCount: 0,
+          carsToDisplay: [],
+        });
+        setAttending(false);
+        if (!useFirebase) setAttendeeCount((c) => Math.max(0, c - 1));
+        setRsvpStatus("not-going");
+      } catch {
+        // Silently handle RSVP errors
+      }
     } else {
       setShowRSVP(true);
     }
@@ -467,7 +471,7 @@ export default function EventDetailPage() {
                     <div className="flex items-center gap-3">
                       <button onClick={() => setGuestCount(Math.max(0, guestCount - 1))} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors">−</button>
                       <span className="text-[13px] font-medium text-text-primary w-8 text-center">{guestCount}</span>
-                      <button onClick={() => setGuestCount(guestCount + 1)} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors">+</button>
+                      <button onClick={() => setGuestCount(Math.min(10, guestCount + 1))} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors disabled:opacity-40" disabled={guestCount >= 10}>+</button>
                     </div>
                   </div>
 

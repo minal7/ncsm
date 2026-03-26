@@ -46,6 +46,7 @@ export function PostCard({
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReportToast, setShowReportToast] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isOwner = user?.uid === post.authorId;
@@ -133,19 +134,27 @@ export function PostCard({
   };
 
   const handleBookmark = async () => {
-    if (useFirebase && user) {
-      const nowSaved = await toggleBookmark(user.uid, post.id);
-      setSaved(nowSaved);
-    } else {
-      setSaved(!saved);
+    try {
+      if (useFirebase && user) {
+        const nowSaved = await toggleBookmark(user.uid, post.id);
+        setSaved(nowSaved);
+      } else {
+        setSaved(!saved);
+      }
+    } catch {
+      // Silently handle bookmark errors
     }
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const url = `${window.location.origin}/post/${post.id}`;
-    navigator.clipboard?.writeText(url);
-    setShowShareToast(true);
-    setTimeout(() => setShowShareToast(false), 2000);
+    try {
+      await navigator.clipboard.writeText(url);
+      setShowShareToast(true);
+      setTimeout(() => setShowShareToast(false), 2000);
+    } catch {
+      // Clipboard not available (e.g. non-HTTPS)
+    }
   };
 
   const handleDelete = () => {
@@ -223,7 +232,7 @@ export function PostCard({
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all ${liked ? "text-danger bg-danger/8" : "text-text-muted hover:bg-surface-hover hover:text-text-secondary"}`}>
             <Heart className={`w-4 h-4 transition-all ${liked ? "fill-danger scale-110" : ""}`} />{displayLikeCount}
           </button>
-          <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium text-text-muted hover:bg-surface-hover hover:text-text-secondary transition-colors">
+          <button onClick={() => setShowComments(!showComments)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium text-text-muted hover:bg-surface-hover hover:text-text-secondary transition-colors">
             <MessageCircle className="w-4 h-4" />{displayCommentCount}
           </button>
           <button onClick={handleShare} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium text-text-muted hover:bg-surface-hover hover:text-text-secondary transition-colors">
@@ -256,6 +265,7 @@ export function PostCard({
       <CommentSection
         postId={post.id}
         commentCount={displayCommentCount}
+        forceExpanded={showComments}
         postAuthor={{
           id: post.authorId,
           name: post.authorName,

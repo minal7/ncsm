@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { adminDb, isAdminConfigured } from "@/lib/firebase-admin";
 import { mockUsers, mockCars, mockPosts, mockEvents, mockComments, mockConversations, mockDirectMessages, mockNotifications } from "@/lib/mock-data";
 import { Timestamp } from "firebase-admin/firestore";
@@ -7,7 +7,15 @@ function toTimestamp(date: Date): Timestamp {
   return Timestamp.fromDate(date);
 }
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  // Block in production - seed endpoint is for development only
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Seed endpoint is disabled in production." },
+      { status: 403 }
+    );
+  }
+
   if (!isAdminConfigured || !adminDb) {
     return NextResponse.json(
       { error: "Firebase Admin is not configured. Add FIREBASE_ADMIN_* env vars." },
@@ -175,7 +183,7 @@ export async function POST() {
   } catch (error) {
     console.error("Seed error:", error);
     return NextResponse.json(
-      { error: "Failed to seed database", details: String(error) },
+      { error: "Failed to seed database" },
       { status: 500 }
     );
   }

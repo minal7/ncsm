@@ -39,7 +39,7 @@ function GarageContent() {
     if (data.mileage) specs.mileage = parseInt(data.mileage);
 
     await addCar({
-      make: data.make, model: data.model, year: parseInt(data.year) || 2024,
+      make: data.make, model: data.model, year: parseInt(data.year) || new Date().getFullYear(),
       color: data.color, description: data.description, images: data.images || [],
       ...(Object.keys(specs).length > 0 && { specs }),
       ...(data.mods.length > 0 && { mods: data.mods }),
@@ -58,7 +58,7 @@ function GarageContent() {
     }
 
     if (selectedMake !== "All") {
-      cars = cars.filter((car) => car.make === selectedMake);
+      cars = cars.filter((car) => car.make.toLowerCase() === selectedMake.toLowerCase());
     }
 
     const safeCarTime = (car: { createdAt: unknown }) => {
@@ -81,7 +81,15 @@ function GarageContent() {
         cars.sort((a, b) => (b.specs?.horsepower || 0) - (a.specs?.horsepower || 0));
         break;
       case "hp-low":
-        cars.sort((a, b) => (a.specs?.horsepower || 0) - (b.specs?.horsepower || 0));
+        cars.sort((a, b) => {
+          const aHp = a.specs?.horsepower || 0;
+          const bHp = b.specs?.horsepower || 0;
+          // Push cars with no HP data to the end
+          if (aHp === 0 && bHp === 0) return 0;
+          if (aHp === 0) return 1;
+          if (bHp === 0) return -1;
+          return aHp - bHp;
+        });
         break;
       case "year-new":
         cars.sort((a, b) => b.year - a.year);

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useComments } from "@/hooks/useComments";
+import { usePosts } from "@/hooks/usePosts";
 import { isConfigured } from "@/lib/firebase";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import { checkLiked, createNotification, toggleLike } from "@/lib/firestore";
@@ -192,7 +193,12 @@ export default function PostThreadPage() {
   const router = useRouter();
   const postId = params.id as string;
   const commentId = params.commentId as string;
-  const { comments, loading, postComment } = useComments(postId);
+  const { posts } = usePosts();
+  const post = posts.find((p) => p.id === postId);
+  const postAuthor = post
+    ? { id: post.authorId, name: post.authorName, photo: post.authorPhoto }
+    : undefined;
+  const { comments, loading, postComment } = useComments(postId, postAuthor);
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [replyText, setReplyText] = useState("");
 
