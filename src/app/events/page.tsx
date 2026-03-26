@@ -82,25 +82,16 @@ export default function EventsPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6">
-        <div className="flex items-center gap-3 mb-1">
-          <div className="p-2 bg-accent/10 rounded-xl">
-            <CalendarDays className="w-6 h-6 text-accent" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Car Events</h1>
-            <p className="text-sm text-text-muted">
-              Discover car meetups, shows, and track days near you
-            </p>
-          </div>
-        </div>
+      <div className="mb-8">
+        <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Car Events</h1>
+        <p className="text-[14px] text-text-muted mt-1">
+          Discover car meetups, shows, and track days near you
+        </p>
       </div>
 
-      {/* Your Events Quick View */}
       {!loading && attendingEvents.length > 0 && (
-        <div className="mb-6 bg-gradient-to-r from-primary/10 to-accent/10 border border-primary/20 rounded-2xl p-4">
-          <h2 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
+        <div className="mb-8 bg-surface rounded-2xl p-5 shadow-subtle">
+          <h2 className="text-[13px] font-semibold text-text-primary mb-3 flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-primary" />
             Your Upcoming Events
           </h2>
@@ -108,21 +99,21 @@ export default function EventsPage() {
             {attendingEvents.slice(0, 3).map((event) => (
               <div
                 key={event.id}
-                className="flex items-center gap-3 bg-surface/50 rounded-xl p-3"
+                className="flex items-center gap-3 bg-surface-hover rounded-xl p-3 hover:bg-border/50 transition-colors"
               >
-                <div className="text-center bg-surface rounded-lg px-2 py-1 min-w-[50px]">
-                  <div className="text-[10px] font-bold text-primary uppercase">
+                <div className="text-center bg-surface rounded-xl px-2.5 py-1.5 min-w-[48px] shadow-subtle">
+                  <div className="text-[10px] font-bold text-primary uppercase tracking-wide">
                     {format(event.date, "MMM")}
                   </div>
-                  <div className="text-sm font-bold text-text-primary">
+                  <div className="text-[14px] font-bold text-text-primary">
                     {format(event.date, "dd")}
                   </div>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-text-primary truncate">
+                  <p className="text-[13px] font-medium text-text-primary truncate">
                     {event.title}
                   </p>
-                  <div className="flex items-center gap-1 text-xs text-text-muted">
+                  <div className="flex items-center gap-1 text-[11px] text-text-muted">
                     <MapPin className="w-3 h-3" />
                     {event.location}
                   </div>
@@ -134,8 +125,7 @@ export default function EventsPage() {
         </div>
       )}
 
-      {/* Search & Filters */}
-      <div className="space-y-4 mb-6">
+      <div className="space-y-4 mb-8">
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -144,22 +134,21 @@ export default function EventsPage() {
               placeholder="Search events, locations, tags..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+              className="w-full pl-9 pr-4 py-2.5 bg-surface border-none rounded-xl text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-subtle transition-all"
             />
           </div>
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className={`p-2.5 rounded-xl border transition-colors ${
+            className={`p-2.5 rounded-xl transition-all ${
               showFilters
-                ? "bg-primary/10 border-primary text-primary"
-                : "bg-surface border-border text-text-muted hover:bg-surface-hover"
+                ? "bg-primary/10 text-primary"
+                : "bg-surface text-text-muted hover:bg-surface-hover shadow-subtle"
             }`}
           >
             <Filter className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Time filter pills */}
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
           {(
             [
@@ -172,10 +161,10 @@ export default function EventsPage() {
             <button
               key={option.value}
               onClick={() => setTimeFilter(option.value)}
-              className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+              className={`px-4 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-all ${
                 timeFilter === option.value
-                  ? "bg-primary text-white"
-                  : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"
+                  ? "bg-text-primary text-surface"
+                  : "bg-surface text-text-secondary hover:bg-surface-hover shadow-subtle"
               }`}
             >
               {option.label}
@@ -183,10 +172,9 @@ export default function EventsPage() {
           ))}
         </div>
 
-        {/* Expandable Category Filters */}
         {showFilters && (
-          <div className="bg-surface border border-border rounded-xl p-4 animate-fade-in">
-            <label className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-3 block">
+          <div className="bg-surface rounded-2xl p-5 shadow-subtle animate-fade-in">
+            <label className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-3 block">
               Category
             </label>
             <div className="flex flex-wrap gap-2">
@@ -194,9 +182,9 @@ export default function EventsPage() {
                 <button
                   key={cat.value}
                   onClick={() => setSelectedCategory(cat.value)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                  className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all ${
                     selectedCategory === cat.value
-                      ? "bg-primary text-white"
+                      ? "bg-text-primary text-surface"
                       : "bg-surface-hover text-text-secondary hover:bg-border"
                   }`}
                 >
@@ -208,28 +196,27 @@ export default function EventsPage() {
         )}
       </div>
 
-      {/* Results */}
-      <div className="mb-4 text-sm text-text-muted">
+      <div className="mb-5 text-[13px] text-text-muted">
         {loading ? "Loading events..." : `${filteredEvents.length} events found`}
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <div className="flex justify-center py-16">
+          <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       ) : filteredEvents.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredEvents.map((event) => (
             <EventCard key={event.id} event={event} />
           ))}
         </div>
       ) : (
-        <div className="text-center py-16">
-          <CalendarDays className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-          <h3 className="text-lg font-semibold text-text-primary mb-1">
+        <div className="text-center py-20">
+          <CalendarDays className="w-12 h-12 text-text-muted mx-auto mb-4 opacity-20" />
+          <h3 className="text-[17px] font-semibold text-text-primary mb-1">
             No events found
           </h3>
-          <p className="text-sm text-text-muted">
+          <p className="text-[13px] text-text-muted">
             Try adjusting your filters or check back later
           </p>
         </div>

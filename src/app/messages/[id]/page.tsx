@@ -454,7 +454,7 @@ export default function ConversationPage() {
     return (
       <div className="text-center py-20">
         <p className="text-text-muted">Conversation not found</p>
-        <button onClick={() => router.push("/messages")} className="mt-4 px-4 py-2 bg-primary text-white rounded-xl text-sm">
+        <button onClick={() => router.push("/messages")} className="mt-4 px-4 py-2 bg-primary text-white rounded-full text-[13px]">
           Back to Messages
         </button>
       </div>
@@ -540,14 +540,14 @@ export default function ConversationPage() {
 
   return (
     <div className="max-w-2xl mx-auto flex flex-col h-[calc(100vh-180px)] md:h-[calc(100vh-120px)]">
-      <div className="flex items-center gap-3 pb-4 border-b border-border shrink-0">
+      <div className="flex items-center gap-3 pb-4 border-b border-border/50 shrink-0">
         <button onClick={() => router.push("/messages")} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
           <ArrowLeft className="w-5 h-5 text-text-muted" />
         </button>
         <Link href={`/user/${conversation.participantId}`} className="flex items-center gap-3 flex-1 min-w-0 hover:opacity-80 transition-opacity">
           <img src={conversation.participantPhoto} alt={conversation.participantName} className="w-10 h-10 rounded-full object-cover ring-2 ring-border" />
           <div className="min-w-0">
-            <h2 className="font-semibold text-sm text-text-primary truncate">{conversation.participantName}</h2>
+            <h2 className="font-semibold text-[13px] text-text-primary truncate">{conversation.participantName}</h2>
             <div className="text-[11px] flex items-center gap-1 text-text-muted">
               <Lock className="w-3 h-3" />
               {e2eeStatusText}
@@ -575,8 +575,8 @@ export default function ConversationPage() {
       </div>
 
       {e2eeActionRequired && (
-        <div className="my-3 p-3 rounded-xl border border-border bg-surface-hover">
-          <div className="text-xs text-text-primary">
+        <div className="my-3 p-3 rounded-xl shadow-subtle bg-surface-hover">
+          <div className="text-[11px] text-text-primary">
             {e2eeActionRequired === "unlock"
               ? "Enter your encryption passphrase to unlock older messages on this device."
               : e2eeActionRequired === "setup-backup"
@@ -589,12 +589,12 @@ export default function ConversationPage() {
               value={e2eePassphrase}
               onChange={(e) => setE2eePassphrase(e.target.value)}
               placeholder="Encryption passphrase (min 8 chars)"
-              className="flex-1 px-3 py-2 rounded-lg border border-border bg-surface text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="flex-1 px-3 py-2 rounded-lg border-none shadow-subtle bg-surface text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
             <button
               onClick={handleE2EEAction}
               disabled={e2eeActionBusy}
-              className="px-3 py-2 rounded-lg text-xs bg-primary text-white disabled:opacity-60"
+              className="px-3 py-2 rounded-full text-[11px] bg-primary text-white disabled:opacity-60"
             >
               {e2eeActionBusy
                 ? "Working..."
@@ -606,21 +606,21 @@ export default function ConversationPage() {
             </button>
           </div>
           {e2eeActionError && (
-            <div className="mt-2 text-xs text-danger">{e2eeActionError}</div>
+            <div className="mt-2 text-[11px] text-danger">{e2eeActionError}</div>
           )}
         </div>
       )}
 
       {incomingCall && !activeCall && (
         <div className="my-3 px-4 py-3 rounded-xl border border-primary/30 bg-primary/10 flex items-center justify-between gap-3">
-          <div className="text-sm text-text-primary">
+          <div className="text-[13px] text-text-primary">
             Incoming {incomingCall.type === "video" ? "video" : "voice"} call from {conversation.participantName}
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={declineIncomingCall} className="px-3 py-1.5 text-xs rounded-lg bg-surface-hover border border-border text-text-secondary">
+            <button onClick={declineIncomingCall} className="px-3 py-1.5 text-[11px] rounded-full bg-surface-hover shadow-subtle text-text-secondary">
               Decline
             </button>
-            <button onClick={acceptIncomingCall} className="px-3 py-1.5 text-xs rounded-lg bg-primary text-white">
+            <button onClick={acceptIncomingCall} className="px-3 py-1.5 text-[11px] rounded-full bg-primary text-white">
               Accept
             </button>
           </div>
@@ -628,37 +628,37 @@ export default function ConversationPage() {
       )}
 
       {activeCall && (
-        <div className="my-3 p-3 rounded-2xl bg-surface border border-border">
+        <div className="my-3 p-3 rounded-2xl bg-surface shadow-subtle">
           <div className="flex items-center justify-between mb-2">
-            <div className="text-sm font-medium text-text-primary">
+            <div className="text-[13px] font-medium text-text-primary">
               {activeCall.type === "video" ? "Video Call" : "Voice Call"} • {callStatusText}
             </div>
-            <button onClick={hangupCall} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg bg-danger text-white">
+            <button onClick={hangupCall} className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] rounded-full bg-danger text-white">
               <PhoneOff className="w-3.5 h-3.5" /> End
             </button>
           </div>
           {activeCall.type === "video" ? (
-            <div className="relative rounded-xl overflow-hidden border border-border bg-black/80">
+            <div className="relative rounded-xl overflow-hidden shadow-subtle bg-black/80">
               <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video object-cover" />
               <div className="absolute bottom-3 right-3 w-28 sm:w-32 rounded-lg overflow-hidden border border-white/30 bg-black/80 shadow-lg">
                 <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video object-cover" />
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-border bg-surface-hover px-4 py-8 text-center">
+            <div className="rounded-xl shadow-subtle bg-surface-hover px-4 py-8 text-center">
               <img
                 src={conversation.participantPhoto || "https://api.dicebear.com/9.x/avataaars/svg?seed=Caller"}
                 alt={conversation.participantName}
                 className="w-16 h-16 rounded-full object-cover mx-auto mb-3 ring-2 ring-border"
               />
-              <div className="text-sm font-medium text-text-primary">{conversation.participantName}</div>
-              <div className="text-xs text-text-muted mt-1">Voice call connected</div>
+              <div className="text-[13px] font-medium text-text-primary">{conversation.participantName}</div>
+              <div className="text-[11px] text-text-muted mt-1">Voice call connected</div>
             </div>
           )}
           {needsPlaybackGesture && (
             <button
               onClick={resumeCallPlayback}
-              className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-border bg-surface-hover text-text-secondary hover:text-text-primary"
+              className="mt-2 px-3 py-1.5 text-[11px] rounded-full shadow-subtle bg-surface-hover text-text-secondary hover:text-text-primary"
             >
               Tap to enable call audio
             </button>
@@ -668,7 +668,7 @@ export default function ConversationPage() {
       )}
 
       {callError && (
-        <div className="my-3 px-4 py-2 rounded-xl bg-danger/10 border border-danger/20 text-xs text-danger">
+        <div className="my-3 px-4 py-2 rounded-xl bg-danger/10 border border-danger/20 text-[11px] text-danger">
           {callError}
         </div>
       )}
@@ -691,7 +691,7 @@ export default function ConversationPage() {
                     </div>
                   )}
                   <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover border border-border text-text-primary rounded-bl-sm"}`}>
+                    <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover shadow-subtle text-text-primary rounded-bl-sm"}`}>
                       {msg.content && <div>{msg.content}</div>}
                       {msg.attachmentUrl && (
                         <img
@@ -709,7 +709,7 @@ export default function ConversationPage() {
               );
             })}
             {!messagesLoading && messages.length === 0 && (
-              <div className="text-center py-10 text-sm text-text-muted">
+              <div className="text-center py-10 text-[13px] text-text-muted">
                 No messages yet. Start the conversation.
               </div>
             )}
@@ -718,13 +718,13 @@ export default function ConversationPage() {
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="shrink-0 pt-3 border-t border-border">
-        <div className="flex items-end gap-2 bg-surface border border-border rounded-2xl p-2">
+      <div className="shrink-0 pt-3 border-t border-border/50">
+        <div className="flex items-end gap-2 bg-surface shadow-subtle rounded-2xl p-2">
           <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading || sendingImage}
-            className="p-2 rounded-xl hover:bg-surface-hover disabled:opacity-50 text-text-muted hover:text-primary transition-colors shrink-0"
+            className="p-2 rounded-full hover:bg-surface-hover disabled:opacity-50 text-text-muted hover:text-primary transition-colors shrink-0"
           >
             {uploading || sendingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImageIcon className="w-5 h-5" />}
           </button>
@@ -733,13 +733,13 @@ export default function ConversationPage() {
             if (composerError) setComposerError("");
           }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-            placeholder="Type a message..." className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
-          <button onClick={handleSend} disabled={!newMessage.trim()} className="p-2 bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
+            placeholder="Type a message..." className="flex-1 bg-transparent text-[13px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
+          <button onClick={handleSend} disabled={!newMessage.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
             <Send className="w-4 h-4" />
           </button>
         </div>
         {composerError && (
-          <div className="mt-2 text-xs text-danger">{composerError}</div>
+          <div className="mt-2 text-[11px] text-danger">{composerError}</div>
         )}
       </div>
     </div>

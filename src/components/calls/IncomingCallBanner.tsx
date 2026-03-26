@@ -77,30 +77,30 @@ export function IncomingCallBanner() {
   if (pathname === `/messages/${incomingCall.conversationId}`) return null;
 
   return (
-    <div className="fixed top-20 right-4 left-4 md:left-auto md:w-[360px] z-[60] rounded-2xl border border-primary/30 bg-surface shadow-xl p-3 animate-fade-in">
+    <div className="fixed top-20 right-4 left-4 md:left-auto md:w-[360px] z-[60] rounded-2xl border border-primary/20 bg-surface shadow-float p-3 animate-fade-in">
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
           <PhoneIncoming className="w-4 h-4" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-semibold text-text-primary">
+          <div className="text-[13px] font-semibold text-text-primary">
             Incoming {incomingCall.type === "video" ? "video" : "voice"} call
           </div>
-          <div className="text-xs text-text-muted mt-0.5 truncate">{callerName}</div>
+          <div className="text-[11px] text-text-muted mt-0.5 truncate">{callerName}</div>
           <div className="flex items-center gap-2 mt-2.5">
             <button
               onClick={async () => {
                 await endCall(incomingCall.id, user.uid, "declined").catch(() => {});
                 setDismissedCallId(incomingCall.id);
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-surface-hover text-xs text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border-none bg-surface-hover text-[11px] text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors"
             >
               <PhoneOff className="w-3.5 h-3.5" />
               Decline
             </button>
             <button
               onClick={() => router.push(`/messages/${incomingCall.conversationId}`)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-primary text-white text-[11px] hover:bg-primary-hover transition-colors"
             >
               <Phone className="w-3.5 h-3.5" />
               Open

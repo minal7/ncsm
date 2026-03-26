@@ -95,77 +95,79 @@ export function CarCard({ car }: CarCardProps) {
 
   return (
     <div onClick={handleCardClick} className="block cursor-pointer">
-      <div className="bg-surface border border-border rounded-2xl overflow-hidden card-hover animate-fade-in group">
+      <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden card-hover animate-fade-in group">
         <div className="relative overflow-hidden">
           <img
             src={car.images?.[0] ?? "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80"}
             alt={`${car.year} ${car.make} ${car.model}`}
-            className="w-full aspect-[16/10] object-cover group-hover:scale-105 transition-transform duration-500"
+            className="w-full aspect-[16/10] object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-          <div className="absolute bottom-3 left-3 right-3">
-            <h3 className="text-white font-bold text-lg drop-shadow-lg">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
+          <div className="absolute bottom-3 left-4 right-4">
+            <h3 className="text-white font-semibold text-[17px] tracking-tight drop-shadow-lg">
               {car.year} {car.make} {car.model}
             </h3>
-            <p className="text-white/80 text-sm drop-shadow">{car.color}</p>
+            <p className="text-white/70 text-[12px] mt-0.5">{car.color}</p>
           </div>
           <button
             onClick={handleLike}
             disabled={likeBusy}
-            className={`absolute top-3 right-3 p-2 rounded-full glass transition-all ${
+            className={`absolute top-3 right-3 p-2.5 rounded-full glass transition-all duration-300 ${
               liked
-                ? "bg-danger/80 text-white"
-                : "bg-black/30 text-white hover:bg-black/50"
+                ? "bg-danger/80 text-white scale-110"
+                : "bg-black/20 text-white/80 hover:bg-black/40 hover:text-white"
             }`}
           >
             <Heart className={`w-4 h-4 ${liked ? "fill-white" : ""}`} />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 p-4 pb-2">
-          <Link href={`/user/${car.ownerId}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-            <img
-              src={car.ownerPhoto}
-              alt={car.ownerName}
-              className="w-7 h-7 rounded-full object-cover ring-1 ring-border"
-            />
-            <span className="text-sm font-medium text-text-secondary hover:text-text-primary transition-colors">
-              {car.ownerName}
-            </span>
-          </Link>
-          <div className="ml-auto flex items-center gap-1 text-sm text-text-muted">
-            <Heart className="w-3.5 h-3.5" />
-            {displayLikeCount}
+        <div className="p-4">
+          <div className="flex items-center gap-2.5 mb-3">
+            <Link href={`/user/${car.ownerId}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 hover:opacity-80 transition-opacity">
+              <img
+                src={car.ownerPhoto}
+                alt={car.ownerName}
+                className="w-6 h-6 rounded-full object-cover"
+              />
+              <span className="text-[12px] font-medium text-text-secondary">
+                {car.ownerName}
+              </span>
+            </Link>
+            <div className="ml-auto flex items-center gap-1 text-[12px] text-text-muted">
+              <Heart className="w-3 h-3" />
+              {displayLikeCount}
+            </div>
           </div>
-        </div>
 
-        <div className="px-4 pb-3">
-          <p className="text-sm text-text-secondary leading-relaxed line-clamp-2">
-            {car.description}
-          </p>
-        </div>
+          {car.description && (
+            <p className="text-[13px] text-text-secondary leading-relaxed line-clamp-2 mb-3">
+              {car.description}
+            </p>
+          )}
 
-        {car.specs && (
-          <div className="grid grid-cols-2 gap-2 px-4 pb-3">
-            {car.specs.horsepower && (
-              <div className="flex items-center gap-1.5 text-xs text-text-muted">
-                <Gauge className="w-3.5 h-3.5 text-accent" />
-                {car.specs.horsepower} HP
-              </div>
-            )}
-            {car.specs.transmission && (
-              <div className="flex items-center gap-1.5 text-xs text-text-muted">
-                <Settings2 className="w-3.5 h-3.5 text-primary" />
-                {car.specs.transmission.split(" ")[0]}{" "}
-                {car.specs.transmission.split(" ")[1]}
-              </div>
-            )}
-          </div>
-        )}
+          {car.specs && (
+            <div className="flex items-center gap-4 mb-3">
+              {car.specs.horsepower && (
+                <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                  <Gauge className="w-3.5 h-3.5 text-primary" />
+                  {car.specs.horsepower} HP
+                </div>
+              )}
+              {car.specs.transmission && (
+                <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                  <Settings2 className="w-3.5 h-3.5 text-secondary" />
+                  {car.specs.transmission.split(" ")[0]}{" "}
+                  {car.specs.transmission.split(" ")[1]}
+                </div>
+              )}
+            </div>
+          )}
 
-        <div className="border-t border-border">
-          <div className="flex items-center justify-center gap-1 w-full py-2.5 text-xs font-medium text-primary hover:bg-primary/5 transition-colors">
-            View Details <ChevronRight className="w-3.5 h-3.5" />
+          <div className="pt-3 border-t border-border">
+            <div className="flex items-center justify-center gap-1 text-[12px] font-medium text-primary hover:text-primary-hover transition-colors">
+              View Details <ChevronRight className="w-3.5 h-3.5" />
+            </div>
           </div>
         </div>
       </div>

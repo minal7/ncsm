@@ -131,17 +131,17 @@ function ThreadNode({
           />
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="bg-surface border border-border rounded-xl px-3 py-2">
+          <div className="bg-surface rounded-xl shadow-subtle px-3 py-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <Link href={`/user/${comment.authorId}`} className="text-sm font-semibold text-text-primary hover:underline">
+              <Link href={`/user/${comment.authorId}`} className="text-[13px] font-semibold text-text-primary hover:underline">
                 {comment.authorName}
               </Link>
               <CommentFlairTag comment={comment} />
-              <span className="text-xs text-text-muted">
+              <span className="text-[11px] text-text-muted">
                 {formatDistanceToNow(comment.createdAt, { addSuffix: true })}
               </span>
             </div>
-            <p className="text-sm text-text-secondary mt-1">{comment.content}</p>
+            <p className="text-[13px] text-text-secondary mt-1">{comment.content}</p>
           </div>
           <div className="flex items-center gap-3 mt-1 ml-1">
             <ThreadCommentLikeButton carId={carId} comment={comment} />
@@ -166,18 +166,18 @@ function ThreadNode({
             <Link
               key={reply.id}
               href={`/garage/${carId}/thread/${reply.id}`}
-              className="block text-xs font-medium text-primary hover:underline"
+              className="block text-[11px] font-medium text-primary hover:underline"
             >
               Continue thread with {reply.authorName}
             </Link>
           ))}
           {replies.length > 3 && (
-            <div className="text-xs text-text-muted">
+            <div className="text-[11px] text-text-muted">
               +{replies.length - 3} more branches
             </div>
           )}
           {remainingCount > 0 && (
-            <div className="text-xs text-text-muted">
+            <div className="text-[11px] text-text-muted">
               {remainingCount} deeper repl{remainingCount === 1 ? "y" : "ies"} in this branch
             </div>
           )}
@@ -209,7 +209,7 @@ export default function CarThreadPage() {
 
   if (loading) {
     return (
-      <div className="max-w-2xl mx-auto py-16 text-center text-sm text-text-muted">
+      <div className="max-w-2xl mx-auto py-16 text-center text-[13px] text-text-muted">
         Loading thread...
       </div>
     );
@@ -218,10 +218,10 @@ export default function CarThreadPage() {
   if (!rootComment) {
     return (
       <div className="max-w-2xl mx-auto py-16 text-center">
-        <p className="text-sm text-text-muted mb-4">Comment thread not found.</p>
+        <p className="text-[13px] text-text-muted mb-4">Comment thread not found.</p>
         <button
           onClick={() => router.push(`/garage/${carId}`)}
-          className="px-4 py-2 rounded-xl bg-primary text-white text-sm"
+          className="px-4 py-2 rounded-full bg-primary text-white text-[13px]"
         >
           Back to Car
         </button>
@@ -234,22 +234,22 @@ export default function CarThreadPage() {
       <div className="flex items-center gap-2 mb-4">
         <button
           onClick={() => router.back()}
-          className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-text-primary transition-colors"
+          className="inline-flex items-center gap-1 text-[13px] text-text-muted hover:text-text-primary transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
-        <Link href={`/garage/${carId}`} className="text-sm text-primary hover:underline">
+        <Link href={`/garage/${carId}`} className="text-[13px] text-primary hover:underline">
           Open car page
         </Link>
       </div>
 
-      <div className="bg-surface border border-border rounded-2xl p-4">
-        <h1 className="text-sm font-semibold text-text-primary mb-4">Thread View (4 levels per page)</h1>
+      <div className="bg-surface rounded-2xl shadow-subtle p-4">
+        <h1 className="text-[13px] font-semibold text-text-primary mb-4">Thread View (4 levels per page)</h1>
 
         <div className="mb-4">
           {replyingTo && (
-            <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-xs text-text-muted">
+            <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-[11px] text-text-muted">
               <span>Replying to</span>
               <span className="font-medium text-primary">{replyingTo.name}</span>
               <button onClick={() => setReplyingTo(null)} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
@@ -264,9 +264,9 @@ export default function CarThreadPage() {
               onChange={(e) => setReplyText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleReplySubmit()}
               placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : `Reply to ${rootComment.authorName}...`}
-              className="flex-1 bg-surface-hover border border-border rounded-lg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className="flex-1 bg-surface-hover border-none shadow-subtle rounded-lg px-3 py-2 text-[11px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
-            <button onClick={handleReplySubmit} disabled={!replyText.trim()} className="p-2 bg-primary text-white rounded-lg hover:bg-primary-hover disabled:opacity-40">
+            <button onClick={handleReplySubmit} disabled={!replyText.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40">
               <Send className="w-3.5 h-3.5" />
             </button>
           </div>
