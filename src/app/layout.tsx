@@ -42,8 +42,8 @@ export default function RootLayout({
               <IncomingCallBanner />
               <div className="flex">
                 <Sidebar />
-                <main className="flex-1 pb-20 md:pb-0 md:ml-64 min-h-[calc(100vh-64px)]">
-                  <div className="max-w-6xl mx-auto px-4 py-6">
+                <main className="flex-1 pb-24 md:pb-0 md:ml-[260px] min-h-[calc(100vh-56px)]">
+                  <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                     {children}
                   </div>
                 </main>

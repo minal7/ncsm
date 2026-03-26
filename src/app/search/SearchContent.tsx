@@ -115,7 +115,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search cars, people, events, posts..."
-            className="w-full pl-12 pr-4 py-3.5 bg-surface border border-border rounded-2xl text-base text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+            className="w-full pl-12 pr-4 py-3.5 bg-surface border-none shadow-subtle rounded-2xl text-[14px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
             autoFocus
           />
         </div>
@@ -132,29 +132,29 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
             {tabs.map((tab) => {
               const Icon = tab.icon;
               return (
-                <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.value ? "bg-primary text-white" : "bg-surface border border-border text-text-secondary hover:bg-surface-hover"}`}>
+                <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[11px] font-medium whitespace-nowrap transition-all ${activeTab === tab.value ? "bg-primary text-white" : "bg-surface shadow-subtle text-text-secondary hover:bg-surface-hover"}`}>
                   <Icon className="w-3.5 h-3.5" /> {tab.label} ({tab.count})
                 </button>
               );
             })}
           </div>
 
-          <p className="text-sm text-text-muted mb-4">{totalResults} result{totalResults !== 1 ? "s" : ""} for &quot;{query}&quot;</p>
+          <p className="text-[13px] text-text-muted mb-4">{totalResults} result{totalResults !== 1 ? "s" : ""} for &quot;{query}&quot;</p>
 
           {(activeTab === "all" || activeTab === "people") && results.users.length > 0 && (
             <div className="mb-8">
-              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">People</h2>}
+              {activeTab === "all" && <h2 className="text-[13px] font-semibold text-text-primary mb-3 uppercase tracking-wider">People</h2>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {results.users.map((u) => {
                   const carsCount = useFirebase ? (carCountsByUser[u.uid] || 0) : u.carsCount;
                   const followersCount = useFirebase ? (followCountsByUser[u.uid]?.followers || 0) : u.followersCount;
                   return (
-                    <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface border border-border rounded-xl hover:bg-surface-hover transition-colors">
+                    <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface shadow-subtle rounded-xl hover:bg-surface-hover transition-colors">
                       <img src={u.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt={u.displayName} className="w-12 h-12 rounded-full object-cover" />
                       <div className="min-w-0">
-                        <div className="font-semibold text-sm text-text-primary truncate">{u.displayName}</div>
-                        {u.bio && <div className="text-xs text-text-muted truncate">{u.bio}</div>}
-                        <div className="text-xs text-text-muted mt-0.5">{carsCount} cars &middot; {followersCount.toLocaleString()} followers</div>
+                        <div className="font-semibold text-[13px] text-text-primary truncate">{u.displayName}</div>
+                        {u.bio && <div className="text-[11px] text-text-muted truncate">{u.bio}</div>}
+                        <div className="text-[11px] text-text-muted mt-0.5">{carsCount} cars &middot; {followersCount.toLocaleString()} followers</div>
                       </div>
                     </Link>
                   );
@@ -165,7 +165,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
 
           {(activeTab === "all" || activeTab === "cars") && results.cars.length > 0 && (
             <div className="mb-8">
-              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Cars</h2>}
+              {activeTab === "all" && <h2 className="text-[13px] font-semibold text-text-primary mb-3 uppercase tracking-wider">Cars</h2>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {results.cars.map((car) => <CarCard key={car.id} car={car} />)}
               </div>
@@ -174,7 +174,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
 
           {(activeTab === "all" || activeTab === "posts") && results.posts.length > 0 && (
             <div className="mb-8">
-              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Posts</h2>}
+              {activeTab === "all" && <h2 className="text-[13px] font-semibold text-text-primary mb-3 uppercase tracking-wider">Posts</h2>}
               <div className="max-w-2xl space-y-4">
                 {results.posts.map((post) => (
                   <PostCard
@@ -191,7 +191,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
 
           {(activeTab === "all" || activeTab === "events") && results.events.length > 0 && (
             <div className="mb-8">
-              {activeTab === "all" && <h2 className="text-sm font-semibold text-text-primary mb-3 uppercase tracking-wider">Events</h2>}
+              {activeTab === "all" && <h2 className="text-[13px] font-semibold text-text-primary mb-3 uppercase tracking-wider">Events</h2>}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {results.events.map((event) => <EventCard key={event.id} event={event} />)}
               </div>
@@ -201,8 +201,8 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
           {totalResults === 0 && (
             <div className="text-center py-16">
               <Search className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-              <h3 className="text-lg font-semibold text-text-primary mb-1">No results found</h3>
-              <p className="text-sm text-text-muted">Try different keywords or filters</p>
+              <h3 className="text-[17px] font-semibold text-text-primary mb-1">No results found</h3>
+              <p className="text-[13px] text-text-muted">Try different keywords or filters</p>
             </div>
           )}
         </>
@@ -212,8 +212,8 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
       {!query.trim() && (
         <div className="text-center py-16">
           <Search className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-          <h3 className="text-lg font-semibold text-text-primary mb-1">Search NCSM</h3>
-          <p className="text-sm text-text-muted">Find cars, people, events, and posts</p>
+          <h3 className="text-[17px] font-semibold text-text-primary mb-1">Search NCSM</h3>
+          <p className="text-[13px] text-text-muted">Find cars, people, events, and posts</p>
         </div>
       )}
     </div>

@@ -146,9 +146,9 @@ export default function EventDetailPage() {
     return (
       <div className="text-center py-20">
         <CalendarDays className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-        <h2 className="text-xl font-bold text-text-primary mb-2">Event Not Found</h2>
+        <h2 className="text-[20px] font-bold text-text-primary mb-2">Event Not Found</h2>
         <p className="text-text-muted mb-4">This event doesn&apos;t exist or has been removed.</p>
-        <button onClick={() => router.push("/events")} className="px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-hover transition-colors">Back to Events</button>
+        <button onClick={() => router.push("/events")} className="px-4 py-2 bg-primary text-white rounded-full text-[13px] font-medium hover:bg-primary-hover transition-colors">Back to Events</button>
       </div>
     );
   }
@@ -221,7 +221,7 @@ export default function EventDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary mb-4 transition-colors">
+      <button onClick={() => router.back()} className="flex items-center gap-2 text-[13px] text-text-muted hover:text-text-primary mb-4 transition-colors">
         <ArrowLeft className="w-4 h-4" /> Back
       </button>
 
@@ -229,11 +229,11 @@ export default function EventDetailPage() {
         <img src={event.image} alt={event.title} className="w-full aspect-[16/7] object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
         <div className="absolute bottom-4 left-4 right-4">
-          <span className="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-white/20 text-white glass mb-2">
+          <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 text-white glass mb-2">
             {categoryLabels[event.category] || event.category}
           </span>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white drop-shadow-lg">{event.title}</h1>
-          <div className="flex items-center gap-3 mt-2 text-white/80 text-sm">
+          <h1 className="text-[28px] sm:text-3xl font-bold text-white drop-shadow-lg">{event.title}</h1>
+          <div className="flex items-center gap-3 mt-2 text-white/80 text-[13px]">
             <div className="flex items-center gap-1"><MapPin className="w-4 h-4" /> {event.location}</div>
             <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {format(event.date, "MMM d, yyyy")}</div>
           </div>
@@ -246,7 +246,7 @@ export default function EventDetailPage() {
             <button
               onClick={handleQuickAttend}
               disabled={isPast || !rsvpResolved || submittingRsvp}
-              className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-5 py-2.5 rounded-full text-[13px] font-semibold transition-all ${
                 isPast
                   ? "bg-surface-hover text-text-muted cursor-not-allowed"
                   : !rsvpResolved || submittingRsvp
@@ -273,41 +273,41 @@ export default function EventDetailPage() {
               )}
             </button>
             {rsvpResolved && attending && !isPast && (
-              <button onClick={() => setShowRSVP(true)} className="px-4 py-2.5 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
+              <button onClick={() => setShowRSVP(true)} className="px-4 py-2.5 rounded-full text-[13px] font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
                 Edit RSVP
               </button>
             )}
-            <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
+            <button onClick={handleShare} className="flex items-center gap-1.5 px-4 py-2.5 rounded-full text-[13px] font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
               <Share2 className="w-4 h-4" /> Share
             </button>
           </div>
 
           {showShareToast && (
-            <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated border border-border rounded-xl text-sm text-text-primary shadow-lg z-50 animate-fade-in">
+            <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated border border-border rounded-2xl text-[13px] text-text-primary shadow-lg z-50 animate-fade-in">
               Link copied to clipboard!
             </div>
           )}
 
-          <div className="bg-surface border border-border rounded-2xl p-5">
-            <h2 className="text-lg font-semibold text-text-primary mb-3">About This Event</h2>
-            <p className="text-sm text-text-secondary leading-relaxed">{event.description}</p>
+          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+            <h2 className="text-[17px] font-semibold text-text-primary mb-3">About This Event</h2>
+            <p className="text-[13px] text-text-secondary leading-relaxed">{event.description}</p>
           </div>
 
-          <div className="bg-surface border border-border rounded-2xl p-5">
-            <h2 className="text-lg font-semibold text-text-primary mb-4">Event Details</h2>
+          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+            <h2 className="text-[17px] font-semibold text-text-primary mb-4">Event Details</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
                 <CalendarDays className="w-5 h-5 text-primary mt-0.5 shrink-0" />
                 <div>
-                  <div className="text-xs text-text-muted">Date</div>
-                  <div className="text-sm font-medium text-text-primary">{format(event.date, "EEEE, MMMM d, yyyy")}</div>
+                  <div className="text-[11px] text-text-muted">Date</div>
+                  <div className="text-[13px] font-medium text-text-primary">{format(event.date, "EEEE, MMMM d, yyyy")}</div>
                 </div>
               </div>
               <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
                 <Clock className="w-5 h-5 text-accent mt-0.5 shrink-0" />
                 <div>
-                  <div className="text-xs text-text-muted">Time</div>
-                  <div className="text-sm font-medium text-text-primary">
+                  <div className="text-[11px] text-text-muted">Time</div>
+                  <div className="text-[13px] font-medium text-text-primary">
                     {format(event.date, "h:mm a")}{event.endDate && ` – ${format(event.endDate, "h:mm a")}`}
                   </div>
                 </div>
@@ -315,10 +315,10 @@ export default function EventDetailPage() {
               <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
                 <MapPin className="w-5 h-5 text-danger mt-0.5 shrink-0" />
                 <div>
-                  <div className="text-xs text-text-muted">Location</div>
-                  <div className="text-sm font-medium text-text-primary">{event.address}</div>
+                  <div className="text-[11px] text-text-muted">Location</div>
+                  <div className="text-[13px] font-medium text-text-primary">{event.address}</div>
                   {event.coordinates && (
-                    <a href={`https://maps.google.com/?q=${event.coordinates.lat},${event.coordinates.lng}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-primary hover:underline mt-1">
+                    <a href={`https://maps.google.com/?q=${event.coordinates.lat},${event.coordinates.lng}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-primary hover:underline mt-1">
                       Open in Maps <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
@@ -327,37 +327,37 @@ export default function EventDetailPage() {
               <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
                 <Users className="w-5 h-5 text-secondary mt-0.5 shrink-0" />
                 <div>
-                  <div className="text-xs text-text-muted">Attendees</div>
-                  <div className="text-sm font-medium text-text-primary">
+                  <div className="text-[11px] text-text-muted">Attendees</div>
+                  <div className="text-[13px] font-medium text-text-primary">
                     {displayedAttendeeCount.toLocaleString()}{event.maxAttendees ? ` / ${event.maxAttendees.toLocaleString()}` : ""} attending
                   </div>
                   {spotsLeft !== null && spotsLeft > 0 && spotsLeft < 50 && (
-                    <div className="text-xs text-warning mt-0.5">Only {spotsLeft} spots left!</div>
+                    <div className="text-[11px] text-warning mt-0.5">Only {spotsLeft} spots left!</div>
                   )}
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="bg-surface border border-border rounded-2xl p-5">
-            <h2 className="text-lg font-semibold text-text-primary mb-3">Organized By</h2>
+          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+            <h2 className="text-[17px] font-semibold text-text-primary mb-3">Organized By</h2>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-gradient-to-br from-accent to-warning flex items-center justify-center">
                 <Star className="w-5 h-5 text-white" />
               </div>
               <div>
-                <div className="font-semibold text-sm text-text-primary">{event.organizer}</div>
-                <div className="text-xs text-text-muted">Event Organizer</div>
+                <div className="font-semibold text-[13px] text-text-primary">{event.organizer}</div>
+                <div className="text-[11px] text-text-muted">Event Organizer</div>
               </div>
             </div>
           </div>
 
           {event.tags.length > 0 && (
-            <div className="bg-surface border border-border rounded-2xl p-5">
-              <h2 className="text-lg font-semibold text-text-primary mb-3">Tags</h2>
+            <div className="bg-surface rounded-2xl shadow-subtle p-5">
+              <h2 className="text-[17px] font-semibold text-text-primary mb-3">Tags</h2>
               <div className="flex flex-wrap gap-2">
                 {event.tags.map((tag) => (
-                  <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`} className="px-3 py-1.5 bg-surface-hover text-text-secondary text-sm rounded-full hover:bg-primary/10 hover:text-primary transition-colors">#{tag}</Link>
+                  <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`} className="px-3 py-1.5 bg-surface-hover text-text-secondary text-[13px] rounded-full hover:bg-primary/10 hover:text-primary transition-colors">#{tag}</Link>
                 ))}
               </div>
             </div>
@@ -365,36 +365,36 @@ export default function EventDetailPage() {
         </div>
 
         <div className="space-y-6">
-          <div className="bg-surface border border-border rounded-2xl p-5">
-            <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Your RSVP</h3>
+          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+            <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-3">Your RSVP</h3>
             {!rsvpResolved ? (
-              <div className="flex items-center gap-2 text-sm text-text-muted">
-                <Loader2 className="w-4 h-4 animate-spin" />
+              <div className="flex items-center gap-2 text-[13px] text-text-muted">
+                <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
                 Checking your RSVP...
               </div>
             ) : attending ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-2 text-success text-sm font-medium">
+                <div className="flex items-center gap-2 text-success text-[13px] font-medium">
                   <CheckCircle2 className="w-4 h-4" />
                   {rsvpStatus === "interested" ? "Interested" : "Going"}
                 </div>
-                {guestCount > 0 && <div className="text-xs text-text-muted">+{guestCount} guest{guestCount > 1 ? "s" : ""}</div>}
-                {selectedCars.length > 0 && <div className="text-xs text-text-muted">{selectedCars.length} car{selectedCars.length > 1 ? "s" : ""} registered to display</div>}
-                <button onClick={() => setShowRSVP(true)} className="w-full py-2 mt-2 bg-surface-hover border border-border rounded-xl text-xs font-medium text-text-secondary hover:bg-border transition-colors">Edit RSVP</button>
+                {guestCount > 0 && <div className="text-[11px] text-text-muted">+{guestCount} guest{guestCount > 1 ? "s" : ""}</div>}
+                {selectedCars.length > 0 && <div className="text-[11px] text-text-muted">{selectedCars.length} car{selectedCars.length > 1 ? "s" : ""} registered to display</div>}
+                <button onClick={() => setShowRSVP(true)} className="w-full py-2 mt-2 bg-surface-hover border border-border rounded-full text-[11px] font-medium text-text-secondary hover:bg-border transition-colors">Edit RSVP</button>
               </div>
             ) : (
               <div>
-                <p className="text-sm text-text-muted mb-3">You haven&apos;t RSVP&apos;d yet</p>
-                <button onClick={() => setShowRSVP(true)} disabled={isPast || !rsvpResolved} className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
+                <p className="text-[13px] text-text-muted mb-3">You haven&apos;t RSVP&apos;d yet</p>
+                <button onClick={() => setShowRSVP(true)} disabled={isPast || !rsvpResolved} className="w-full py-2.5 bg-primary text-white rounded-full text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
                   RSVP Now
                 </button>
               </div>
             )}
           </div>
 
-          <div className="bg-surface border border-border rounded-2xl p-5">
-            <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">Event Info</h3>
-            <div className="space-y-3 text-sm">
+          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+            <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-3">Event Info</h3>
+            <div className="space-y-3 text-[13px]">
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Attendees</span>
                 <span className="font-medium text-text-primary">{displayedAttendeeCount.toLocaleString()}</span>
@@ -413,11 +413,11 @@ export default function EventDetailPage() {
           </div>
 
           {useFirebase && (
-            <div className="bg-surface border border-border rounded-2xl p-5">
-              <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-3">People Going</h3>
+            <div className="bg-surface rounded-2xl shadow-subtle p-5">
+              <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-3">People Going</h3>
               {attendeesLoading ? (
-                <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                <div className="flex items-center gap-2 text-[13px] text-text-muted">
+                  <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
                   Loading attendees...
                 </div>
               ) : attendees.length > 0 ? (
@@ -430,14 +430,14 @@ export default function EventDetailPage() {
                         className="w-8 h-8 rounded-full object-cover"
                       />
                       <div className="min-w-0">
-                        <div className="text-sm text-text-primary truncate">{attendee.userName}</div>
+                        <div className="text-[13px] text-text-primary truncate">{attendee.userName}</div>
                         <div className="text-[11px] text-text-muted capitalize">{attendee.status}</div>
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="text-sm text-text-muted">No attendees yet.</div>
+                <div className="text-[13px] text-text-muted">No attendees yet.</div>
               )}
             </div>
           )}
@@ -445,19 +445,19 @@ export default function EventDetailPage() {
       </div>
 
       {showRSVP && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowRSVP(false)}>
-          <div className="bg-surface border border-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setShowRSVP(false)}>
+          <div className="bg-surface rounded-2xl shadow-subtle w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-border">
-              <h2 className="text-lg font-bold text-text-primary">RSVP to Event</h2>
+              <h2 className="text-[17px] font-bold text-text-primary">RSVP to Event</h2>
               <button onClick={() => setShowRSVP(false)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors"><X className="w-5 h-5 text-text-muted" /></button>
             </div>
 
             <div className="p-5 space-y-5">
               <div>
-                <label className="text-sm font-medium text-text-primary mb-2 block">Are you going?</label>
+                <label className="text-[13px] font-medium text-text-primary mb-2 block">Are you going?</label>
                 <div className="flex gap-2">
                   {(["going", "interested", "not-going"] as const).map((status) => (
-                    <button key={status} onClick={() => setRsvpStatus(status)} className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-all ${rsvpStatus === status ? status === "going" ? "bg-success/10 text-success border border-success/20" : status === "interested" ? "bg-accent/10 text-accent border border-accent/20" : "bg-danger/10 text-danger border border-danger/20" : "bg-surface-hover border border-border text-text-secondary hover:bg-border"}`}>
+                    <button key={status} onClick={() => setRsvpStatus(status)} className={`flex-1 py-2.5 rounded-full text-[13px] font-medium transition-all ${rsvpStatus === status ? status === "going" ? "bg-success/10 text-success border border-success/20" : status === "interested" ? "bg-accent/10 text-accent border border-accent/20" : "bg-danger/10 text-danger border border-danger/20" : "bg-surface-hover border border-border text-text-secondary hover:bg-border"}`}>
                       {status === "going" ? "Going" : status === "interested" ? "Interested" : "Can't Go"}
                     </button>
                   ))}
@@ -467,29 +467,29 @@ export default function EventDetailPage() {
               {(rsvpStatus === "going" || rsvpStatus === "interested") && (
                 <>
                   <div>
-                    <label className="text-sm font-medium text-text-primary mb-2 block">Additional Guests</label>
+                    <label className="text-[13px] font-medium text-text-primary mb-2 block">Additional Guests</label>
                     <div className="flex items-center gap-3">
                       <button onClick={() => setGuestCount(Math.max(0, guestCount - 1))} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors">−</button>
-                      <span className="text-sm font-medium text-text-primary w-8 text-center">{guestCount}</span>
+                      <span className="text-[13px] font-medium text-text-primary w-8 text-center">{guestCount}</span>
                       <button onClick={() => setGuestCount(Math.min(10, guestCount + 1))} className="w-8 h-8 rounded-lg bg-surface-hover border border-border text-text-primary flex items-center justify-center hover:bg-border transition-colors disabled:opacity-40" disabled={guestCount >= 10}>+</button>
                     </div>
                   </div>
 
                   {carsLoading ? (
-                    <div className="flex items-center gap-2 text-sm text-text-muted">
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                    <div className="flex items-center gap-2 text-[13px] text-text-muted">
+                      <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
                       Loading your cars...
                     </div>
                   ) : myCars.length > 0 ? (
                     <div>
-                      <label className="text-sm font-medium text-text-primary mb-2 block">Cars You&apos;re Bringing</label>
+                      <label className="text-[13px] font-medium text-text-primary mb-2 block">Cars You&apos;re Bringing</label>
                       <div className="space-y-2">
                         {myCars.map((car) => (
                           <button key={car.id} onClick={() => toggleCar(car.id)} className={`flex items-center gap-3 w-full p-3 rounded-xl text-left transition-all ${selectedCars.includes(car.id) ? "bg-primary/10 border border-primary/30" : "bg-surface-hover border border-border hover:bg-border"}`}>
                             {car.images[0] && <img src={car.images[0]} alt={car.model} className="w-12 h-9 rounded-lg object-cover" />}
                             <div className="flex-1">
-                              <div className="text-sm font-medium text-text-primary">{car.year} {car.make} {car.model}</div>
-                              {car.specs?.horsepower && <div className="text-xs text-text-muted">{car.specs.horsepower} HP</div>}
+                              <div className="text-[13px] font-medium text-text-primary">{car.year} {car.make} {car.model}</div>
+                              {car.specs?.horsepower && <div className="text-[11px] text-text-muted">{car.specs.horsepower} HP</div>}
                             </div>
                             {selectedCars.includes(car.id) && <CheckCircle2 className="w-5 h-5 text-primary" />}
                           </button>
@@ -499,8 +499,8 @@ export default function EventDetailPage() {
                   ) : null}
 
                   <div>
-                    <label className="text-sm font-medium text-text-primary mb-2 block">Note (optional)</label>
-                    <textarea value={rsvpNote} onChange={(e) => setRsvpNote(e.target.value)} placeholder="Anything the organizer should know..." className="w-full bg-surface-hover border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none" rows={2} />
+                    <label className="text-[13px] font-medium text-text-primary mb-2 block">Note (optional)</label>
+                    <textarea value={rsvpNote} onChange={(e) => setRsvpNote(e.target.value)} placeholder="Anything the organizer should know..." className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none" rows={2} />
                   </div>
                 </>
               )}
@@ -510,14 +510,14 @@ export default function EventDetailPage() {
               <button
                 onClick={() => setShowRSVP(false)}
                 disabled={submittingRsvp}
-                className="flex-1 py-2.5 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border disabled:opacity-50 transition-colors"
+                className="flex-1 py-2.5 bg-surface-hover border border-border rounded-full text-[13px] font-medium text-text-secondary hover:bg-border disabled:opacity-50 transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleRSVPSubmit}
                 disabled={submittingRsvp || !rsvpResolved}
-                className="flex-1 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                className="flex-1 py-2.5 bg-primary text-white rounded-full text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
               >
                 {submittingRsvp && <Loader2 className="w-4 h-4 animate-spin" />}
                 {submittingRsvp

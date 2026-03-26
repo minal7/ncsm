@@ -21,16 +21,16 @@ interface EventCardProps {
 }
 
 const categoryColors: Record<string, string> = {
-  "car-show": "bg-purple-500/10 text-purple-500",
-  "cars-and-coffee": "bg-amber-500/10 text-amber-500",
-  "track-day": "bg-red-500/10 text-red-500",
-  cruise: "bg-blue-500/10 text-blue-500",
-  auction: "bg-green-500/10 text-green-500",
-  "swap-meet": "bg-orange-500/10 text-orange-500",
-  drift: "bg-pink-500/10 text-pink-500",
-  "drag-race": "bg-red-600/10 text-red-600",
-  rally: "bg-emerald-500/10 text-emerald-500",
-  meetup: "bg-indigo-500/10 text-indigo-500",
+  "car-show": "bg-secondary/10 text-secondary",
+  "cars-and-coffee": "bg-warning/10 text-warning",
+  "track-day": "bg-danger/10 text-danger",
+  cruise: "bg-primary/10 text-primary",
+  auction: "bg-success/10 text-success",
+  "swap-meet": "bg-warning/10 text-warning",
+  drift: "bg-accent/10 text-accent",
+  "drag-race": "bg-danger/10 text-danger",
+  rally: "bg-success/10 text-success",
+  meetup: "bg-secondary/10 text-secondary",
 };
 
 const categoryLabels: Record<string, string> = {
@@ -145,7 +145,7 @@ export function EventCard({ event }: EventCardProps) {
 
   return (
     <Link href={`/events/${event.id}`} className="block">
-      <div className="bg-surface border border-border rounded-2xl overflow-hidden card-hover animate-fade-in">
+      <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden card-hover animate-fade-in">
         <div className="relative">
           <img
             src={event.image}
@@ -156,54 +156,54 @@ export function EventCard({ event }: EventCardProps) {
 
           <div className="absolute top-3 left-3">
             <span
-              className={`px-2.5 py-1 rounded-full text-xs font-semibold glass ${
-                categoryColors[event.category] || "bg-gray-500/10 text-gray-500"
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold glass ${
+                categoryColors[event.category] || "bg-surface-hover/80 text-text-muted"
               }`}
             >
               {categoryLabels[event.category] || event.category}
             </span>
           </div>
 
-          <div className="absolute top-3 right-3 bg-white/90 dark:bg-black/70 glass rounded-xl px-3 py-1.5 text-center">
-            <div className="text-xs font-bold text-primary uppercase">
+          <div className="absolute top-3 right-3 bg-white/90 dark:bg-black/70 glass rounded-xl px-3 py-1.5 text-center min-w-[48px]">
+            <div className="text-[10px] font-bold text-primary uppercase tracking-wide">
               {format(event.date, "MMM")}
             </div>
-            <div className="text-lg font-bold text-text-primary">
+            <div className="text-[17px] font-bold text-text-primary leading-tight">
               {format(event.date, "dd")}
             </div>
           </div>
 
-          <div className="absolute bottom-3 left-3 right-3">
-            <h3 className="text-white font-bold text-lg drop-shadow-lg">
+          <div className="absolute bottom-3 left-4 right-4">
+            <h3 className="text-white font-semibold text-[17px] tracking-tight drop-shadow-lg">
               {event.title}
             </h3>
             <div className="flex items-center gap-1 mt-1">
-              <MapPin className="w-3 h-3 text-white/80" />
-              <span className="text-white/80 text-xs">{event.location}</span>
+              <MapPin className="w-3 h-3 text-white/70" />
+              <span className="text-white/70 text-[11px]">{event.location}</span>
             </div>
           </div>
         </div>
 
         <div className="p-4 space-y-3">
-          <p className="text-sm text-text-secondary leading-relaxed line-clamp-2">
+          <p className="text-[13px] text-text-secondary leading-relaxed line-clamp-2">
             {event.description}
           </p>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex items-center gap-1.5 text-xs text-text-muted">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
               <Clock className="w-3.5 h-3.5" />
               {format(event.date, "h:mm a")}
               {event.endDate && ` - ${format(event.endDate, "h:mm a")}`}
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-text-muted">
+            <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
               <Users className="w-3.5 h-3.5" />
               {attendeeCount.toLocaleString()} attending
             </div>
           </div>
 
           {spotsLeft !== null && spotsLeft < 50 && spotsLeft > 0 && (
-            <div className="text-xs font-medium text-warning">
-              Only {spotsLeft} spots left!
+            <div className="text-[11px] font-medium text-warning">
+              Only {spotsLeft} spots left
             </div>
           )}
 
@@ -211,7 +211,7 @@ export function EventCard({ event }: EventCardProps) {
             {event.tags.slice(0, 4).map((tag) => (
               <span
                 key={tag}
-                className="px-2 py-0.5 bg-surface-hover text-text-muted text-xs rounded-full"
+                className="px-2 py-0.5 bg-surface-hover text-text-muted text-[11px] rounded-full"
               >
                 #{tag}
               </span>
@@ -221,13 +221,13 @@ export function EventCard({ event }: EventCardProps) {
           <button
             onClick={handleAttend}
             disabled={isPast || !rsvpResolved}
-            className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-300 ${
               isPast
                 ? "bg-surface-hover text-text-muted cursor-not-allowed"
                 : !rsvpResolved
-                ? "bg-surface-hover border border-border text-text-muted cursor-wait"
+                ? "bg-surface-hover text-text-muted cursor-wait"
                 : attending
-                ? "bg-success/10 text-success border border-success/20 hover:bg-success/20"
+                ? "bg-success/10 text-success hover:bg-success/15"
                 : "bg-primary text-white hover:bg-primary-hover"
             }`}
           >

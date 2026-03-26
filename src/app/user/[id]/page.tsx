@@ -56,9 +56,9 @@ export default function UserProfilePage() {
   if (!user) {
     return (
       <div className="text-center py-20">
-        <h2 className="text-xl font-bold text-text-primary mb-2">User Not Found</h2>
+        <h2 className="text-[20px] font-bold text-text-primary mb-2">User Not Found</h2>
         <p className="text-text-muted mb-4">This user doesn&apos;t exist.</p>
-        <button onClick={() => router.back()} className="px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-hover transition-colors">Go Back</button>
+        <button onClick={() => router.back()} className="px-4 py-2 bg-primary text-white rounded-full text-[13px] font-medium hover:bg-primary-hover transition-colors">Go Back</button>
       </div>
     );
   }
@@ -71,12 +71,12 @@ export default function UserProfilePage() {
 
   return (
     <div>
-      <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary mb-4 transition-colors">
+      <button onClick={() => router.back()} className="flex items-center gap-2 text-[13px] text-text-muted hover:text-text-primary mb-4 transition-colors">
         <ArrowLeft className="w-4 h-4" /> Back
       </button>
 
       {/* Profile Header */}
-      <div className="bg-surface border border-border rounded-2xl overflow-hidden mb-6">
+      <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden mb-6">
         <div className="relative h-32 sm:h-48 bg-gradient-to-r from-primary via-secondary to-accent overflow-hidden">
           {user.bannerURL && (
             <img
@@ -103,14 +103,14 @@ export default function UserProfilePage() {
                     );
                     router.push(`/messages/${convId}`);
                   }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-secondary hover:bg-border transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-full text-[13px] font-medium text-text-secondary hover:bg-border transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" /> Message
                 </button>
                 <button
                   onClick={toggleFollow}
                   disabled={followBusy}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all disabled:opacity-60 ${
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-medium transition-all disabled:opacity-60 ${
                     isFollowing
                       ? "bg-surface-hover border border-border text-text-secondary hover:bg-danger/10 hover:text-danger hover:border-danger/20"
                       : "bg-primary text-white hover:bg-primary-hover"
@@ -122,21 +122,22 @@ export default function UserProfilePage() {
             )}
           </div>
           <div className="mt-2 sm:mt-6">
-            <h1 className="text-xl sm:text-2xl font-bold text-text-primary">{user.displayName}</h1>
-            {user.bio && <p className="text-sm text-text-secondary mt-2 max-w-lg">{user.bio}</p>}
-            <div className="flex flex-wrap items-center gap-4 mt-3 text-sm text-text-muted">
+            <h1 className="text-[20px] sm:text-[28px] font-bold text-text-primary">{user.displayName}</h1>
+            <p className="text-[13px] text-text-muted mt-0.5">{user.email}</p>
+            {user.bio && <p className="text-[13px] text-text-secondary mt-2 max-w-lg">{user.bio}</p>}
+            <div className="flex flex-wrap items-center gap-4 mt-3 text-[13px] text-text-muted">
               {user.location && (<div className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{user.location}</div>)}
               <div className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />Joined {format(user.joinedAt instanceof Date ? user.joinedAt : typeof user.joinedAt === "object" && user.joinedAt && "toDate" in user.joinedAt ? (user.joinedAt as { toDate: () => Date }).toDate() : new Date(user.joinedAt), "MMMM yyyy")}</div>
             </div>
             <div className="flex items-center gap-6 mt-4">
-              <div className="text-center"><div className="text-lg font-bold text-text-primary">{contentLoading ? "..." : carsCount}</div><div className="text-xs text-text-muted">Cars</div></div>
+              <div className="text-center"><div className="text-[17px] font-bold text-text-primary">{contentLoading ? "..." : carsCount}</div><div className="text-[11px] text-text-muted">Cars</div></div>
               <button onClick={() => setFollowListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
-                <div className="text-lg font-bold text-text-primary">{followerCount.toLocaleString()}</div>
-                <div className="text-xs text-text-muted">Followers</div>
+                <div className="text-[17px] font-bold text-text-primary">{followerCount.toLocaleString()}</div>
+                <div className="text-[11px] text-text-muted">Followers</div>
               </button>
               <button onClick={() => setFollowListMode("following")} className="text-center hover:opacity-80 transition-opacity">
-                <div className="text-lg font-bold text-text-primary">{followingCount.toLocaleString()}</div>
-                <div className="text-xs text-text-muted">Following</div>
+                <div className="text-[17px] font-bold text-text-primary">{followingCount.toLocaleString()}</div>
+                <div className="text-[11px] text-text-muted">Following</div>
               </button>
             </div>
           </div>
@@ -144,11 +145,11 @@ export default function UserProfilePage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 mb-6 bg-surface border border-border rounded-xl p-1">
-        <button onClick={() => setActiveTab("cars")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-sm font-medium transition-all ${activeTab === "cars" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
+      <div className="flex items-center gap-1 mb-6 bg-surface shadow-subtle rounded-xl p-1">
+        <button onClick={() => setActiveTab("cars")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-[13px] font-medium transition-all ${activeTab === "cars" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
           <Car className="w-4 h-4" /> Cars ({contentLoading ? "..." : userCars.length})
         </button>
-        <button onClick={() => setActiveTab("posts")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-sm font-medium transition-all ${activeTab === "posts" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
+        <button onClick={() => setActiveTab("posts")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-[13px] font-medium transition-all ${activeTab === "posts" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
           <FileText className="w-4 h-4" /> Posts ({contentLoading ? "..." : userPosts.length})
         </button>
       </div>
@@ -192,10 +193,10 @@ export default function UserProfilePage() {
       )}
 
       {followListMode && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setFollowListMode(null)}>
-          <div className="bg-surface border border-border rounded-2xl w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setFollowListMode(null)}>
+          <div className="bg-surface rounded-2xl shadow-subtle w-full max-w-md max-h-[70vh] flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
-              <h2 className="text-lg font-bold text-text-primary">{followListMode === "followers" ? "Followers" : "Following"}</h2>
+              <h2 className="text-[17px] font-bold text-text-primary">{followListMode === "followers" ? "Followers" : "Following"}</h2>
               <button onClick={() => setFollowListMode(null)} className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
                 <X className="w-5 h-5 text-text-muted" />
               </button>
@@ -218,12 +219,12 @@ export default function UserProfilePage() {
                         alt={targetName}
                         className="w-10 h-10 rounded-full object-cover"
                       />
-                      <div className="text-sm font-medium text-text-primary">{targetName}</div>
+                      <div className="text-[13px] font-medium text-text-primary">{targetName}</div>
                     </Link>
                   );
                 })
               ) : (
-                <div className="text-center py-10 text-sm text-text-muted">No users found.</div>
+                <div className="text-center py-10 text-[13px] text-text-muted">No users found.</div>
               )}
             </div>
           </div>

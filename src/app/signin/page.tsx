@@ -88,8 +88,8 @@ export default function SignInPage() {
     return (
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
-          <p className="text-sm text-text-muted">Redirecting...</p>
+          <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
+          <p className="text-[13px] text-text-muted">Redirecting...</p>
         </div>
       </div>
     );
@@ -103,64 +103,69 @@ export default function SignInPage() {
         onLoad={handleGsiReady}
       />
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
-        <div className="w-full max-w-md">
-          <div className="bg-surface border border-border rounded-2xl p-8 text-center animate-slide-up">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center mb-6">
+        <div className="w-full max-w-sm">
+          <div className="text-center animate-slide-up">
+            <div className="w-16 h-16 mx-auto rounded-[18px] bg-gradient-to-br from-primary to-accent flex items-center justify-center mb-8 shadow-elevated">
               <Car className="w-8 h-8 text-white" />
             </div>
 
-            <h1 className="text-2xl font-bold text-text-primary mb-2">
+            <h1 className="text-[28px] font-bold tracking-tight text-text-primary mb-2">
               Welcome to <span className="gradient-text">NCSM</span>
             </h1>
-            <p className="text-sm text-text-muted mb-8">
+            <p className="text-[14px] text-text-muted mb-10 leading-relaxed max-w-xs mx-auto">
               The ultimate car enthusiast community. Share your rides, discover
               events, and connect with fellow gearheads.
             </p>
 
             {authError && (
-              <div className="flex items-start gap-2 p-3 mb-4 bg-danger/10 border border-danger/20 rounded-xl text-left animate-fade-in">
+              <div className="flex items-start gap-2.5 p-3.5 mb-5 bg-danger/8 rounded-xl text-left animate-fade-in">
                 <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                <p className="text-xs text-danger">{authError}</p>
+                <p className="text-[12px] text-danger">{authError}</p>
               </div>
             )}
 
-            {GOOGLE_CLIENT_ID ? (
+            <div className="space-y-3">
+              {GOOGLE_CLIENT_ID ? (
+                <button
+                  onClick={handleGoogleSignIn}
+                  disabled={signingIn || !gsiLoaded}
+                  className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-surface border border-border rounded-xl text-[14px] font-medium text-text-primary hover:bg-surface-hover shadow-subtle hover:shadow-elevated transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {signingIn ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon className="w-5 h-5" />
+                      Continue with Google
+                    </>
+                  )}
+                </button>
+              ) : (
+                <p className="text-[12px] text-text-muted p-3.5 bg-surface-hover rounded-xl">
+                  Google Sign-In is not configured. Set{" "}
+                  <code className="text-[11px] font-mono">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in your{" "}
+                  <code className="text-[11px] font-mono">.env.local</code> file.
+                </p>
+              )}
+
               <button
-                onClick={handleGoogleSignIn}
-                disabled={signingIn || !gsiLoaded}
-                className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-surface-hover border border-border rounded-xl text-sm font-medium text-text-primary hover:bg-border transition-all disabled:opacity-60 disabled:cursor-not-allowed mb-3"
+                onClick={() => setDemoMode(true)}
+                disabled={signingIn}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary text-white rounded-xl text-[14px] font-medium hover:bg-primary-hover transition-all disabled:opacity-60 hover:scale-[1.01] active:scale-[0.99]"
               >
-                {signingIn ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  <>
-                    <GoogleIcon className="w-5 h-5" />
-                    Continue with Google
-                  </>
-                )}
+                <Sparkles className="w-4 h-4" />
+                Try Demo Mode
               </button>
-            ) : (
-              <p className="text-xs text-text-muted mb-3 p-3 bg-surface-hover rounded-xl">
-                Google Sign-In is not configured. Set{" "}
-                <code className="text-xs">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in your{" "}
-                <code className="text-xs">.env.local</code> file.
-              </p>
-            )}
+            </div>
 
-            <button
-              onClick={() => setDemoMode(true)}
-              disabled={signingIn}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-hover transition-all disabled:opacity-60"
-            >
-              <Sparkles className="w-4 h-4" />
-              Try Demo Mode
-            </button>
-
-            <p className="text-xs text-text-muted mt-6">
-              By continuing, you agree to our Terms of Service and Privacy Policy.
+            <p className="text-[11px] text-text-muted mt-8 leading-relaxed">
+              By continuing, you agree to our{" "}
+              <a href="/terms" className="text-text-secondary hover:text-primary transition-colors">Terms of Service</a>{" "}
+              and{" "}
+              <a href="/privacy" className="text-text-secondary hover:text-primary transition-colors">Privacy Policy</a>.
             </p>
           </div>
         </div>

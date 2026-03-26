@@ -104,23 +104,18 @@ function GarageContent() {
 
   return (
     <div>
-      <div className="mb-6">
-        <div className="flex items-center gap-3 mb-1">
-          <div className="p-2 bg-primary/10 rounded-xl">
-            <Car className="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Garage</h1>
-            <p className="text-sm text-text-muted">
-              {loading
-                ? "Loading community cars..."
-                : `Browse ${allCars.length} cars from the community`}
-            </p>
-          </div>
+      <div className="flex items-start justify-between mb-8">
+        <div>
+          <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Garage</h1>
+          <p className="text-[14px] text-text-muted mt-1">
+            {loading
+              ? "Loading community cars..."
+              : `Browse ${allCars.length} cars from the community`}
+          </p>
         </div>
         <button
           onClick={() => setShowAddCar(true)}
-          className="flex items-center gap-1.5 px-4 py-2.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="flex items-center gap-1.5 px-4 py-2.5 bg-primary text-white rounded-full text-[13px] font-medium hover:bg-primary-hover transition-all hover:scale-[1.02] active:scale-[0.98]"
         >
           <Plus className="w-4 h-4" /> Add Car
         </button>
@@ -128,7 +123,7 @@ function GarageContent() {
 
       <AddCarModal isOpen={showAddCar} onClose={() => setShowAddCar(false)} onAdd={handleAddCar} />
 
-      <div className="space-y-4 mb-6">
+      <div className="space-y-4 mb-8">
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -137,23 +132,23 @@ function GarageContent() {
               placeholder="Search by make, model, or owner..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+              className="w-full pl-9 pr-4 py-2.5 bg-surface border-none rounded-xl text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-subtle transition-all"
             />
           </div>
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className={`p-2.5 rounded-xl border transition-colors ${showFilters
-              ? "bg-primary/10 border-primary text-primary"
-              : "bg-surface border-border text-text-muted hover:bg-surface-hover"
+            className={`p-2.5 rounded-xl transition-all ${showFilters
+              ? "bg-primary/10 text-primary"
+              : "bg-surface text-text-muted hover:bg-surface-hover shadow-subtle"
               }`}
           >
             <SlidersHorizontal className="w-5 h-5" />
           </button>
-          <div className="hidden sm:flex items-center gap-1 bg-surface border border-border rounded-xl p-1">
+          <div className="hidden sm:flex items-center gap-0.5 bg-surface rounded-xl p-1 shadow-subtle">
             <button
               onClick={() => setViewMode("grid")}
               className={`p-1.5 rounded-lg transition-colors ${viewMode === "grid"
-                ? "bg-primary/10 text-primary"
+                ? "bg-surface-hover text-primary"
                 : "text-text-muted hover:text-text-secondary"
                 }`}
             >
@@ -162,7 +157,7 @@ function GarageContent() {
             <button
               onClick={() => setViewMode("list")}
               className={`p-1.5 rounded-lg transition-colors ${viewMode === "list"
-                ? "bg-primary/10 text-primary"
+                ? "bg-surface-hover text-primary"
                 : "text-text-muted hover:text-text-secondary"
                 }`}
             >
@@ -172,9 +167,9 @@ function GarageContent() {
         </div>
 
         {showFilters && (
-          <div className="bg-surface border border-border rounded-xl p-4 space-y-4 animate-fade-in">
+          <div className="bg-surface rounded-2xl p-5 space-y-5 shadow-subtle animate-fade-in">
             <div>
-              <label className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-2 block">
+              <label className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5 block">
                 Make
               </label>
               <div className="flex flex-wrap gap-2">
@@ -182,8 +177,8 @@ function GarageContent() {
                   <button
                     key={make}
                     onClick={() => setSelectedMake(make)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${selectedMake === make
-                      ? "bg-primary text-white"
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all ${selectedMake === make
+                      ? "bg-text-primary text-surface"
                       : "bg-surface-hover text-text-secondary hover:bg-border"
                       }`}
                   >
@@ -194,13 +189,13 @@ function GarageContent() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-2 block">
+              <label className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5 block">
                 Sort By
               </label>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="w-full sm:w-auto px-3 py-2 bg-surface-hover border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50"
+                className="w-full sm:w-auto px-3 py-2 bg-surface-hover border-none rounded-xl text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
               >
                 <option value="popular">Most Popular</option>
                 <option value="latest">Recently Added</option>
@@ -214,7 +209,7 @@ function GarageContent() {
         )}
       </div>
 
-      <div className="mb-4 text-sm text-text-muted">
+      <div className="mb-5 text-[13px] text-text-muted">
         {loading ? (
           "Loading cars..."
         ) : (
@@ -227,14 +222,14 @@ function GarageContent() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <div className="flex justify-center py-16">
+          <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       ) : filteredCars.length > 0 ? (
         <div
           className={
             viewMode === "grid"
-              ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-4"
+              ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
               : "space-y-4"
           }
         >
@@ -243,12 +238,12 @@ function GarageContent() {
           ))}
         </div>
       ) : (
-        <div className="text-center py-16">
-          <Car className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-          <h3 className="text-lg font-semibold text-text-primary mb-1">
+        <div className="text-center py-20">
+          <Car className="w-12 h-12 text-text-muted mx-auto mb-4 opacity-20" />
+          <h3 className="text-[17px] font-semibold text-text-primary mb-1">
             No cars found
           </h3>
-          <p className="text-sm text-text-muted">
+          <p className="text-[13px] text-text-muted">
             Try adjusting your search or filters
           </p>
         </div>
@@ -262,7 +257,7 @@ export default function GaragePage() {
     <Suspense
       fallback={
         <div className="flex justify-center py-20">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       }
     >

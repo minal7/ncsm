@@ -4,24 +4,24 @@ import { ArrowLeft, Shield } from "lucide-react";
 export default function PrivacyPage() {
   return (
     <div className="max-w-3xl mx-auto">
-      <Link href="/" className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary mb-6 transition-colors">
+      <Link href="/" className="flex items-center gap-2 text-[13px] text-text-muted hover:text-text-primary mb-6 transition-colors">
         <ArrowLeft className="w-4 h-4" /> Back
       </Link>
 
-      <div className="bg-surface border border-border rounded-2xl p-6 sm:p-8">
+      <div className="bg-surface rounded-2xl shadow-subtle p-6 sm:p-8">
         <div className="flex items-center gap-3 mb-6">
           <div className="p-2 bg-primary/10 rounded-xl">
             <Shield className="w-6 h-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-text-primary">Privacy Policy</h1>
-            <p className="text-sm text-text-muted">Last updated: February 2026</p>
+            <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Privacy Policy</h1>
+            <p className="text-[13px] text-text-muted">Last updated: February 2026</p>
           </div>
         </div>
 
-        <div className="space-y-6 text-sm text-text-secondary leading-relaxed">
+        <div className="space-y-6 text-[13px] text-text-secondary leading-relaxed">
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">1. Information We Collect</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">1. Information We Collect</h2>
             <p className="mb-2">When you use NCSM, we may collect the following information:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li><strong>Account information:</strong> Name, email address, and profile photo provided through Google Sign-In</li>
@@ -33,7 +33,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">2. How We Use Your Information</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">2. How We Use Your Information</h2>
             <ul className="list-disc pl-5 space-y-1">
               <li>To provide and maintain the NCSM platform</li>
               <li>To personalize your experience and show relevant content</li>
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">3. Data Storage & Security</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">3. Data Storage & Security</h2>
             <p>
               Your data is stored securely using Google Firebase infrastructure, which provides
               encryption at rest and in transit. We implement access controls and security rules to
@@ -55,7 +55,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">4. Data Sharing</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">4. Data Sharing</h2>
             <p className="mb-2">We do not sell your personal information. We may share data in these limited circumstances:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li><strong>Public content:</strong> Posts, car listings, and profile information you choose to make public</li>
@@ -65,7 +65,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">5. Your Rights</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">5. Your Rights</h2>
             <p className="mb-2">You have the right to:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Access and download your personal data</li>
@@ -77,7 +77,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">6. Cookies & Local Storage</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">6. Cookies & Local Storage</h2>
             <p>
               We use browser local storage to save your theme preference and session state. We do not
               use third-party tracking cookies. Firebase may use cookies for authentication purposes.
@@ -85,7 +85,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">7. Children&apos;s Privacy</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">7. Children&apos;s Privacy</h2>
             <p>
               NCSM is not intended for users under 13 years of age. We do not knowingly collect
               personal information from children under 13.
@@ -93,7 +93,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">8. Changes to This Policy</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">8. Changes to This Policy</h2>
             <p>
               We may update this Privacy Policy from time to time. We will notify you of any significant
               changes by posting the new policy on this page and updating the &quot;Last updated&quot; date.
@@ -101,7 +101,7 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-text-primary mb-2">9. Contact</h2>
+            <h2 className="text-[17px] font-semibold text-text-primary mb-2">9. Contact</h2>
             <p>
               If you have questions about this Privacy Policy or your data, please visit our{" "}
               <Link href="/about" className="text-primary hover:underline">About page</Link> or reach
