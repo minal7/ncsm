@@ -429,24 +429,39 @@ All 9 findings from the initial security audit have been fixed and verified with
 
 ---
 
-## Additional Bug Findings (For Future Remediation)
+## Additional Bug Fixes (Second Pass)
 
-### Medium Severity
+### Medium Severity (Fixed)
 
-1. **E2EE key ring race condition across tabs** (`src/lib/e2ee.ts:103-107`)
-   - `upsertKeyRingEntry()` does read-modify-write on localStorage without locking.
-   - Concurrent writes from multiple tabs could silently lose key ring updates.
-   - **Suggested fix:** Use `BroadcastChannel` or `storage` event to coordinate tab updates.
+1. **E2EE key ring race condition across tabs** (`src/lib/e2ee.ts`)
+   - **Was:** `upsertKeyRingEntry()` did read-modify-write on localStorage without cross-tab coordination. Concurrent writes from multiple tabs could silently lose key ring updates.
+   - **Fix:** Added `storage` event listener that detects when another tab writes to the key ring. On cross-tab change, merges the current tab's active key into the updated ring to prevent data loss.
 
-### Low Severity
+2. **AddCarModal sent wrong Gemini API payload and missing auth** (`src/components/garage/AddCarModal.tsx`)
+   - **Was:** `generateDescription` sent `{ messages: [{...}] }` instead of `{ message: string }`, which the Gemini API route would reject. Also missing Bearer token in request.
+   - **Fix:** Corrected payload field name to `message` (string). Added `user.getIdToken()` for auth token in request headers.
 
-2. **Object URL leak on component unmount** (`src/components/feed/CreatePost.tsx`, `src/components/garage/AddCarModal.tsx`)
-   - Object URLs from `URL.createObjectURL()` are cleaned up on selection change and removal, but not on unmount with unsaved images.
-   - Minor memory leak; low impact since these components are rarely unmounted mid-selection.
+3. **NewMessageModal navigation to undefined conversation** (`src/components/messages/NewMessageModal.tsx`)
+   - **Was:** `handleSelect` navigated to `/messages/${convId}` without checking if `startConversation()` returned a valid ID. Could navigate to `/messages/undefined`.
+   - **Fix:** Added null check on `convId` before navigation.
 
-3. **Silent promise rejection in message decryption** (`src/hooks/useMessages.ts`)
-   - Decryption failures caught and swallowed silently. Failed messages display incomplete.
-   - Could show a "[decryption failed]" placeholder to alert users.
+### Low Severity (Fixed)
+
+4. **Object URL leak on component unmount** (`src/components/feed/CreatePost.tsx`, `src/components/garage/AddCarModal.tsx`)
+   - **Was:** Object URLs from `URL.createObjectURL()` cleaned up on selection change/removal, but not on unmount with unsaved images.
+   - **Fix:** Added `useEffect` cleanup that revokes all object URLs on unmount via a ref.
+
+5. **Decrypt error messages not visible** (`src/app/messages/[id]/page.tsx`)
+   - **Was:** Decrypt errors shown in tiny 10px text, easy to miss. No visual indicator.
+   - **Fix:** Added Lock icon and contextual error messages ("Unlock your keys to read", "Key not on this device", "Decryption failed").
+
+6. **AI assistant error message leaked config info** (`src/app/ai-assistant/page.tsx`)
+   - **Was:** Error message told users to "Make sure your Gemini API key is configured in the environment variables."
+   - **Fix:** Changed to generic "Please try again or contact the site administrator."
+
+7. **Seed endpoint error disclosed env var names** (`src/app/api/seed/route.ts`)
+   - **Was:** Error message said "Add FIREBASE_ADMIN_* env vars."
+   - **Fix:** Removed env var name from error message.
 
 ### Positive Security Findings
 

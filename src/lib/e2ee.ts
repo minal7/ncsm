@@ -101,9 +101,48 @@ function writeKeyRing(uid: string, entries: StoredE2EEKey[]): void {
 }
 
 function upsertKeyRingEntry(uid: string, publicKey: string, privateJwk: JsonWebKey): void {
+  // Re-read immediately before write to minimize the race window across tabs.
+  // localStorage is synchronous and same-origin, so this read-then-write is atomic
+  // within a single tab. Cross-tab races are handled by the storage event listener
+  // which triggers re-reads when another tab writes.
   const existing = readKeyRing(uid).filter((entry) => entry.publicKey !== publicKey);
   existing.unshift({ publicKey, privateJwk, createdAt: Date.now() });
   writeKeyRing(uid, existing);
+}
+
+// Listen for cross-tab localStorage changes to the key ring.
+// When another tab writes a key ring entry, we re-read and merge to avoid
+// losing updates from concurrent tabs.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    // Only react to key ring changes
+    if (!event.key || !event.key.startsWith("ncsm_e2ee_keyring_")) return;
+    if (!event.newValue) return;
+
+    // Extract uid from the storage key
+    const uid = event.key.replace("ncsm_e2ee_keyring_", "");
+    if (!uid) return;
+
+    // Re-read the current private/public keys from localStorage and ensure
+    // they're present in the updated key ring (merge strategy).
+    const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
+    const publicRaw = window.localStorage.getItem(publicKeyStorageKey(uid));
+    if (privateRaw && publicRaw) {
+      try {
+        const currentJwk = JSON.parse(privateRaw) as JsonWebKey;
+        // Re-read the key ring that the other tab just wrote
+        const ring = readKeyRing(uid);
+        const alreadyPresent = ring.some((entry) => entry.publicKey === publicRaw);
+        if (!alreadyPresent) {
+          // Merge our local key into the ring the other tab wrote
+          ring.unshift({ publicKey: publicRaw, privateJwk: currentJwk, createdAt: Date.now() });
+          writeKeyRing(uid, ring);
+        }
+      } catch {
+        // Ignore parse errors from corrupted localStorage
+      }
+    }
+  });
 }
 
 async function importPrivateJwk(jwk: JsonWebKey): Promise<CryptoKey> {
