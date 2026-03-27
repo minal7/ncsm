@@ -735,6 +735,11 @@ export function subscribePosts(
   });
 }
 
+export async function getPost(postId: string): Promise<Post | null> {
+  const result = await callDbReadCached<{ post: Record<string, unknown> | null }>("getPost", { postId });
+  return result.post ? mapPost(result.post) : null;
+}
+
 export async function createPost(post: {
   authorId: string;
   authorName: string;

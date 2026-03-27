@@ -9,7 +9,7 @@ type RankingStats = {
   velocityScale: number;
 };
 
-function toEpochMs(value: unknown): number {
+export function toEpochMs(value: unknown): number {
   if (value instanceof Date) return value.getTime();
   if (
     value &&
@@ -118,6 +118,10 @@ function inferTrendingScore(post: Post, stats: RankingStats): number {
   return relevanceProbability * 0.72 + normalizedVelocity * 0.28;
 }
 
+// Epsilon for floating-point score comparisons. Scores within this range
+// are considered tied, allowing secondary tiebreakers to take effect.
+const SCORE_EPSILON = 1e-9;
+
 export function sortPostsForFeed(
   posts: Post[],
   filter: FeedFilter,
@@ -130,7 +134,7 @@ export function sortPostsForFeed(
   if (filter === "hot") {
     return sorted.sort((a, b) => {
       const delta = computeHotScore(b, nowMs) - computeHotScore(a, nowMs);
-      if (delta !== 0) return delta;
+      if (Math.abs(delta) > SCORE_EPSILON) return delta;
       return toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
     });
   }
@@ -138,9 +142,9 @@ export function sortPostsForFeed(
   const stats = buildRankingStats(sorted, nowMs);
   return sorted.sort((a, b) => {
     const delta = inferTrendingScore(b, stats) - inferTrendingScore(a, stats);
-    if (delta !== 0) return delta;
+    if (Math.abs(delta) > SCORE_EPSILON) return delta;
     const hotDelta = computeHotScore(b, nowMs) - computeHotScore(a, nowMs);
-    if (hotDelta !== 0) return hotDelta;
+    if (Math.abs(hotDelta) > SCORE_EPSILON) return hotDelta;
     return toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
   });
 }
