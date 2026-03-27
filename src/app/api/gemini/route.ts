@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
       return jsonResponse(
         {
           response:
-            "The AI assistant is not configured yet. Please add GEMINI_API_KEY to your environment variables.",
+            "The AI assistant is not configured yet. Please contact the site administrator.",
         },
         { status: 503 }
       );
@@ -197,7 +197,9 @@ Respond helpfully:`;
 
     return jsonResponse({ response });
   } catch (error) {
-    console.error("Gemini API error:", error);
+    if (process.env.NODE_ENV !== "production") {
+      console.error("Gemini API error:", error);
+    }
     return jsonResponse(
       {
         response:

@@ -43,7 +43,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
       let imageUrls: string[] = [];
       if (imageFiles.length > 0) {
         imageUrls = await Promise.all(
-          imageFiles.map((f) => upload(f, "posts"))
+          imageFiles.map((f) => upload(f, `posts/${user?.uid || "anon"}`))
         );
       }
       await onPost(content.trim(), imageUrls);
