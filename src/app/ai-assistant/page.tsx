@@ -92,7 +92,7 @@ export default function AIAssistantPage() {
       const errorMessage: ChatMessage = {
         role: "assistant",
         content:
-          "I'm having trouble connecting right now. Make sure your Gemini API key is configured in the environment variables. In the meantime, feel free to ask me anything - I'll do my best to help once the connection is restored!",
+          "I'm having trouble connecting right now. Please try again in a moment, or contact the site administrator if the issue persists.",
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMessage]);

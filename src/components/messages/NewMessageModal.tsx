@@ -72,6 +72,7 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
 
   const handleSelect = async (targetUser: User) => {
     const convId = await startConversation(targetUser.uid, targetUser.displayName, targetUser.photoURL);
+    if (!convId) return;
     onClose();
     router.push(`/messages/${convId}`);
   };

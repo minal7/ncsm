@@ -722,7 +722,10 @@ export default function ConversationPage() {
                         />
                       )}
                       {msg.decryptError && (
-                        <div className={`text-[10px] mt-1 ${isOwn ? "text-white/80" : "text-danger"}`}>Unable to decrypt</div>
+                        <div className={`flex items-center gap-1 text-[11px] mt-1 ${isOwn ? "text-white/70" : "text-danger/80"}`}>
+                          <Lock className="w-3 h-3" />
+                          <span>{msg.content?.includes("Locked") ? "Unlock your keys to read" : msg.content?.includes("unavailable") ? "Key not on this device" : "Decryption failed"}</span>
+                        </div>
                       )}
                     </div>
                   </div>
