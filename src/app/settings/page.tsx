@@ -56,6 +56,12 @@ export default function SettingsPage() {
       } else {
         setDisplayCarId("");
       }
+      if (profile?.notificationSettings) {
+        setNotifSettings(profile.notificationSettings);
+      }
+      if (profile?.privacySettings) {
+        setPrivacySettings(profile.privacySettings);
+      }
     }).catch(() => { });
   }, [useFirebase, userId, userCars]);
 
@@ -80,6 +86,22 @@ export default function SettingsPage() {
       }
     } finally {
       setDisplayCarSaving(false);
+    }
+  };
+
+  const handleNotifToggle = (key: keyof typeof notifSettings) => {
+    const updated = { ...notifSettings, [key]: !notifSettings[key] };
+    setNotifSettings(updated);
+    if (useFirebase && user) {
+      createOrUpdateUser(user.uid, { notificationSettings: updated } as Partial<import("@/types").User>).catch(() => { });
+    }
+  };
+
+  const handlePrivacyToggle = (key: keyof typeof privacySettings) => {
+    const updated = { ...privacySettings, [key]: !privacySettings[key] };
+    setPrivacySettings(updated);
+    if (useFirebase && user) {
+      createOrUpdateUser(user.uid, { privacySettings: updated } as Partial<import("@/types").User>).catch(() => { });
     }
   };
 
@@ -208,7 +230,7 @@ export default function SettingsPage() {
                 ]).map(({ key, label }) => (
                   <div key={key} className="flex items-center justify-between p-3.5 bg-surface-hover rounded-xl">
                     <span className="text-[13px] text-text-primary">{label}</span>
-                    <button onClick={() => setNotifSettings((s) => ({ ...s, [key]: !s[key] }))}
+                    <button onClick={() => handleNotifToggle(key)}
                       className={`relative w-11 h-6 rounded-full transition-colors ${notifSettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
                         style={{ left: notifSettings[key] ? "22px" : "4px" }} />
@@ -235,7 +257,7 @@ export default function SettingsPage() {
                       <span className="text-[13px] text-text-primary block">{label}</span>
                       <span className="text-[11px] text-text-muted">{desc}</span>
                     </div>
-                    <button onClick={() => setPrivacySettings((s) => ({ ...s, [key]: !s[key] }))}
+                    <button onClick={() => handlePrivacyToggle(key)}
                       className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${privacySettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
                         style={{ left: privacySettings[key] ? "22px" : "4px" }} />
