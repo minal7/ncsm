@@ -361,12 +361,12 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 
 10. **In-memory rate limiting doesn't work across serverless instances** - ~~Rate limit map resets on cold start.~~ **Fixed:** Rate limit map now uses `globalThis` to persist across hot module reloads and request cycles within the same Node.js process. Still per-instance for truly separate serverless containers, but effective for Firebase App Hosting's persistent process model.
 
-### Frontend (Remaining Known Issues)
-11. **Feed loads all posts** - `usePosts` subscribes to entire posts collection. Should have single-document fetch for detail pages.
+### Frontend (Now Fixed)
+11. **Feed loads all posts** - ~~`usePosts` subscribes to entire posts collection for detail pages.~~ **Fixed:** Added `opGetPost` single-document backend operation and `getPost` client function. Post detail page (`/post/[id]`) now fetches only the single post it needs instead of loading the entire feed.
 
-12. **Duplicate user subscriptions** - `useComments` and `usePosts` each subscribe to all users independently, doubling Firestore reads.
+12. **Duplicate user subscriptions** - ~~`useComments` and `usePosts` each subscribe to all users independently.~~ **Non-issue:** The `subscribeUsers` function uses a shared poller with `cacheKey: "users:list"`, which automatically deduplicates. Multiple hooks calling `subscribeUsers` only result in one network request — additional callers become subscribers to the same shared poller.
 
-13. **Floating-point feed ranking tiebreakers** - Trending sort tiebreakers are effectively dead code since float scores rarely match exactly.
+13. **Floating-point feed ranking tiebreakers** - ~~Trending sort tiebreakers are dead code since float scores rarely match exactly.~~ **Fixed:** Replaced `delta !== 0` with `Math.abs(delta) > SCORE_EPSILON` (epsilon = 1e-9) so secondary tiebreakers (hot score, creation date) actually trigger for posts with near-equal scores.
 
 ---
 
@@ -376,7 +376,69 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 - **ESLint**: No errors
 - **Build**: Requires internet for Google Fonts; otherwise compiles successfully
 - **Runtime Testing**: Manual testing via demo mode and Firebase integration
-- **Automated Tests**: None in codebase (no test framework configured)
+- **Automated Tests**: Vitest (63 tests across 3 test files)
+  - `src/lib/feedRanking.test.ts` — Feed ranking, sorting, tiebreakers, edge cases
+  - `src/lib/commentThreads.test.ts` — Comment threading, indexing, descendant counting
+  - `src/lib/server/db-service.test.ts` — DB operation validation, authorization, input sanitization
+
+---
+
+## Security Audit Findings (For Future Remediation)
+
+### High Severity
+
+1. **X-Forwarded-For header spoofing in rate limiting** (`src/app/api/db/route.ts:63-69`)
+   - Rate limiter trusts `X-Forwarded-For` without verifying it came from a trusted proxy.
+   - Attackers can bypass rate limits by spoofing arbitrary IPs in the header.
+   - **Fix:** Use platform-provided IP (e.g., Vercel `request.ip`) or validate the proxy chain. Fall back to auth UID-only rate limiting.
+
+2. **WebRTC TURN credentials exposed in client code** (`src/app/messages/[id]/page.tsx:33-36`)
+   - TURN server username/credential are exposed via `NEXT_PUBLIC_*` env vars, visible in client bundle.
+   - Anyone can extract and abuse TURN credentials for relay abuse or DDoS amplification.
+   - **Fix:** Provision time-limited TURN credentials from a server-side API endpoint. Only expose STUN URLs in client code.
+
+3. **Overly permissive Firebase Storage rules** (`storage.rules:26-36`)
+   - `/posts/{all=**}`, `/cars/{all=**}`, `/messages/{all=**}` allow any authenticated user to write to any path.
+   - Users could overwrite other users' uploads or create arbitrary directory structures.
+   - **Fix:** Scope write rules to `/{userId}/{fileName}` and validate `request.auth.uid == userId`.
+
+### Medium Severity
+
+4. **PBKDF2 minimum iterations too low** (`src/lib/e2ee.ts:40-43`)
+   - `BACKUP_MIN_ITERATIONS = 100_000` is below the 2024 OWASP recommendation of 310,000.
+   - Old key backups with minimum iterations are increasingly vulnerable to GPU brute-force.
+   - **Fix:** Raise `BACKUP_MIN_ITERATIONS` to 310,000 and re-encrypt old backups on next passphrase use.
+
+5. **Rate limit pruning uses arbitrary eviction** (`src/app/api/db/route.ts:89-99`)
+   - When the rate limit map overflows, entries are deleted in Map insertion order, not by expiry time.
+   - This could evict active rate limits while keeping stale ones.
+   - **Fix:** Evict entries with the earliest `resetAt` time, or use a proper LRU/TTL cache.
+
+6. **Gemini API error message discloses env var name** (`src/app/api/gemini/route.ts:150-157`)
+   - The 503 response tells the user to "add GEMINI_API_KEY to your environment variables."
+   - Reveals internal configuration details to unauthenticated callers.
+   - **Fix:** Use a generic "AI assistant is not available" message.
+
+### Low Severity
+
+7. **No explicit CSRF token validation** (API routes)
+   - Mitigated by Bearer token auth and POST-only endpoints, but worth noting for future form-based features.
+
+8. **SDP payloads not deeply validated** (`src/lib/server/db-service.ts`)
+   - WebRTC SDP offers/answers are normalized but not validated for format correctness. Malformed SDP could cause client-side issues.
+
+9. **Console.error in production** (`src/app/api/db/route.ts:241`)
+   - Full error objects logged via `console.error` could expose internal details in production log aggregation.
+
+### Positive Security Findings
+
+- Firestore security rules block all direct client reads/writes (server-only access)
+- Strong input validation in `db-service.ts` with type checking and bounds
+- No XSS vectors found (no `dangerouslySetInnerHTML`, no unsafe innerHTML)
+- E2EE uses industry-standard ECDH P-256 + AES-GCM-256
+- Next.js security headers configured (HSTS, X-Frame-Options, CSP via `next.config.ts`)
+- Document ID validation prevents path traversal (`DOC_SEGMENT_RE`)
+- Firebase Auth verification on all data-mutating endpoints
 
 ---
 
@@ -385,6 +447,6 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 - All Firestore client reads/writes blocked by security rules
 - All data access through authenticated `/api/db` endpoint
 - Rate limiting: 240 reads/min, 120 writes/min per user
-- E2EE for direct messages (RSA + AES-GCM)
+- E2EE for direct messages (ECDH P-256 + AES-GCM)
 - WebRTC for voice/video calls with Firestore signaling
 - ML-inspired feed ranking with sigmoid normalization

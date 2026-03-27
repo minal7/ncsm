@@ -665,6 +665,15 @@ async function opListPosts(db: Firestore, payload: RecordValue): Promise<{ posts
   return { posts: snap.docs.map(mapPost) };
 }
 
+async function opGetPost(db: Firestore, payload: RecordValue): Promise<{ post: Post | null }> {
+  const postId = requireDocId(payload.postId, "postId");
+  const snap = await db.collection("posts").doc(postId).get();
+  if (!snap.exists) {
+    return { post: null };
+  }
+  return { post: mapPost(snap) };
+}
+
 async function opCreatePost(
   db: Firestore,
   authUid: string,
@@ -2441,6 +2450,8 @@ export async function runDbOperation(params: {
   switch (operation) {
     case "listPosts":
       return opListPosts(db, payloadObj);
+    case "getPost":
+      return opGetPost(db, payloadObj);
     case "createPost":
       return opCreatePost(db, authUid, payloadObj);
     case "toggleLike":

@@ -25,6 +25,7 @@ const MAX_RATE_LIMIT_ENTRIES = 20_000;
 
 const READ_OPERATIONS = new Set([
   "listPosts",
+  "getPost",
   "checkLiked",
   "countLikes",
   "listLikes",
