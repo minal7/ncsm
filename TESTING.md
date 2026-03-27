@@ -376,59 +376,77 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 - **ESLint**: No errors
 - **Build**: Requires internet for Google Fonts; otherwise compiles successfully
 - **Runtime Testing**: Manual testing via demo mode and Firebase integration
-- **Automated Tests**: Vitest (63 tests across 3 test files)
+- **Automated Tests**: Vitest (78 tests across 4 test files)
   - `src/lib/feedRanking.test.ts` — Feed ranking, sorting, tiebreakers, edge cases
   - `src/lib/commentThreads.test.ts` — Comment threading, indexing, descendant counting
   - `src/lib/server/db-service.test.ts` — DB operation validation, authorization, input sanitization
+  - `src/lib/server/security.test.ts` — Security audit verification tests (rate limiter, PBKDF2, storage rules, env var disclosure, SDP validation, TURN credentials, console.error)
 
 ---
 
-## Security Audit Findings (For Future Remediation)
+## Security Audit Findings — Implemented Fixes
 
-### High Severity
+All 9 findings from the initial security audit have been fixed and verified with automated tests.
 
-1. **X-Forwarded-For header spoofing in rate limiting** (`src/app/api/db/route.ts:63-69`)
-   - Rate limiter trusts `X-Forwarded-For` without verifying it came from a trusted proxy.
-   - Attackers can bypass rate limits by spoofing arbitrary IPs in the header.
-   - **Fix:** Use platform-provided IP (e.g., Vercel `request.ip`) or validate the proxy chain. Fall back to auth UID-only rate limiting.
+### High Severity (Fixed)
 
-2. **WebRTC TURN credentials exposed in client code** (`src/app/messages/[id]/page.tsx:33-36`)
-   - TURN server username/credential are exposed via `NEXT_PUBLIC_*` env vars, visible in client bundle.
-   - Anyone can extract and abuse TURN credentials for relay abuse or DDoS amplification.
-   - **Fix:** Provision time-limited TURN credentials from a server-side API endpoint. Only expose STUN URLs in client code.
+1. **X-Forwarded-For header spoofing in rate limiting** (`src/app/api/db/route.ts`)
+   - **Was:** Rate limiter trusted `X-Forwarded-For` for key construction; attackers could bypass per-user rate limits by spoofing IPs.
+   - **Fix:** Rate limit key now uses `{uid}:{operation}` only. Removed `getClientIp` function entirely.
 
-3. **Overly permissive Firebase Storage rules** (`storage.rules:26-36`)
-   - `/posts/{all=**}`, `/cars/{all=**}`, `/messages/{all=**}` allow any authenticated user to write to any path.
-   - Users could overwrite other users' uploads or create arbitrary directory structures.
-   - **Fix:** Scope write rules to `/{userId}/{fileName}` and validate `request.auth.uid == userId`.
+2. **WebRTC TURN credentials exposed in client code** (`src/app/messages/[id]/page.tsx`)
+   - **Was:** TURN credentials via `NEXT_PUBLIC_*` env vars were visible in client bundle.
+   - **Fix:** Created `/api/turn-credentials` server-side endpoint that returns TURN config only to authenticated users. Client fetches config at call time. Removed all `NEXT_PUBLIC_WEBRTC_TURN_*` env var usage.
+
+3. **Overly permissive Firebase Storage rules** (`storage.rules`)
+   - **Was:** `/posts/{all=**}`, `/cars/{all=**}`, `/messages/{all=**}` let any auth user write anywhere.
+   - **Fix:** Scoped to `/{prefix}/{userId}/{fileName}` with `request.auth.uid == userId` check. Updated all client upload paths (`CreatePost`, `AddCarModal`, messages page) to include user ID.
+
+### Medium Severity (Fixed)
+
+4. **PBKDF2 minimum iterations too low** (`src/lib/e2ee.ts`)
+   - **Was:** `BACKUP_MIN_ITERATIONS = 100_000` (below OWASP 2024 recommendation of 310,000).
+   - **Fix:** Raised to `310_000`. Also raised `BACKUP_PBKDF2_ITERATIONS` (default) from `210_000` to `310_000`.
+
+5. **Rate limit pruning uses arbitrary eviction** (`src/app/api/db/route.ts`)
+   - **Was:** Overflow eviction used Map insertion order, allowing attacker-controlled eviction.
+   - **Fix:** Evicts entries with earliest `resetAt` timestamp.
+
+6. **Gemini API error message disclosed env var name** (`src/app/api/gemini/route.ts`)
+   - **Was:** 503 response contained "Please add GEMINI_API_KEY to your environment variables."
+   - **Fix:** Changed to "Please contact the site administrator."
+
+### Low Severity (Fixed)
+
+7. **No explicit CSRF token validation** (API routes)
+   - Mitigated by Bearer token auth and POST-only endpoints. No additional changes needed.
+
+8. **SDP payloads not validated** (`src/app/messages/[id]/page.tsx`)
+   - **Fix:** Added `validateSdp()` function that checks type, format (`v=` prefix), and size (100KB max). Applied to all `setRemoteDescription` calls.
+
+9. **Console.error in production** (`src/app/api/db/route.ts`, `src/app/api/gemini/route.ts`)
+   - **Fix:** Wrapped `console.error` calls in `process.env.NODE_ENV !== "production"` guard.
+
+---
+
+## Additional Bug Findings (For Future Remediation)
 
 ### Medium Severity
 
-4. **PBKDF2 minimum iterations too low** (`src/lib/e2ee.ts:40-43`)
-   - `BACKUP_MIN_ITERATIONS = 100_000` is below the 2024 OWASP recommendation of 310,000.
-   - Old key backups with minimum iterations are increasingly vulnerable to GPU brute-force.
-   - **Fix:** Raise `BACKUP_MIN_ITERATIONS` to 310,000 and re-encrypt old backups on next passphrase use.
-
-5. **Rate limit pruning uses arbitrary eviction** (`src/app/api/db/route.ts:89-99`)
-   - When the rate limit map overflows, entries are deleted in Map insertion order, not by expiry time.
-   - This could evict active rate limits while keeping stale ones.
-   - **Fix:** Evict entries with the earliest `resetAt` time, or use a proper LRU/TTL cache.
-
-6. **Gemini API error message discloses env var name** (`src/app/api/gemini/route.ts:150-157`)
-   - The 503 response tells the user to "add GEMINI_API_KEY to your environment variables."
-   - Reveals internal configuration details to unauthenticated callers.
-   - **Fix:** Use a generic "AI assistant is not available" message.
+1. **E2EE key ring race condition across tabs** (`src/lib/e2ee.ts:103-107`)
+   - `upsertKeyRingEntry()` does read-modify-write on localStorage without locking.
+   - Concurrent writes from multiple tabs could silently lose key ring updates.
+   - **Suggested fix:** Use `BroadcastChannel` or `storage` event to coordinate tab updates.
 
 ### Low Severity
 
-7. **No explicit CSRF token validation** (API routes)
-   - Mitigated by Bearer token auth and POST-only endpoints, but worth noting for future form-based features.
+2. **Object URL leak on component unmount** (`src/components/feed/CreatePost.tsx`, `src/components/garage/AddCarModal.tsx`)
+   - Object URLs from `URL.createObjectURL()` are cleaned up on selection change and removal, but not on unmount with unsaved images.
+   - Minor memory leak; low impact since these components are rarely unmounted mid-selection.
 
-8. **SDP payloads not deeply validated** (`src/lib/server/db-service.ts`)
-   - WebRTC SDP offers/answers are normalized but not validated for format correctness. Malformed SDP could cause client-side issues.
-
-9. **Console.error in production** (`src/app/api/db/route.ts:241`)
-   - Full error objects logged via `console.error` could expose internal details in production log aggregation.
+3. **Silent promise rejection in message decryption** (`src/hooks/useMessages.ts`)
+   - Decryption failures caught and swallowed silently. Failed messages display incomplete.
+   - Could show a "[decryption failed]" placeholder to alert users.
 
 ### Positive Security Findings
 

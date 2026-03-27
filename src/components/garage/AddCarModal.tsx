@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { X, Upload, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 
@@ -39,6 +40,8 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { user } = useAuth();
+  const userId = user?.uid || "anon";
   const { upload, uploading } = useImageUpload();
 
   if (!isOpen) return null;
@@ -104,7 +107,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
       let imageUrls: string[] = [];
       if (imageFiles.length > 0) {
         imageUrls = await Promise.all(
-          imageFiles.map((f) => upload(f, "cars"))
+          imageFiles.map((f) => upload(f, `cars/${userId}`))
         );
       }
       await onAdd({ ...formData, images: imageUrls });

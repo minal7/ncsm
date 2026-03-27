@@ -37,9 +37,9 @@ const keyRingStorageKey = (uid: string) => `ncsm_e2ee_keyring_${uid}`;
 const MAX_LOCAL_KEY_HISTORY = 8;
 const BACKUP_VERSION = 1;
 const BACKUP_ALGORITHM = "PBKDF2-AES-GCM";
-const BACKUP_PBKDF2_ITERATIONS = 210_000;
+const BACKUP_PBKDF2_ITERATIONS = 310_000;
 const BACKUP_MIN_PASSPHRASE_LENGTH = 8;
-const BACKUP_MIN_ITERATIONS = 100_000;
+const BACKUP_MIN_ITERATIONS = 310_000;
 const BACKUP_MAX_ITERATIONS = 1_000_000;
 
 type StoredE2EEKey = {
