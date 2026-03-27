@@ -422,6 +422,20 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
     displayCar: normalizeDisplayCar(data.displayCar) || undefined,
     e2eePublicKey: optionalString(data.e2eePublicKey, 8192),
     e2eePrivateKeyBackup: e2eePrivateKeyBackup || undefined,
+    notificationSettings: isRecord(data.notificationSettings) ? {
+      likes: data.notificationSettings.likes !== false,
+      comments: data.notificationSettings.comments !== false,
+      follows: data.notificationSettings.follows !== false,
+      events: data.notificationSettings.events !== false,
+      messages: data.notificationSettings.messages !== false,
+      email: data.notificationSettings.email === true,
+    } : undefined,
+    privacySettings: isRecord(data.privacySettings) ? {
+      profilePublic: data.privacySettings.profilePublic !== false,
+      showLocation: data.privacySettings.showLocation !== false,
+      showEmail: data.privacySettings.showEmail === true,
+      allowDMs: data.privacySettings.allowDMs !== false,
+    } : undefined,
   };
 }
 
@@ -783,11 +797,13 @@ async function opListLikes(db: Firestore, payload: RecordValue): Promise<{ users
 
 async function opListComments(db: Firestore, payload: RecordValue): Promise<{ comments: Comment[] }> {
   const postId = requireDocId(payload.postId, "postId");
+  const limitCount = clampLimit(payload.limitCount, 100);
   const snap = await db
     .collection("posts")
     .doc(postId)
     .collection("comments")
     .orderBy("createdAt", "asc")
+    .limit(limitCount)
     .get();
 
   return { comments: snap.docs.map((doc) => mapComment(doc, postId)) };
@@ -853,11 +869,13 @@ async function opAddComment(
 
 async function opListCarComments(db: Firestore, payload: RecordValue): Promise<{ comments: Comment[] }> {
   const carId = requireDocId(payload.carId, "carId");
+  const limitCount = clampLimit(payload.limitCount, 100);
   const snap = await db
     .collection("cars")
     .doc(carId)
     .collection("comments")
     .orderBy("createdAt", "asc")
+    .limit(limitCount)
     .get();
 
   return {
@@ -906,8 +924,9 @@ async function opAddCarComment(
   return { id: commentRef.id };
 }
 
-async function opListCars(db: Firestore): Promise<{ cars: Car[] }> {
-  const snap = await db.collection("cars").orderBy("createdAt", "desc").get();
+async function opListCars(db: Firestore, payload: RecordValue): Promise<{ cars: Car[] }> {
+  const limitCount = clampLimit(payload.limitCount, 100);
+  const snap = await db.collection("cars").orderBy("createdAt", "desc").limit(limitCount).get();
   return { cars: snap.docs.map(mapCar) };
 }
 
@@ -1063,8 +1082,9 @@ async function opGetCar(db: Firestore, payload: RecordValue): Promise<{ car: Car
   return { car: mapCar(snap) };
 }
 
-async function opListEvents(db: Firestore): Promise<{ events: CarEvent[] }> {
-  const snap = await db.collection("events").orderBy("date", "asc").get();
+async function opListEvents(db: Firestore, payload: RecordValue): Promise<{ events: CarEvent[] }> {
+  const limitCount = clampLimit(payload.limitCount, 100);
+  const snap = await db.collection("events").orderBy("date", "asc").limit(limitCount).get();
   return { events: snap.docs.map(mapEvent) };
 }
 
@@ -1176,9 +1196,16 @@ async function opGetUser(db: Firestore, payload: RecordValue): Promise<{ user: U
   return { user: mapUser(snap) };
 }
 
+function mapPublicUser(doc: { id: string; data: () => DocumentData | undefined }): User {
+  const user = mapUser(doc);
+  // Strip sensitive E2EE fields from public user listings
+  const { e2eePublicKey: _pub, e2eePrivateKeyBackup: _priv, ...publicFields } = user;
+  return publicFields as User;
+}
+
 async function opGetAllUsers(db: Firestore): Promise<{ users: User[] }> {
   const snap = await db.collection("users").get();
-  return { users: snap.docs.map(mapUser) };
+  return { users: snap.docs.map(mapPublicUser) };
 }
 
 async function opListUsers(db: Firestore): Promise<{ users: User[] }> {
@@ -1241,6 +1268,28 @@ async function opCreateOrUpdateUser(
     } else if (normalizedDisplayCar) {
       update.displayCar = normalizedDisplayCar;
     }
+  }
+
+  if (isRecord(data.notificationSettings)) {
+    const ns = data.notificationSettings;
+    update.notificationSettings = {
+      likes: typeof ns.likes === "boolean" ? ns.likes : true,
+      comments: typeof ns.comments === "boolean" ? ns.comments : true,
+      follows: typeof ns.follows === "boolean" ? ns.follows : true,
+      events: typeof ns.events === "boolean" ? ns.events : true,
+      messages: typeof ns.messages === "boolean" ? ns.messages : true,
+      email: typeof ns.email === "boolean" ? ns.email : false,
+    };
+  }
+
+  if (isRecord(data.privacySettings)) {
+    const ps = data.privacySettings;
+    update.privacySettings = {
+      profilePublic: typeof ps.profilePublic === "boolean" ? ps.profilePublic : true,
+      showLocation: typeof ps.showLocation === "boolean" ? ps.showLocation : true,
+      showEmail: typeof ps.showEmail === "boolean" ? ps.showEmail : false,
+      allowDMs: typeof ps.allowDMs === "boolean" ? ps.allowDMs : true,
+    };
   }
 
   if (!existing.exists) {
@@ -1336,9 +1385,8 @@ async function opSyncUserProfileReferences(
       const updateData: Record<string, unknown> = {};
       if (hasDisplayName) updateData.authorName = patch.displayName || "User";
       if (hasPhotoURL) updateData.authorPhoto = patch.photoURL || "";
-      if (hasDisplayCar) {
-        updateData.carTag = flairValue ? flairValue : FieldValue.delete();
-      }
+      // NOTE: Do NOT overwrite post carTag here. Post carTag represents the car
+      // the post is about (set at post creation time), not the author's flair.
       queueUpdate(row.ref, updateData);
     }
   }
@@ -1455,23 +1503,34 @@ async function opToggleFollow(
   const followedPhoto = optionalString(meta.followedPhoto, 2048) || "";
 
   const followRef = db.collection("follows").doc(`${currentUserId}_${targetUserId}`);
-  const snap = await followRef.get();
+  const currentUserRef = db.collection("users").doc(currentUserId);
+  const targetUserRef = db.collection("users").doc(targetUserId);
 
-  if (snap.exists) {
-    await followRef.delete();
-    return { following: false };
-  }
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(followRef);
 
-  await followRef.set({
-    followerId: currentUserId,
-    followedId: targetUserId,
-    followerName,
-    followerPhoto,
-    followedName,
-    followedPhoto,
-    createdAt: FieldValue.serverTimestamp(),
+    if (snap.exists) {
+      tx.delete(followRef);
+      tx.update(currentUserRef, { followingCount: FieldValue.increment(-1) });
+      tx.update(targetUserRef, { followersCount: FieldValue.increment(-1) });
+      return { following: false };
+    }
+
+    tx.set(followRef, {
+      followerId: currentUserId,
+      followedId: targetUserId,
+      followerName,
+      followerPhoto,
+      followedName,
+      followedPhoto,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(currentUserRef, { followingCount: FieldValue.increment(1) });
+    tx.update(targetUserRef, { followersCount: FieldValue.increment(1) });
+    return { following: true };
   });
-  return { following: true };
+
+  return result;
 }
 
 async function opCheckFollowing(
@@ -1503,22 +1562,16 @@ async function opListFollowing(db: Firestore, payload: RecordValue): Promise<{ r
 }
 
 async function opGetFollowCounts(db: Firestore): Promise<{ counts: Record<string, { followers: number; following: number }> }> {
-  const snap = await db.collection("follows").get();
+  // Read counts from user documents instead of scanning the entire follows collection.
+  const usersSnap = await db.collection("users").select("followersCount", "followingCount").get();
   const counts: Record<string, { followers: number; following: number }> = {};
 
-  const ensure = (uid: string) => {
-    if (!counts[uid]) {
-      counts[uid] = { followers: 0, following: 0 };
-    }
-    return counts[uid];
-  };
-
-  for (const row of snap.docs) {
-    const data = row.data();
-    const followerId = optionalString(data.followerId, 200) || "";
-    const followedId = optionalString(data.followedId, 200) || "";
-    if (followerId) ensure(followerId).following += 1;
-    if (followedId) ensure(followedId).followers += 1;
+  for (const doc of usersSnap.docs) {
+    const data = doc.data();
+    counts[doc.id] = {
+      followers: typeof data.followersCount === "number" ? data.followersCount : 0,
+      following: typeof data.followingCount === "number" ? data.followingCount : 0,
+    };
   }
 
   return { counts };
@@ -1723,33 +1776,55 @@ async function opGetOrCreateConversation(
   const otherName = requireString(payload.otherName, "otherName", { min: 1, max: 120 });
   const otherPhoto = optionalString(payload.otherPhoto, 2048) || "";
 
-  const existingSnap = await db
-    .collection("conversations")
-    .where("participants", "array-contains", userId)
-    .get();
+  // Use a deterministic lock document to prevent duplicate conversations.
+  // Sort IDs so both users get the same lock key.
+  const sortedIds = [userId, otherId].sort();
+  const lockDocId = `${sortedIds[0]}_${sortedIds[1]}`;
+  const lockRef = db.collection("conversationLocks").doc(lockDocId);
 
-  const existing = existingSnap.docs.find((doc) => {
-    const data = doc.data();
-    const participants = Array.isArray(data.participants)
-      ? (data.participants as unknown[]).filter((value): value is string => typeof value === "string")
-      : [];
-    return participants.includes(otherId);
+  return db.runTransaction(async (tx) => {
+    // Read the lock doc to see if a conversation ID is already recorded.
+    const lockSnap = await tx.get(lockRef);
+    if (lockSnap.exists) {
+      const lockData = lockSnap.data();
+      if (lockData && typeof lockData.conversationId === "string") {
+        return { conversationId: lockData.conversationId };
+      }
+    }
+
+    // Fall back to querying for existing conversation (outside transaction read).
+    const existingSnap = await db
+      .collection("conversations")
+      .where("participants", "array-contains", userId)
+      .get();
+
+    const existing = existingSnap.docs.find((doc) => {
+      const data = doc.data();
+      const participants = Array.isArray(data.participants)
+        ? (data.participants as unknown[]).filter((value): value is string => typeof value === "string")
+        : [];
+      return participants.includes(otherId);
+    });
+
+    if (existing) {
+      // Record in lock doc for future lookups.
+      tx.set(lockRef, { conversationId: existing.id });
+      return { conversationId: existing.id };
+    }
+
+    const newRef = db.collection("conversations").doc();
+    tx.set(newRef, {
+      participants: [userId, otherId],
+      participantNames: { [userId]: userName, [otherId]: otherName },
+      participantPhotos: { [userId]: userPhoto, [otherId]: otherPhoto },
+      lastMessage: "",
+      lastMessageTime: FieldValue.serverTimestamp(),
+      unreadCounts: { [userId]: 0, [otherId]: 0 },
+    });
+    tx.set(lockRef, { conversationId: newRef.id });
+
+    return { conversationId: newRef.id };
   });
-
-  if (existing) {
-    return { conversationId: existing.id };
-  }
-
-  const ref = await db.collection("conversations").add({
-    participants: [userId, otherId],
-    participantNames: { [userId]: userName, [otherId]: otherName },
-    participantPhotos: { [userId]: userPhoto, [otherId]: otherPhoto },
-    lastMessage: "",
-    lastMessageTime: FieldValue.serverTimestamp(),
-    unreadCounts: { [userId]: 0, [otherId]: 0 },
-  });
-
-  return { conversationId: ref.id };
 }
 
 async function opGetConversation(
@@ -2138,11 +2213,16 @@ async function opMarkAllNotificationsRead(
     return { updated: 0 };
   }
 
-  const batch = db.batch();
-  for (const doc of unread) {
-    batch.update(doc.ref, { read: true });
+  // Firestore batches are limited to 500 operations. Chunk accordingly.
+  const BATCH_LIMIT = 500;
+  for (let i = 0; i < unread.length; i += BATCH_LIMIT) {
+    const chunk = unread.slice(i, i + BATCH_LIMIT);
+    const batch = db.batch();
+    for (const doc of chunk) {
+      batch.update(doc.ref, { read: true });
+    }
+    await batch.commit();
   }
-  await batch.commit();
 
   return { updated: unread.length };
 }
@@ -2193,19 +2273,23 @@ async function opToggleBookmark(
   assertSameUser(userId, authUid);
 
   const bookmarkRef = db.collection("users").doc(userId).collection("bookmarks").doc(postId);
-  const snap = await bookmarkRef.get();
 
-  if (snap.exists) {
-    await bookmarkRef.delete();
-    return { bookmarked: false };
-  }
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(bookmarkRef);
 
-  await bookmarkRef.set({
-    postId,
-    createdAt: FieldValue.serverTimestamp(),
+    if (snap.exists) {
+      tx.delete(bookmarkRef);
+      return { bookmarked: false };
+    }
+
+    tx.set(bookmarkRef, {
+      postId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    return { bookmarked: true };
   });
 
-  return { bookmarked: true };
+  return result;
 }
 
 async function opCheckBookmarked(
@@ -2378,7 +2462,7 @@ export async function runDbOperation(params: {
     case "addCarComment":
       return opAddCarComment(db, authUid, payloadObj);
     case "listCars":
-      return opListCars(db);
+      return opListCars(db, payloadObj);
     case "createCar":
       return opCreateCar(db, authUid, payloadObj);
     case "updateCar":
@@ -2386,7 +2470,7 @@ export async function runDbOperation(params: {
     case "getCar":
       return opGetCar(db, payloadObj);
     case "listEvents":
-      return opListEvents(db);
+      return opListEvents(db, payloadObj);
     case "rsvpEvent":
       return opRsvpEvent(db, authUid, payloadObj);
     case "checkRsvp":

@@ -5,7 +5,17 @@ import { DbApiError, runDbOperation } from "@/lib/server/db-service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+// Use globalThis to persist rate limit state across hot module reloads
+// and across requests within the same serverless instance.
+const globalRateLimit = globalThis as unknown as {
+  __rateLimitMap?: Map<string, { count: number; resetAt: number }>;
+  __lastPruneAt?: number;
+};
+if (!globalRateLimit.__rateLimitMap) {
+  globalRateLimit.__rateLimitMap = new Map();
+}
+const rateLimitMap = globalRateLimit.__rateLimitMap;
+
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_READ_REQUESTS_PER_WINDOW = 240;
 const MAX_WRITE_REQUESTS_PER_WINDOW = 120;
@@ -45,7 +55,9 @@ const READ_OPERATIONS = new Set([
   "getUserLikedPostIds",
 ]);
 
-let lastPruneAt = 0;
+if (!globalRateLimit.__lastPruneAt) {
+  globalRateLimit.__lastPruneAt = 0;
+}
 
 function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
@@ -61,7 +73,7 @@ function buildRateLimitKey(request: NextRequest, uid: string, operation: string)
 
 function pruneRateLimitMap(now: number): void {
   if (
-    now - lastPruneAt < RATE_LIMIT_PRUNE_INTERVAL_MS &&
+    now - (globalRateLimit.__lastPruneAt || 0) < RATE_LIMIT_PRUNE_INTERVAL_MS &&
     rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES
   ) {
     return;
@@ -85,7 +97,7 @@ function pruneRateLimitMap(now: number): void {
     }
   }
 
-  lastPruneAt = now;
+  globalRateLimit.__lastPruneAt = now;
 }
 
 function isRateLimited(request: NextRequest, uid: string, operation: string): boolean {

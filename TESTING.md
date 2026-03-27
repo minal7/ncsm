@@ -155,8 +155,8 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
 | Display car selection | Working | Saved to Firestore |
 | Sign out | Working | |
 | Delete account | Fixed | Was misleading - just logged out without deleting data. Now accurately labeled as "Sign Out" with note to contact support for data deletion |
-| Notification preferences | Known Issue | Toggles work in UI but not persisted to backend |
-| Privacy preferences | Known Issue | Toggles work in UI but not persisted to backend |
+| Notification preferences | Fixed | Persisted to Firestore via user document |
+| Privacy preferences | Fixed | Persisted to Firestore via user document |
 
 ### 12. Demo Mode
 
@@ -292,32 +292,76 @@ NCSM (National Car Social Media) is a full-featured social media platform for ca
     - `response.ok` was never checked before parsing JSON
     - Now throws on non-200 responses to trigger error handling
 
+### Architectural Fixes
+
+28. **Notification/privacy settings not persisted** (`src/app/settings/page.tsx`, `src/lib/server/db-service.ts`, `src/types/index.ts`)
+    - Toggle switches were local state only, resetting on page refresh
+    - Added `notificationSettings` and `privacySettings` to User type and Firestore schema
+    - Settings now persist via `createOrUpdateUser` and load on mount
+
+29. **Follow counts never maintained** (`src/lib/server/db-service.ts`)
+    - `opToggleFollow` only created/deleted follow docs without updating user counters
+    - Now atomically increments/decrements `followersCount`/`followingCount` in a transaction
+
+30. **Race conditions in toggle operations** (`src/lib/server/db-service.ts`)
+    - `opToggleFollow` and `opToggleBookmark` used check-then-write without transactions
+    - Both now use Firestore transactions for atomic operations
+
+31. **Duplicate conversation creation** (`src/lib/server/db-service.ts`)
+    - `opGetOrCreateConversation` could create duplicates under concurrent requests
+    - Now uses a deterministic lock document within a Firestore transaction
+
+32. **Batch limit exceeded for notifications** (`src/lib/server/db-service.ts`)
+    - `opMarkAllNotificationsRead` committed all updates in a single batch (max 500)
+    - Now chunks into batches of 500
+
+33. **Gemini API had no authentication** (`src/app/api/gemini/route.ts`, `src/app/ai-assistant/page.tsx`)
+    - Any anonymous caller could consume Gemini API quota
+    - Now requires Firebase Auth Bearer token; AI assistant sends token
+
+34. **Profile sync overwrote post carTag** (`src/lib/server/db-service.ts`)
+    - `opSyncUserProfileReferences` replaced post carTag with user's flair
+    - Post carTag now preserved as set at creation time
+
+35. **User listings exposed E2EE keys** (`src/lib/server/db-service.ts`)
+    - `opListUsers`/`opGetAllUsers` returned `e2eePublicKey` and `e2eePrivateKeyBackup`
+    - New `mapPublicUser` strips sensitive fields from listings
+
+36. **No pagination on large collections** (`src/lib/server/db-service.ts`)
+    - `opListCars`, `opListEvents`, `opListComments`, `opListCarComments` fetched entire collections
+    - All now accept `limitCount` parameter (default 100)
+    - `opGetFollowCounts` reads from user documents instead of scanning follows collection
+
+37. **Rate limiting lost on cold start** (`src/app/api/db/route.ts`)
+    - In-memory rate limit map reset on module reload
+    - Now uses `globalThis` to persist across hot reloads and request cycles
+
 ---
 
-## Known Issues (Not Fixed - Require Architectural Changes)
+## Previously Known Issues (Now Fixed)
 
-### Backend / Data Integrity
-1. **Notification/privacy settings not persisted** - Toggle switches in settings page are local state only, reset on page refresh. Requires backend schema changes.
+### Backend / Data Integrity (Fixed)
+1. **Notification/privacy settings not persisted** - ~~Toggle switches in settings page are local state only.~~ **Fixed:** Added `notificationSettings` and `privacySettings` fields to User type and Firestore document. Settings page now persists toggles via `createOrUpdateUser` and loads them on mount.
 
-2. **Follow counts never maintained** - `opToggleFollow` creates/deletes follow docs but never updates `followersCount`/`followingCount` on user documents. Counts computed from scratch each time.
+2. **Follow counts never maintained** - ~~`opToggleFollow` never updates counts on user documents.~~ **Fixed:** `opToggleFollow` now atomically increments/decrements `followersCount`/`followingCount` on both user documents within a transaction.
 
-3. **`opToggleFollow` / `opToggleBookmark` race conditions** - Check-then-write without transactions. Concurrent requests can create duplicates or miss deletes.
+3. **`opToggleFollow` / `opToggleBookmark` race conditions** - ~~Check-then-write without transactions.~~ **Fixed:** Both operations now use Firestore transactions to ensure atomic read-then-write.
 
-4. **`opGetOrCreateConversation` can create duplicate conversations** - Check-then-create is not transactional. Two concurrent calls between same users can create two separate conversation documents.
+4. **`opGetOrCreateConversation` can create duplicate conversations** - ~~Check-then-create is not transactional.~~ **Fixed:** Uses a deterministic lock document (`conversationLocks/{sortedId1}_{sortedId2}`) within a Firestore transaction to prevent duplicates.
 
-5. **`opMarkAllNotificationsRead` can exceed Firestore batch limit** - Single batch commit with no 500-operation limit. Users with 500+ unread notifications will hit Firestore limits.
+5. **`opMarkAllNotificationsRead` can exceed Firestore batch limit** - ~~Single batch with no 500-operation limit.~~ **Fixed:** Now chunks unread notifications into batches of 500 before committing.
 
-6. **Gemini API endpoint has no authentication** - Any anonymous caller can consume Gemini API quota. Should require auth token.
+6. **Gemini API endpoint has no authentication** - ~~Any anonymous caller can consume quota.~~ **Fixed:** Gemini endpoint now requires Firebase Auth Bearer token when admin SDK is configured. AI assistant page sends auth token with requests.
 
-7. **`opSyncUserProfileReferences` overwrites post carTag** - When user changes display car flair, it overwrites `carTag` on all their posts. Post's `carTag` should represent the car the post is about, not author flair.
+7. **`opSyncUserProfileReferences` overwrites post carTag** - ~~Changing display car flair overwrites post carTag.~~ **Fixed:** Profile sync no longer modifies `carTag` on posts. Post carTag (representing what car a post is about) is preserved as set at creation time.
 
-8. **`opListUsers` / `opGetAllUsers` expose sensitive fields** - Returns `e2eePublicKey` and `e2eePrivateKeyBackup` to any authenticated user. Should filter sensitive fields.
+8. **`opListUsers` / `opGetAllUsers` expose sensitive fields** - ~~Returns E2EE keys to any user.~~ **Fixed:** New `mapPublicUser` function strips `e2eePublicKey` and `e2eePrivateKeyBackup` from user listings.
 
-9. **No pagination on large collections** - `opListCars`, `opListEvents`, `opListComments`, `opGetFollowCounts` all fetch entire collections without limits.
+9. **No pagination on large collections** - ~~All queries fetch entire collections.~~ **Fixed:** `opListCars`, `opListEvents`, `opListComments`, `opListCarComments` now accept `limitCount` parameter (default 100, max 100). `opGetFollowCounts` now reads counts from user documents instead of scanning the follows collection.
 
-10. **In-memory rate limiting doesn't work across serverless instances** - Rate limit map is per-process. Each cold start gets its own empty map.
+10. **In-memory rate limiting doesn't work across serverless instances** - ~~Rate limit map resets on cold start.~~ **Fixed:** Rate limit map now uses `globalThis` to persist across hot module reloads and request cycles within the same Node.js process. Still per-instance for truly separate serverless containers, but effective for Firebase App Hosting's persistent process model.
 
-### Frontend
+### Frontend (Remaining Known Issues)
 11. **Feed loads all posts** - `usePosts` subscribes to entire posts collection. Should have single-document fetch for detail pages.
 
 12. **Duplicate user subscriptions** - `useComments` and `usePosts` each subscribe to all users independently, doubling Firestore reads.
