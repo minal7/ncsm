@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
 
   if (!isAdminConfigured || !adminDb) {
     return NextResponse.json(
-      { error: "Firebase Admin is not configured. Add FIREBASE_ADMIN_* env vars." },
+      { error: "Firebase Admin is not configured." },
       { status: 500 }
     );
   }

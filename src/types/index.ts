@@ -35,6 +35,22 @@ export interface User {
   e2eePublicKey?: string;
   /** Passphrase-encrypted private key backup for cross-device restore. */
   e2eePrivateKeyBackup?: E2EEPrivateKeyBackup;
+  /** Notification preferences persisted to backend. */
+  notificationSettings?: {
+    likes: boolean;
+    comments: boolean;
+    follows: boolean;
+    events: boolean;
+    messages: boolean;
+    email: boolean;
+  };
+  /** Privacy preferences persisted to backend. */
+  privacySettings?: {
+    profilePublic: boolean;
+    showLocation: boolean;
+    showEmail: boolean;
+    allowDMs: boolean;
+  };
 }
 
 export interface Car {

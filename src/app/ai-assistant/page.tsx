@@ -11,6 +11,7 @@ import {
   User,
   Lightbulb,
 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 
 const suggestedQuestions = [
   "What are the best mods for a beginner on a Miata?",
@@ -22,6 +23,7 @@ const suggestedQuestions = [
 ];
 
 export default function AIAssistantPage() {
+  const { user } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
@@ -57,9 +59,13 @@ export default function AIAssistantPage() {
     setIsLoading(true);
 
     try {
+      const token = user ? await user.getIdToken() : undefined;
       const response = await fetch("/api/gemini", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           message: userMessage.content,
           history: messages.map((m) => ({
@@ -86,7 +92,7 @@ export default function AIAssistantPage() {
       const errorMessage: ChatMessage = {
         role: "assistant",
         content:
-          "I'm having trouble connecting right now. Make sure your Gemini API key is configured in the environment variables. In the meantime, feel free to ask me anything - I'll do my best to help once the connection is restored!",
+          "I'm having trouble connecting right now. Please try again in a moment, or contact the site administrator if the issue persists.",
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMessage]);

@@ -31,22 +31,41 @@ function parseIceUrls(raw: string | undefined, fallback: string[] = []): string[
 }
 
 const stunUrls = parseIceUrls(process.env.NEXT_PUBLIC_WEBRTC_STUN_URLS, DEFAULT_STUN_SERVERS);
-const turnUrls = parseIceUrls(process.env.NEXT_PUBLIC_WEBRTC_TURN_URLS);
-const turnUsername = process.env.NEXT_PUBLIC_WEBRTC_TURN_USERNAME || "";
-const turnCredential = process.env.NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL || "";
 
-const ICE_SERVERS: RTCIceServer[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
-if (turnUrls.length > 0) {
-  ICE_SERVERS.push(
-    turnUsername && turnCredential
-      ? { urls: turnUrls, username: turnUsername, credential: turnCredential }
-      : { urls: turnUrls }
-  );
+function validateSdp(desc: RTCSessionDescriptionInit | undefined | null): RTCSessionDescriptionInit {
+  if (!desc || typeof desc.sdp !== "string" || !desc.type) {
+    throw new Error("Invalid SDP: missing required fields.");
+  }
+  if (desc.type !== "offer" && desc.type !== "answer") {
+    throw new Error("Invalid SDP type.");
+  }
+  if (desc.sdp.length > 100_000) {
+    throw new Error("SDP payload too large.");
+  }
+  if (!desc.sdp.startsWith("v=")) {
+    throw new Error("Invalid SDP format.");
+  }
+  return desc;
 }
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: ICE_SERVERS,
-};
+// TURN credentials are fetched from the server-side API to avoid exposing
+// secrets in the client bundle. See /api/turn-credentials.
+async function fetchRtcConfig(token?: string): Promise<RTCConfiguration> {
+  const baseServers: RTCIceServer[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
+  try {
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const res = await fetch("/api/turn-credentials", { headers });
+    if (res.ok) {
+      const data = await res.json();
+      const turnServers: RTCIceServer[] = Array.isArray(data.iceServers) ? data.iceServers : [];
+      return { iceServers: [...baseServers, ...turnServers] };
+    }
+  } catch {
+    // Fall back to STUN-only if TURN credential fetch fails
+  }
+  return { iceServers: baseServers };
+}
 
 function waitForIceGatheringComplete(pc: RTCPeerConnection, timeoutMs = 4000): Promise<void> {
   if (pc.iceGatheringState === "complete") {
@@ -250,7 +269,7 @@ export default function ConversationPage() {
       if (!call) return;
       setActiveCall(call);
       if (call.answer && pcRef.current && !pcRef.current.currentRemoteDescription) {
-        await pcRef.current.setRemoteDescription(new RTCSessionDescription(call.answer));
+        await pcRef.current.setRemoteDescription(new RTCSessionDescription(validateSdp(call.answer)));
         setIsCallConnecting(false);
       }
       if (call.status === "ended" || call.status === "declined") {
@@ -260,11 +279,13 @@ export default function ConversationPage() {
   }, [cleanupCall]);
 
   const createPeerConnection = useCallback(
-    (
+    async (
       stream: MediaStream,
       onLocalCandidate: (candidate: RTCIceCandidateInit) => void
     ) => {
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const token = user ? await user.getIdToken() : undefined;
+      const rtcConfig = await fetchRtcConfig(token);
+      const pc = new RTCPeerConnection(rtcConfig);
       remoteStreamRef.current = new MediaStream();
       setRemoteStream(remoteStreamRef.current);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
@@ -298,7 +319,7 @@ export default function ConversationPage() {
       setLocalStream(stream);
       return pc;
     },
-    [cleanupCall]
+    [cleanupCall, user]
   );
 
   const startCall = useCallback(
@@ -314,7 +335,7 @@ export default function ConversationPage() {
 
         let callId = "";
         const queuedCandidates: RTCIceCandidateInit[] = [];
-        const pc = createPeerConnection(stream, (candidate) => {
+        const pc = await createPeerConnection(stream, (candidate) => {
           if (!callId) {
             queuedCandidates.push(candidate);
             return;
@@ -383,10 +404,10 @@ export default function ConversationPage() {
         audio: true,
         video: incomingCall.type === "video",
       });
-      const pc = createPeerConnection(stream, (candidate) => {
+      const pc = await createPeerConnection(stream, (candidate) => {
         addCallCandidate(incomingCall.id, "callee", candidate).catch(() => {});
       });
-      await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
+      await pc.setRemoteDescription(new RTCSessionDescription(validateSdp(incomingCall.offer)));
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await waitForIceGatheringComplete(pc);
@@ -478,7 +499,7 @@ export default function ConversationPage() {
     setSendingImage(true);
     setComposerError("");
     try {
-      const url = await upload(file, `messages/${convId}`);
+      const url = await upload(file, `messages/${user?.uid || "anon"}`);
       await sendMessage({ attachmentUrl: url, attachmentType: "image" });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to upload image.";
@@ -701,7 +722,10 @@ export default function ConversationPage() {
                         />
                       )}
                       {msg.decryptError && (
-                        <div className={`text-[10px] mt-1 ${isOwn ? "text-white/80" : "text-danger"}`}>Unable to decrypt</div>
+                        <div className={`flex items-center gap-1 text-[11px] mt-1 ${isOwn ? "text-white/70" : "text-danger/80"}`}>
+                          <Lock className="w-3 h-3" />
+                          <span>{msg.content?.includes("Locked") ? "Unlock your keys to read" : msg.content?.includes("unavailable") ? "Key not on this device" : "Decryption failed"}</span>
+                        </div>
                       )}
                     </div>
                   </div>

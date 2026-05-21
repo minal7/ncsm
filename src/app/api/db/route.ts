@@ -5,7 +5,17 @@ import { DbApiError, runDbOperation } from "@/lib/server/db-service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+// Use globalThis to persist rate limit state across hot module reloads
+// and across requests within the same serverless instance.
+const globalRateLimit = globalThis as unknown as {
+  __rateLimitMap?: Map<string, { count: number; resetAt: number }>;
+  __lastPruneAt?: number;
+};
+if (!globalRateLimit.__rateLimitMap) {
+  globalRateLimit.__rateLimitMap = new Map();
+}
+const rateLimitMap = globalRateLimit.__rateLimitMap;
+
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_READ_REQUESTS_PER_WINDOW = 240;
 const MAX_WRITE_REQUESTS_PER_WINDOW = 120;
@@ -15,6 +25,7 @@ const MAX_RATE_LIMIT_ENTRIES = 20_000;
 
 const READ_OPERATIONS = new Set([
   "listPosts",
+  "getPost",
   "checkLiked",
   "countLikes",
   "listLikes",
@@ -47,23 +58,19 @@ const READ_OPERATIONS = new Set([
   "getSpot",
 ]);
 
-let lastPruneAt = 0;
-
-function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
-  }
-  return "unknown";
+if (!globalRateLimit.__lastPruneAt) {
+  globalRateLimit.__lastPruneAt = 0;
 }
 
-function buildRateLimitKey(request: NextRequest, uid: string, operation: string): string {
-  return `${getClientIp(request)}:${uid}:${operation}`;
+function buildRateLimitKey(_request: NextRequest, uid: string, operation: string): string {
+  // Use authenticated UID as the primary rate-limit key.
+  // X-Forwarded-For is trivially spoofable and must not be trusted for security decisions.
+  return `${uid}:${operation}`;
 }
 
 function pruneRateLimitMap(now: number): void {
   if (
-    now - lastPruneAt < RATE_LIMIT_PRUNE_INTERVAL_MS &&
+    now - (globalRateLimit.__lastPruneAt || 0) < RATE_LIMIT_PRUNE_INTERVAL_MS &&
     rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES
   ) {
     return;
@@ -76,18 +83,15 @@ function pruneRateLimitMap(now: number): void {
   }
 
   if (rateLimitMap.size > MAX_RATE_LIMIT_ENTRIES) {
+    // Evict entries with the earliest resetAt to prevent attacker-controlled eviction
     const overflow = rateLimitMap.size - MAX_RATE_LIMIT_ENTRIES;
-    let removed = 0;
-    for (const key of rateLimitMap.keys()) {
-      rateLimitMap.delete(key);
-      removed += 1;
-      if (removed >= overflow) {
-        break;
-      }
+    const sorted = [...rateLimitMap.entries()].sort((a, b) => a[1].resetAt - b[1].resetAt);
+    for (let i = 0; i < overflow && i < sorted.length; i++) {
+      rateLimitMap.delete(sorted[i][0]);
     }
   }
 
-  lastPruneAt = now;
+  globalRateLimit.__lastPruneAt = now;
 }
 
 function isRateLimited(request: NextRequest, uid: string, operation: string): boolean {
@@ -227,7 +231,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("DB API error:", error);
+    if (process.env.NODE_ENV !== "production") {
+      console.error("DB API error:", error);
+    }
     return jsonResponse(
       { error: "Internal server error" },
       { status: 500 }

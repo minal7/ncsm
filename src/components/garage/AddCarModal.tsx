@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { X, Upload, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 
@@ -39,7 +40,18 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { user } = useAuth();
+  const userId = user?.uid || "anon";
   const { upload, uploading } = useImageUpload();
+
+  // Revoke all object URLs on unmount to prevent memory leaks
+  const imagePreviewsRef = useRef(imagePreviews);
+  imagePreviewsRef.current = imagePreviews;
+  useEffect(() => {
+    return () => {
+      imagePreviewsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -76,14 +88,15 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
     if (!formData.make || !formData.model) return;
     setGeneratingDesc(true);
     try {
+      const token = user ? await user.getIdToken() : undefined;
       const res = await fetch("/api/gemini", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
-          messages: [{
-            role: "user",
-            content: `Write a short, enthusiastic 2-3 sentence description for a ${formData.year || ""} ${formData.make} ${formData.model}${formData.color ? ` in ${formData.color}` : ""}${formData.engine ? ` with a ${formData.engine} engine` : ""}${formData.horsepower ? ` making ${formData.horsepower} HP` : ""}. Make it sound like a proud car owner showing off their ride on social media. Keep it concise.`,
-          }],
+          message: `Write a short, enthusiastic 2-3 sentence description for a ${formData.year || ""} ${formData.make} ${formData.model}${formData.color ? ` in ${formData.color}` : ""}${formData.engine ? ` with a ${formData.engine} engine` : ""}${formData.horsepower ? ` making ${formData.horsepower} HP` : ""}. Make it sound like a proud car owner showing off their ride on social media. Keep it concise.`,
         }),
       });
       const data = await res.json();
@@ -104,7 +117,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
       let imageUrls: string[] = [];
       if (imageFiles.length > 0) {
         imageUrls = await Promise.all(
-          imageFiles.map((f) => upload(f, "cars"))
+          imageFiles.map((f) => upload(f, `cars/${userId}`))
         );
       }
       await onAdd({ ...formData, images: imageUrls });

@@ -1,0 +1,507 @@
+import { describe, it, expect } from "vitest";
+import { DbApiError, runDbOperation } from "./db-service";
+
+// We test the public API surface through runDbOperation with a mock Firestore.
+// This validates input parsing, validation, and error handling without a real DB.
+
+function mockFirestore() {
+  // Minimal Firestore mock that tracks calls without hitting a real backend.
+  const docs = new Map<string, Record<string, unknown>>();
+  const collections = new Map<string, unknown[]>();
+
+  const mockDocRef = (path: string) => ({
+    id: path.split("/").pop() || "",
+    path,
+    get: async () => {
+      const data = docs.get(path);
+      return {
+        exists: !!data,
+        id: path.split("/").pop() || "",
+        data: () => data || undefined,
+        ref: mockDocRef(path),
+      };
+    },
+    set: async (value: Record<string, unknown>) => {
+      docs.set(path, value);
+    },
+    update: async (value: Record<string, unknown>) => {
+      const existing = docs.get(path) || {};
+      docs.set(path, { ...existing, ...value });
+    },
+    delete: async () => {
+      docs.delete(path);
+    },
+    collection: (name: string) => mockCollectionRef(`${path}/${name}`),
+  });
+
+  const mockCollectionRef = (path: string): Record<string, unknown> => ({
+    doc: (id?: string) => {
+      const docId = id || `auto_${Date.now()}_${Math.random()}`;
+      return mockDocRef(`${path}/${docId}`);
+    },
+    add: async (data: Record<string, unknown>) => {
+      const id = `auto_${Date.now()}_${Math.random()}`;
+      docs.set(`${path}/${id}`, data);
+      return { id };
+    },
+    where: () => ({
+      get: async () => ({ docs: [], size: 0, empty: true }),
+      where: () => ({
+        get: async () => ({ docs: [], size: 0, empty: true }),
+      }),
+    }),
+    orderBy: () => ({
+      limit: () => ({
+        get: async () => ({ docs: [], size: 0, empty: true }),
+      }),
+      get: async () => ({ docs: [], size: 0, empty: true }),
+    }),
+    get: async () => ({ docs: [], size: 0, empty: true }),
+    select: () => ({
+      get: async () => ({ docs: [], size: 0, empty: true }),
+    }),
+  });
+
+  return {
+    collection: (name: string) => mockCollectionRef(name),
+    collectionGroup: () => ({
+      where: () => ({
+        get: async () => ({ docs: [], size: 0, empty: true }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<() => void> = [];
+      return {
+        set: () => ops.push(() => {}),
+        update: () => ops.push(() => {}),
+        delete: () => ops.push(() => {}),
+        commit: async () => {},
+      };
+    },
+    runTransaction: async <T>(fn: (tx: unknown) => Promise<T>) => {
+      const tx = {
+        get: async (ref: { get: () => Promise<unknown> }) => ref.get(),
+        set: () => {},
+        update: () => {},
+        delete: () => {},
+      };
+      return fn(tx);
+    },
+    _docs: docs,
+  } as unknown;
+}
+
+describe("DbApiError", () => {
+  it("creates error with status, message, and code", () => {
+    const err = new DbApiError(400, "test error", "test_code");
+    expect(err).toBeInstanceOf(Error);
+    expect(err.status).toBe(400);
+    expect(err.message).toBe("test error");
+    expect(err.code).toBe("test_code");
+  });
+
+  it("defaults code to bad_request", () => {
+    const err = new DbApiError(400, "test");
+    expect(err.code).toBe("bad_request");
+  });
+});
+
+describe("runDbOperation", () => {
+  const db = mockFirestore();
+
+  describe("input validation", () => {
+    it("rejects unsupported operations", async () => {
+      await expect(
+        runDbOperation({ db: db as never, operation: "nonexistent", payload: {}, authUid: "u1" })
+      ).rejects.toThrow("Unsupported DB operation");
+    });
+
+    it("rejects non-object payloads", async () => {
+      await expect(
+        runDbOperation({ db: db as never, operation: "listPosts", payload: "bad", authUid: "u1" })
+      ).rejects.toThrow("payload must be an object");
+    });
+
+    it("coerces null payload to empty object (handled by fallback)", async () => {
+      // null payload falls back to {} via `payload || {}` in runDbOperation
+      const result = await runDbOperation({ db: db as never, operation: "listPosts", payload: null, authUid: "u1" });
+      expect(result).toEqual({ posts: [] });
+    });
+  });
+
+  describe("listPosts", () => {
+    it("returns empty list from empty collection", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "listPosts",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ posts: [] });
+    });
+  });
+
+  describe("getPost", () => {
+    it("returns null for non-existent post", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "getPost",
+        payload: { postId: "nonexistent" },
+        authUid: "u1",
+      });
+      expect(result).toEqual({ post: null });
+    });
+
+    it("rejects missing postId", async () => {
+      await expect(
+        runDbOperation({ db: db as never, operation: "getPost", payload: {}, authUid: "u1" })
+      ).rejects.toThrow("postId must be a string");
+    });
+
+    it("rejects invalid postId characters", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "getPost",
+          payload: { postId: "../escape" },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("invalid characters");
+    });
+  });
+
+  describe("getUser", () => {
+    it("returns null for non-existent user", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "getUser",
+        payload: { uid: "nonexistent" },
+        authUid: "u1",
+      });
+      expect(result).toEqual({ user: null });
+    });
+  });
+
+  describe("createPost validation", () => {
+    it("rejects if authorId does not match authUid", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createPost",
+          payload: {
+            authorId: "other_user",
+            authorName: "Test",
+            content: "Hello",
+            images: [],
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("another user");
+    });
+
+    it("rejects empty content", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createPost",
+          payload: {
+            authorId: "u1",
+            authorName: "Test",
+            content: "",
+            images: [],
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("content is required");
+    });
+
+    it("rejects oversized content", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createPost",
+          payload: {
+            authorId: "u1",
+            authorName: "Test",
+            content: "x".repeat(5000),
+            images: [],
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("max length");
+    });
+  });
+
+  describe("toggleFollow validation", () => {
+    it("rejects self-follow", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "toggleFollow",
+          payload: {
+            currentUserId: "u1",
+            targetUserId: "u1",
+            meta: {
+              followerName: "A",
+              followerPhoto: "",
+              followedName: "A",
+              followedPhoto: "",
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("cannot follow yourself");
+    });
+
+    it("rejects if currentUserId does not match authUid", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "toggleFollow",
+          payload: {
+            currentUserId: "other",
+            targetUserId: "u2",
+            meta: {
+              followerName: "A",
+              followerPhoto: "",
+              followedName: "B",
+              followedPhoto: "",
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("another user");
+    });
+  });
+
+  describe("toggleBookmark validation", () => {
+    it("rejects if userId does not match authUid", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "toggleBookmark",
+          payload: { userId: "other", postId: "p1" },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("another user");
+    });
+  });
+
+  describe("createNotification validation", () => {
+    it("rejects invalid notification type", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createNotification",
+          payload: {
+            notif: {
+              userId: "u2",
+              actorId: "u1",
+              type: "invalid_type",
+              actorName: "Test",
+              message: "test",
+              targetUrl: "/test",
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("notif.type is invalid");
+    });
+
+    it("rejects if actorId does not match authUid", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createNotification",
+          payload: {
+            notif: {
+              userId: "u2",
+              actorId: "other",
+              type: "like",
+              actorName: "Test",
+              message: "test",
+              targetUrl: "/test",
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("another user");
+    });
+  });
+
+  describe("getOrCreateConversation validation", () => {
+    it("rejects conversation with self", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "getOrCreateConversation",
+          payload: {
+            userId: "u1",
+            userName: "User",
+            otherId: "u1",
+            otherName: "User",
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("conversation with yourself");
+    });
+  });
+
+  describe("RSVP validation", () => {
+    it("rejects invalid RSVP status", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "rsvpEvent",
+          payload: {
+            eventId: "e1",
+            userId: "u1",
+            data: {
+              status: "invalid",
+              guestCount: 0,
+              carsToDisplay: [],
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("must be going, interested, or not-going");
+    });
+
+    it("rejects guest count above 20", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "rsvpEvent",
+          payload: {
+            eventId: "e1",
+            userId: "u1",
+            data: {
+              status: "going",
+              guestCount: 25,
+              carsToDisplay: [],
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("must be <= 20");
+    });
+  });
+
+  describe("createOrUpdateUser with settings", () => {
+    it("accepts notification and privacy settings", async () => {
+      // Should not throw
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "createOrUpdateUser",
+        payload: {
+          uid: "u1",
+          data: {
+            displayName: "Test User",
+            notificationSettings: {
+              likes: true,
+              comments: false,
+              follows: true,
+              events: true,
+              messages: true,
+              email: false,
+            },
+            privacySettings: {
+              profilePublic: true,
+              showLocation: false,
+              showEmail: false,
+              allowDMs: true,
+            },
+          },
+        },
+        authUid: "u1",
+      });
+      expect(result).toEqual({ ok: true });
+    });
+  });
+
+  describe("listCars pagination", () => {
+    it("returns empty with default limit", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "listCars",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ cars: [] });
+    });
+  });
+
+  describe("listEvents pagination", () => {
+    it("returns empty with default limit", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "listEvents",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ events: [] });
+    });
+  });
+
+  describe("getAllUsers / listUsers", () => {
+    it("returns empty array", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "getAllUsers",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ users: [] });
+    });
+
+    it("listUsers delegates to getAllUsers", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "listUsers",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ users: [] });
+    });
+  });
+
+  describe("getFollowCounts", () => {
+    it("returns empty counts object", async () => {
+      const result = await runDbOperation({
+        db: db as never,
+        operation: "getFollowCounts",
+        payload: {},
+        authUid: "u1",
+      });
+      expect(result).toEqual({ counts: {} });
+    });
+  });
+
+  describe("document ID validation", () => {
+    const pathTraversalIds = ["../etc/passwd", "foo/bar", "..", ""];
+
+    for (const badId of pathTraversalIds) {
+      it(`rejects path traversal id: "${badId}"`, async () => {
+        await expect(
+          runDbOperation({
+            db: db as never,
+            operation: "getPost",
+            payload: { postId: badId },
+            authUid: "u1",
+          })
+        ).rejects.toThrow();
+      });
+    }
+
+    it("rejects extremely long IDs", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "getPost",
+          payload: { postId: "a".repeat(300) },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("max length");
+    });
+  });
+});

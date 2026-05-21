@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { adminAuth, isAdminConfigured } from "@/lib/firebase-admin";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_LENGTH = 10;
@@ -69,6 +70,26 @@ async function generateWithModelFallback(
 
 export async function POST(request: NextRequest) {
   try {
+    // Require Firebase authentication to prevent anonymous API quota abuse
+    if (isAdminConfigured && adminAuth) {
+      const authHeader = (request.headers.get("authorization") || "").trim();
+      const [scheme, token] = authHeader.split(/\s+/, 2);
+      if (scheme !== "Bearer" || !token) {
+        return jsonResponse(
+          { response: "Authentication required. Please sign in to use the AI assistant." },
+          { status: 401 }
+        );
+      }
+      try {
+        await adminAuth.verifyIdToken(token);
+      } catch {
+        return jsonResponse(
+          { response: "Invalid or expired authentication token. Please sign in again." },
+          { status: 401 }
+        );
+      }
+    }
+
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("application/json")) {
       return jsonResponse(
@@ -129,7 +150,7 @@ export async function POST(request: NextRequest) {
       return jsonResponse(
         {
           response:
-            "The AI assistant is not configured yet. Please add GEMINI_API_KEY to your environment variables.",
+            "The AI assistant is not configured yet. Please contact the site administrator.",
         },
         { status: 503 }
       );
@@ -176,7 +197,9 @@ Respond helpfully:`;
 
     return jsonResponse({ response });
   } catch (error) {
-    console.error("Gemini API error:", error);
+    if (process.env.NODE_ENV !== "production") {
+      console.error("Gemini API error:", error);
+    }
     return jsonResponse(
       {
         response:
