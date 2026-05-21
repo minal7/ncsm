@@ -16,12 +16,14 @@ import {
   Bell,
   Search,
   Settings,
+  MapPin,
 } from "lucide-react";
 
 const staticNavItems = [
   { href: "/", label: "Feed", icon: Home },
   { href: "/garage", label: "Garage", icon: Car },
   { href: "/events", label: "Events", icon: CalendarDays },
+  { href: "/spotted", label: "Spotted", icon: MapPin },
   { href: "/messages", label: "Messages", icon: MessageCircle },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/search", label: "Search", icon: Search },

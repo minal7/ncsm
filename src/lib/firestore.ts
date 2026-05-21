@@ -9,6 +9,7 @@ import type {
   CallSession,
   FollowRelation,
   Notification,
+  Spot,
   User,
   E2EEPrivateKeyBackup,
   InteractionUser,
@@ -1505,6 +1506,95 @@ export async function getUserLikedPostIds(
 ): Promise<string[]> {
   const result = await callDbReadCached<{ postIds: string[] }>("getUserLikedPostIds", { userId });
   return result.postIds;
+}
+
+// ─── SPOTS ───────────────────────────────────────────────
+
+function mapSpot(value: Record<string, unknown>): Spot {
+  const coords =
+    value.coordinates && typeof value.coordinates === "object"
+      ? {
+          lat:
+            typeof (value.coordinates as { lat?: unknown }).lat === "number"
+              ? Number((value.coordinates as { lat: number }).lat)
+              : 0,
+          lng:
+            typeof (value.coordinates as { lng?: unknown }).lng === "number"
+              ? Number((value.coordinates as { lng: number }).lng)
+              : 0,
+        }
+      : { lat: 0, lng: 0 };
+
+  const images = Array.isArray(value.images)
+    ? (value.images as unknown[]).filter((item): item is string => typeof item === "string")
+    : typeof value.image === "string" && value.image
+    ? [value.image]
+    : [];
+
+  return {
+    id: String(value.id || ""),
+    spotterId: String(value.spotterId || ""),
+    spotterName: String(value.spotterName || "User"),
+    spotterPhoto: String(value.spotterPhoto || ""),
+    images,
+    make: String(value.make || ""),
+    model: String(value.model || ""),
+    year: typeof value.year === "number" ? value.year : undefined,
+    color: typeof value.color === "string" ? value.color : undefined,
+    notes: typeof value.notes === "string" ? value.notes : undefined,
+    confidence: typeof value.confidence === "number" ? value.confidence : undefined,
+    locationLabel: typeof value.locationLabel === "string" ? value.locationLabel : undefined,
+    coordinates: coords,
+    createdAt: toDate(value.createdAt),
+  };
+}
+
+const SPOT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function subscribeSpots(
+  callback: (spots: Spot[]) => void,
+  options: { sinceMs?: number; limitCount?: number } = {}
+): Unsubscribe {
+  const sinceMs = options.sinceMs ?? SPOT_WINDOW_MS;
+  const limitCount = options.limitCount ?? 100;
+  return createPollingSubscription({
+    intervalMs: POLL_DEFAULT_MS,
+    cacheKey: `spots:list:${sinceMs}:${limitCount}`,
+    loader: async () => {
+      const result = await callDb<{ spots: Record<string, unknown>[] }>("listSpots", {
+        sinceMs,
+        limitCount,
+      });
+      return result.spots.map(mapSpot);
+    },
+    onData: callback,
+  });
+}
+
+export async function getSpot(spotId: string): Promise<Spot | null> {
+  const result = await callDbReadCached<{ spot: Record<string, unknown> | null }>("getSpot", {
+    spotId,
+  });
+  return result.spot ? mapSpot(result.spot) : null;
+}
+
+export async function createSpot(spot: {
+  spotterId: string;
+  spotterName: string;
+  spotterPhoto: string;
+  images: string[];
+  make: string;
+  model: string;
+  year?: number;
+  color?: string;
+  notes?: string;
+  confidence?: number;
+  locationLabel?: string;
+  coordinates: { lat: number; lng: number };
+}): Promise<{ id: string }> {
+  const result = await callDb<{ id: string }>("createSpot", spot as Record<string, unknown>);
+  invalidateCurrentUserCaches(["spots:list:"]);
+  return { id: result.id };
 }
 
 export async function deletePost(postId: string): Promise<void> {

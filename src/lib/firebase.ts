@@ -8,6 +8,7 @@ import {
   onAuthStateChanged,
   updateProfile as firebaseUpdateProfile,
   reload as reloadAuthUser,
+  connectAuthEmulator,
   type User,
   type Auth,
 } from "firebase/auth";
@@ -16,19 +17,38 @@ import {
   ref,
   uploadBytes,
   getDownloadURL,
+  connectStorageEmulator,
   type FirebaseStorage,
 } from "firebase/storage";
 
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "",
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "",
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "",
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "",
-};
+const useEmulator =
+  process.env.NEXT_PUBLIC_FIREBASE_USE_EMULATOR === "true" ||
+  process.env.NEXT_PUBLIC_FIREBASE_USE_EMULATOR === "1";
 
-const isConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
+const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || "localhost";
+
+const firebaseConfig = useEmulator
+  ? {
+      apiKey: "demo-key",
+      authDomain: `${emulatorHost}:9099`,
+      projectId:
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "ncsm-dev",
+      storageBucket: "demo-bucket",
+      messagingSenderId: "0",
+      appId: "demo-app",
+    }
+  : {
+      apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
+      authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
+      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "",
+      storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "",
+      messagingSenderId:
+        process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "",
+      appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "",
+    };
+
+const isConfigured =
+  useEmulator || Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
 let app: FirebaseApp | undefined;
 let auth: Auth | undefined;
@@ -40,6 +60,21 @@ if (isConfigured) {
   auth = getAuth(app);
   storage = getStorage(app);
   googleProvider = new GoogleAuthProvider();
+
+  if (useEmulator) {
+    try {
+      connectAuthEmulator(auth, `http://${emulatorHost}:9099`, {
+        disableWarnings: true,
+      });
+    } catch {
+      // Ignore re-connect errors during Fast Refresh.
+    }
+    try {
+      connectStorageEmulator(storage, emulatorHost, 9199);
+    } catch {
+      // Ignore re-connect errors during Fast Refresh.
+    }
+  }
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {

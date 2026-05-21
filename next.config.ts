@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: projectRoot,
   },
+  allowedDevOrigins: ["192.168.4.26"],
   images: {
     remotePatterns: [
       {

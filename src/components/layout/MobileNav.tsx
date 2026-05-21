@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useConversations } from "@/hooks/useMessages";
-import { Home, Car, CalendarDays, MessageCircle, User } from "lucide-react";
+import { Home, Car, CalendarDays, MessageCircle, User, MapPin } from "lucide-react";
 
 const staticNavItems = [
   { href: "/", label: "Feed", icon: Home },
   { href: "/garage", label: "Garage", icon: Car },
+  { href: "/spotted", label: "Spotted", icon: MapPin },
   { href: "/events", label: "Events", icon: CalendarDays },
   { href: "/messages", label: "Messages", icon: MessageCircle },
   { href: "/profile", label: "Profile", icon: User },

@@ -220,3 +220,20 @@ export interface EventAttendee extends InteractionUser {
   carsToDisplay: string[];
   note?: string;
 }
+
+export interface Spot {
+  id: string;
+  spotterId: string;
+  spotterName: string;
+  spotterPhoto: string;
+  images: string[];
+  make: string;
+  model: string;
+  year?: number;
+  color?: string;
+  notes?: string;
+  confidence?: number;
+  locationLabel?: string;
+  coordinates: { lat: number; lng: number };
+  createdAt: Date;
+}

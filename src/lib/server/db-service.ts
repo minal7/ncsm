@@ -18,6 +18,7 @@ import type {
   InteractionUser,
   Notification,
   Post,
+  Spot,
   User,
 } from "@/types";
 
@@ -2345,6 +2346,120 @@ async function opDeleteCar(
   return { ok: true };
 }
 
+function mapSpot(doc: { id: string; data: () => DocumentData | undefined }): Spot {
+  const data = doc.data() || {};
+  const coords = isRecord(data.coordinates)
+    ? {
+        lat: typeof data.coordinates.lat === "number" ? data.coordinates.lat : 0,
+        lng: typeof data.coordinates.lng === "number" ? data.coordinates.lng : 0,
+      }
+    : { lat: 0, lng: 0 };
+
+  const images = Array.isArray(data.images)
+    ? (data.images as unknown[]).filter((value): value is string => typeof value === "string")
+    : typeof data.image === "string" && data.image
+    ? [data.image]
+    : [];
+
+  return {
+    id: doc.id,
+    spotterId: String(data.spotterId || ""),
+    spotterName: String(data.spotterName || "User"),
+    spotterPhoto: String(data.spotterPhoto || ""),
+    images,
+    make: String(data.make || ""),
+    model: String(data.model || ""),
+    year: typeof data.year === "number" ? data.year : undefined,
+    color: optionalString(data.color, 80),
+    notes: optionalString(data.notes, 1000),
+    confidence: typeof data.confidence === "number" ? data.confidence : undefined,
+    locationLabel: optionalString(data.locationLabel, 200),
+    coordinates: coords,
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+async function opListSpots(
+  db: Firestore,
+  payload: RecordValue
+): Promise<{ spots: Spot[] }> {
+  const sinceMs = typeof payload.sinceMs === "number" ? payload.sinceMs : 7 * 24 * 60 * 60 * 1000;
+  const limit = clampLimit(payload.limitCount, 100);
+  const cutoff = new Date(Date.now() - sinceMs);
+
+  const snap = await db
+    .collection("spots")
+    .where("createdAt", ">=", Timestamp.fromDate(cutoff))
+    .orderBy("createdAt", "desc")
+    .limit(limit)
+    .get();
+
+  return { spots: snap.docs.map(mapSpot) };
+}
+
+async function opGetSpot(
+  db: Firestore,
+  payload: RecordValue
+): Promise<{ spot: Spot | null }> {
+  const spotId = requireDocId(payload.spotId, "spotId");
+  const snap = await db.collection("spots").doc(spotId).get();
+  if (!snap.exists) return { spot: null };
+  return { spot: mapSpot(snap) };
+}
+
+async function opCreateSpot(
+  db: Firestore,
+  authUid: string,
+  payload: RecordValue
+): Promise<{ id: string }> {
+  const spotterId = requireDocId(payload.spotterId, "spotterId");
+  assertSameUser(spotterId, authUid);
+
+  const spotterName = requireString(payload.spotterName, "spotterName", { min: 1, max: 120 });
+  const spotterPhoto = optionalString(payload.spotterPhoto, 2048) || "";
+  const images = requireStringArray(payload.images, "images", { maxItems: 4, maxLen: 2048 }).filter(
+    Boolean
+  );
+  if (images.length === 0) {
+    throw new DbApiError(400, "At least one image is required", "invalid_payload");
+  }
+  const make = requireString(payload.make, "make", { min: 1, max: 80 });
+  const model = requireString(payload.model, "model", { min: 1, max: 80 });
+  const year =
+    payload.year != null
+      ? requireNumber(payload.year, "year", { min: 1880, max: 3000 })
+      : undefined;
+  const color = optionalString(payload.color, 80);
+  const notes = optionalString(payload.notes, 1000);
+  const confidence =
+    payload.confidence != null
+      ? requireNumber(payload.confidence, "confidence", { min: 0, max: 1 })
+      : undefined;
+  const locationLabel = optionalString(payload.locationLabel, 200);
+
+  const coords = requireRecord(payload.coordinates, "coordinates");
+  const lat = requireNumber(coords.lat, "coordinates.lat", { min: -90, max: 90 });
+  const lng = requireNumber(coords.lng, "coordinates.lng", { min: -180, max: 180 });
+
+  const ref = await db.collection("spots").add({
+    spotterId,
+    spotterName,
+    spotterPhoto,
+    images,
+    make,
+    model,
+    ...(year != null ? { year } : {}),
+    ...(color ? { color } : {}),
+    ...(notes ? { notes } : {}),
+    ...(confidence != null ? { confidence } : {}),
+    ...(locationLabel ? { locationLabel } : {}),
+    coordinates: { lat, lng },
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  return { id: ref.id };
+}
+
 export async function runDbOperation(params: {
   db: Firestore;
   operation: string;
@@ -2461,6 +2576,12 @@ export async function runDbOperation(params: {
       return opDeletePost(db, authUid, payloadObj);
     case "deleteCar":
       return opDeleteCar(db, authUid, payloadObj);
+    case "listSpots":
+      return opListSpots(db, payloadObj);
+    case "getSpot":
+      return opGetSpot(db, payloadObj);
+    case "createSpot":
+      return opCreateSpot(db, authUid, payloadObj);
     default:
       throw new DbApiError(400, `Unsupported DB operation: ${operation}`, "unsupported_operation");
   }

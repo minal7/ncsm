@@ -43,6 +43,8 @@ const READ_OPERATIONS = new Set([
   "checkBookmarked",
   "listBookmarks",
   "getUserLikedPostIds",
+  "listSpots",
+  "getSpot",
 ]);
 
 let lastPruneAt = 0;

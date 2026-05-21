@@ -7,6 +7,9 @@ import Script from "next/script";
 import { Car, Loader2, Sparkles, AlertCircle } from "lucide-react";
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
+const USE_EMULATOR =
+  process.env.NEXT_PUBLIC_FIREBASE_USE_EMULATOR === "true" ||
+  process.env.NEXT_PUBLIC_FIREBASE_USE_EMULATOR === "1";
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -32,7 +35,7 @@ function GoogleIcon({ className }: { className?: string }) {
 }
 
 export default function SignInPage() {
-  const { user, signInWithAccessToken, signingIn, isDemoMode, setDemoMode, authError } =
+  const { user, signIn, signInWithAccessToken, signingIn, isDemoMode, setDemoMode, authError } =
     useAuth();
   const router = useRouter();
   const tokenClientRef = useRef<GoogleTokenClient | null>(null);
@@ -84,6 +87,13 @@ export default function SignInPage() {
     tokenClientRef.current?.requestAccessToken({ prompt: "consent" });
   };
 
+  const handleEmulatorSignIn = async () => {
+    const result = await signIn();
+    if (result.user) {
+      router.replace(result.isNew ? "/onboarding" : "/");
+    }
+  };
+
   if (user || isDemoMode) {
     return (
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
@@ -97,11 +107,13 @@ export default function SignInPage() {
 
   return (
     <>
-      <Script
-        src="https://accounts.google.com/gsi/client"
-        strategy="afterInteractive"
-        onLoad={handleGsiReady}
-      />
+      {!USE_EMULATOR && (
+        <Script
+          src="https://accounts.google.com/gsi/client"
+          strategy="afterInteractive"
+          onLoad={handleGsiReady}
+        />
+      )}
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
         <div className="w-full max-w-sm">
           <div className="text-center animate-slide-up">
@@ -125,7 +137,25 @@ export default function SignInPage() {
             )}
 
             <div className="space-y-3">
-              {GOOGLE_CLIENT_ID ? (
+              {USE_EMULATOR ? (
+                <button
+                  onClick={handleEmulatorSignIn}
+                  disabled={signingIn}
+                  className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-surface border border-border rounded-xl text-[14px] font-medium text-text-primary hover:bg-surface-hover shadow-subtle hover:shadow-elevated transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {signingIn ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon className="w-5 h-5" />
+                      Sign in (Auth Emulator)
+                    </>
+                  )}
+                </button>
+              ) : GOOGLE_CLIENT_ID ? (
                 <button
                   onClick={handleGoogleSignIn}
                   disabled={signingIn || !gsiLoaded}
