@@ -423,6 +423,7 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
     displayCar: normalizeDisplayCar(data.displayCar) || undefined,
     e2eePublicKey: optionalString(data.e2eePublicKey, 8192),
     e2eePrivateKeyBackup: e2eePrivateKeyBackup || undefined,
+    e2eeKeySecret: optionalString(data.e2eeKeySecret, 8192),
     notificationSettings: isRecord(data.notificationSettings) ? {
       likes: data.notificationSettings.likes !== false,
       comments: data.notificationSettings.comments !== false,
@@ -1197,19 +1198,35 @@ async function opListEventAttendees(
   return { attendees };
 }
 
-async function opGetUser(db: Firestore, payload: RecordValue): Promise<{ user: User | null }> {
+async function opGetUser(
+  db: Firestore,
+  authUid: string,
+  payload: RecordValue
+): Promise<{ user: User | null }> {
   const uid = requireDocId(payload.uid, "uid");
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) {
     return { user: null };
   }
-  return { user: mapUser(snap) };
+  const user = mapUser(snap);
+  if (uid !== authUid) {
+    // Peers need the public key to encrypt, but the encrypted private-key
+    // backup and its key secret must never leave the owner's account.
+    const sanitized: User = { ...user };
+    delete sanitized.e2eePrivateKeyBackup;
+    delete sanitized.e2eeKeySecret;
+    return { user: sanitized };
+  }
+  return { user };
 }
 
 function mapPublicUser(doc: { id: string; data: () => DocumentData | undefined }): User {
   const user = mapUser(doc);
   // Strip sensitive E2EE fields from public user listings
-  const { e2eePublicKey: _pub, e2eePrivateKeyBackup: _priv, ...publicFields } = user;
+  const publicFields: User = { ...user };
+  delete publicFields.e2eePublicKey;
+  delete publicFields.e2eePrivateKeyBackup;
+  delete publicFields.e2eeKeySecret;
   return publicFields as User;
 }
 
@@ -1258,6 +1275,9 @@ async function opCreateOrUpdateUser(
   }
   if (typeof data.e2eePublicKey === "string") {
     update.e2eePublicKey = data.e2eePublicKey.slice(0, 8192);
+  }
+  if (typeof data.e2eeKeySecret === "string") {
+    update.e2eeKeySecret = data.e2eeKeySecret.slice(0, 8192);
   }
   if (hasOwnField(data, "e2eePrivateKeyBackup")) {
     const normalizedBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup, {
@@ -2604,7 +2624,7 @@ export async function runDbOperation(params: {
     case "listEventAttendees":
       return opListEventAttendees(db, payloadObj);
     case "getUser":
-      return opGetUser(db, payloadObj);
+      return opGetUser(db, authUid, payloadObj);
     case "getAllUsers":
       return opGetAllUsers(db);
     case "listUsers":

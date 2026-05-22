@@ -33,8 +33,10 @@ export interface User {
   displayCar?: { make: string; model: string; year: number; carId?: string };
   /** Public key used for end-to-end encrypted direct messages. */
   e2eePublicKey?: string;
-  /** Passphrase-encrypted private key backup for cross-device restore. */
+  /** Encrypted private key backup for cross-device restore. */
   e2eePrivateKeyBackup?: E2EEPrivateKeyBackup;
+  /** Random secret used to auto-derive the backup encryption key. Returned only to the account owner. */
+  e2eeKeySecret?: string;
   /** Notification preferences persisted to backend. */
   notificationSettings?: {
     likes: boolean;

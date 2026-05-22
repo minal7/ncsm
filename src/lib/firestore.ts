@@ -342,6 +342,7 @@ function mapUser(value: Record<string, unknown>): User {
     displayCar: toOptionalDisplayCar(value.displayCar),
     e2eePublicKey: typeof value.e2eePublicKey === "string" ? value.e2eePublicKey : undefined,
     e2eePrivateKeyBackup: toE2EEPrivateKeyBackup(value.e2eePrivateKeyBackup),
+    e2eeKeySecret: typeof value.e2eeKeySecret === "string" ? value.e2eeKeySecret : undefined,
   };
 }
 

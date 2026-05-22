@@ -263,6 +263,11 @@ async function deriveBackupAesKey(
   );
 }
 
+export function generateAccountKeySecret(): string {
+  const crypto = ensureBrowserCrypto();
+  return bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+}
+
 export function hasLocalE2EEKeyPair(uid: string): boolean {
   if (typeof window === "undefined") return false;
   const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));

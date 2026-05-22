@@ -7,7 +7,6 @@ import { DbApiError, runDbOperation } from "./db-service";
 function mockFirestore() {
   // Minimal Firestore mock that tracks calls without hitting a real backend.
   const docs = new Map<string, Record<string, unknown>>();
-  const collections = new Map<string, unknown[]>();
 
   const mockDocRef = (path: string) => ({
     id: path.split("/").pop() || "",
@@ -179,6 +178,54 @@ describe("runDbOperation", () => {
         authUid: "u1",
       });
       expect(result).toEqual({ user: null });
+    });
+
+    it("returns E2EE backup fields only to the account owner", async () => {
+      const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+      seededDb._docs.set("users/u1", {
+        displayName: "Owner",
+        email: "owner@example.com",
+        e2eePublicKey: "public-key",
+        e2eeKeySecret: "account-secret",
+        e2eePrivateKeyBackup: {
+          version: 1,
+          algorithm: "PBKDF2-AES-GCM",
+          iterations: 310000,
+          salt: "salt",
+          iv: "iv",
+          ciphertext: "ciphertext",
+        },
+      });
+
+      const ownerResult = await runDbOperation({
+        db: seededDb as never,
+        operation: "getUser",
+        payload: { uid: "u1" },
+        authUid: "u1",
+      });
+      expect(ownerResult).toMatchObject({
+        user: {
+          uid: "u1",
+          e2eePublicKey: "public-key",
+          e2eeKeySecret: "account-secret",
+          e2eePrivateKeyBackup: expect.objectContaining({ ciphertext: "ciphertext" }),
+        },
+      });
+
+      const peerResult = await runDbOperation({
+        db: seededDb as never,
+        operation: "getUser",
+        payload: { uid: "u1" },
+        authUid: "u2",
+      }) as { user: Record<string, unknown> | null };
+      expect(peerResult).toMatchObject({
+        user: {
+          uid: "u1",
+          e2eePublicKey: "public-key",
+        },
+      });
+      expect(peerResult.user).not.toHaveProperty("e2eePrivateKeyBackup");
+      expect(peerResult.user).not.toHaveProperty("e2eeKeySecret");
     });
   });
 
@@ -462,6 +509,50 @@ describe("runDbOperation", () => {
         authUid: "u1",
       });
       expect(result).toEqual({ users: [] });
+    });
+
+    it("does not expose E2EE key material in public user lists", async () => {
+      const userDoc = {
+        id: "u1",
+        data: () => ({
+          displayName: "Listed User",
+          email: "listed@example.com",
+          e2eePublicKey: "public-key",
+          e2eeKeySecret: "account-secret",
+          e2eePrivateKeyBackup: {
+            version: 1,
+            algorithm: "PBKDF2-AES-GCM",
+            iterations: 310000,
+            salt: "salt",
+            iv: "iv",
+            ciphertext: "ciphertext",
+          },
+        }),
+      };
+      const listDb = {
+        collection: () => ({
+          get: async () => ({ docs: [userDoc], size: 1, empty: false }),
+        }),
+      };
+
+      const result = await runDbOperation({
+        db: listDb as never,
+        operation: "getAllUsers",
+        payload: {},
+        authUid: "u2",
+      }) as { users: Array<Record<string, unknown>> };
+
+      expect(result).toEqual({
+        users: [
+          expect.objectContaining({
+            uid: "u1",
+            displayName: "Listed User",
+          }),
+        ],
+      });
+      expect(result.users[0]).not.toHaveProperty("e2eePublicKey");
+      expect(result.users[0]).not.toHaveProperty("e2eePrivateKeyBackup");
+      expect(result.users[0]).not.toHaveProperty("e2eeKeySecret");
     });
   });
 
