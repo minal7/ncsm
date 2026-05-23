@@ -4,16 +4,37 @@ const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS_GEMINI = 20;
+const MAX_REQUESTS_IDENTIFY_CAR = 12;
 const MAX_REQUESTS_SEED = 3;
 const RATE_LIMIT_PRUNE_INTERVAL_MS = 30 * 1000;
 const MAX_RATE_LIMIT_ENTRIES = 5_000;
 
 let lastPruneAt = 0;
 
+function firstHeaderValue(value: string | null): string {
+  return (value || "").split(",")[0]?.trim() || "";
+}
+
+function isPlausibleIp(value: string): boolean {
+  if (!value || value.length > 45 || /\s/.test(value)) return false;
+  return (
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) ||
+    /^[0-9a-fA-F:]{2,45}$/.test(value)
+  );
+}
+
+function getClientIp(request: NextRequest): string {
+  const realIp = firstHeaderValue(request.headers.get("x-real-ip"));
+  if (isPlausibleIp(realIp)) return realIp;
+
+  const forwarded = firstHeaderValue(request.headers.get("x-forwarded-for"));
+  if (isPlausibleIp(forwarded)) return forwarded;
+
+  return "unknown";
+}
+
 function getRateLimitKey(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const ip = forwarded?.split(",")[0]?.trim() || "unknown";
-  return `${ip}:${request.nextUrl.pathname}`;
+  return `${getClientIp(request)}:${request.nextUrl.pathname}`;
 }
 
 function pruneRateLimitMap(now: number): void {
@@ -87,6 +108,16 @@ export function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/gemini")) {
     const key = getRateLimitKey(request);
     if (isRateLimited(key, MAX_REQUESTS_GEMINI)) {
+      return NextResponse.json(
+        { error: "Too many requests. Please slow down." },
+        { status: 429 }
+      );
+    }
+  }
+
+  if (pathname.startsWith("/api/identify-car")) {
+    const key = getRateLimitKey(request);
+    if (isRateLimited(key, MAX_REQUESTS_IDENTIFY_CAR)) {
       return NextResponse.json(
         { error: "Too many requests. Please slow down." },
         { status: 429 }

@@ -12,6 +12,7 @@ import type {
   Spot,
   User,
   E2EEPrivateKeyBackup,
+  E2EEPasskeyBackup,
   InteractionUser,
   EventAttendee,
 } from "@/types";
@@ -36,6 +37,15 @@ type ProfileReferencePatch = {
   displayName?: string;
   photoURL?: string;
   displayCar?: User["displayCar"] | null;
+};
+
+type UserUpdateInput = Omit<
+  Partial<User>,
+  "e2eePrivateKeyBackup" | "e2eePasskeyBackup" | "e2eeKeySecret"
+> & {
+  e2eePrivateKeyBackup?: E2EEPrivateKeyBackup | null;
+  e2eePasskeyBackup?: E2EEPasskeyBackup | null;
+  e2eeKeySecret?: string | null;
 };
 
 type SubscriptionStrategy = "refresh" | "poll";
@@ -202,39 +212,6 @@ function toOptionalDisplayCar(value: unknown): User["displayCar"] | undefined {
   };
 }
 
-function toE2EEPrivateKeyBackup(value: unknown): E2EEPrivateKeyBackup | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const row = value as Record<string, unknown>;
-  if (
-    typeof row.version !== "number" ||
-    row.algorithm !== "PBKDF2-AES-GCM" ||
-    typeof row.iterations !== "number" ||
-    typeof row.salt !== "string" ||
-    typeof row.iv !== "string" ||
-    typeof row.ciphertext !== "string"
-  ) {
-    return undefined;
-  }
-
-  const backup: E2EEPrivateKeyBackup = {
-    version: row.version,
-    algorithm: "PBKDF2-AES-GCM",
-    iterations: row.iterations,
-    salt: row.salt,
-    iv: row.iv,
-    ciphertext: row.ciphertext,
-  };
-
-  if (row.createdAt) {
-    backup.createdAt = toDate(row.createdAt);
-  }
-  if (row.updatedAt) {
-    backup.updatedAt = toDate(row.updatedAt);
-  }
-
-  return backup;
-}
-
 function mapPost(value: Record<string, unknown>): Post {
   return {
     id: String(value.id || ""),
@@ -341,8 +318,56 @@ function mapUser(value: Record<string, unknown>): User {
     followingCount: typeof value.followingCount === "number" ? value.followingCount : 0,
     displayCar: toOptionalDisplayCar(value.displayCar),
     e2eePublicKey: typeof value.e2eePublicKey === "string" ? value.e2eePublicKey : undefined,
-    e2eePrivateKeyBackup: toE2EEPrivateKeyBackup(value.e2eePrivateKeyBackup),
-    e2eeKeySecret: typeof value.e2eeKeySecret === "string" ? value.e2eeKeySecret : undefined,
+    e2eePrivateKeyBackup: mapPrivateKeyBackup(value.e2eePrivateKeyBackup),
+    e2eePasskeyBackup: mapPasskeyBackup(value.e2eePasskeyBackup),
+  };
+}
+
+function mapPrivateKeyBackup(value: unknown): E2EEPrivateKeyBackup | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.salt !== "string" ||
+    typeof row.iv !== "string" ||
+    typeof row.ciphertext !== "string" ||
+    typeof row.iterations !== "number" ||
+    row.algorithm !== "PBKDF2-AES-GCM"
+  ) {
+    return undefined;
+  }
+  return {
+    version: typeof row.version === "number" ? row.version : 1,
+    algorithm: "PBKDF2-AES-GCM",
+    iterations: row.iterations,
+    salt: row.salt,
+    iv: row.iv,
+    ciphertext: row.ciphertext,
+    ...(row.createdAt ? { createdAt: toDate(row.createdAt) } : {}),
+    ...(row.updatedAt ? { updatedAt: toDate(row.updatedAt) } : {}),
+  };
+}
+
+function mapPasskeyBackup(value: unknown): E2EEPasskeyBackup | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.credentialId !== "string" ||
+    typeof row.prfSalt !== "string" ||
+    typeof row.iv !== "string" ||
+    typeof row.ciphertext !== "string" ||
+    row.algorithm !== "AES-GCM"
+  ) {
+    return undefined;
+  }
+  return {
+    version: typeof row.version === "number" ? row.version : 1,
+    algorithm: "AES-GCM",
+    credentialId: row.credentialId,
+    prfSalt: row.prfSalt,
+    iv: row.iv,
+    ciphertext: row.ciphertext,
+    ...(row.createdAt ? { createdAt: toDate(row.createdAt) } : {}),
+    ...(row.updatedAt ? { updatedAt: toDate(row.updatedAt) } : {}),
   };
 }
 
@@ -1091,7 +1116,7 @@ export function subscribeUsers(callback: (users: User[]) => void): Unsubscribe {
   });
 }
 
-export async function createOrUpdateUser(uid: string, data: Partial<User>) {
+export async function createOrUpdateUser(uid: string, data: UserUpdateInput) {
   await callDb<{ ok: true }>("createOrUpdateUser", {
     uid,
     data: data as Record<string, unknown>,

@@ -180,7 +180,7 @@ describe("runDbOperation", () => {
       expect(result).toEqual({ user: null });
     });
 
-    it("returns E2EE backup fields only to the account owner", async () => {
+    it("returns wrapped backups to the owner but never the legacy key secret", async () => {
       const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
       seededDb._docs.set("users/u1", {
         displayName: "Owner",
@@ -195,22 +195,33 @@ describe("runDbOperation", () => {
           iv: "iv",
           ciphertext: "ciphertext",
         },
+        e2eePasskeyBackup: {
+          version: 1,
+          algorithm: "AES-GCM",
+          credentialId: "cred",
+          prfSalt: "prf-salt",
+          iv: "iv2",
+          ciphertext: "ciphertext2",
+        },
       });
 
-      const ownerResult = await runDbOperation({
+      const ownerResult = (await runDbOperation({
         db: seededDb as never,
         operation: "getUser",
         payload: { uid: "u1" },
         authUid: "u1",
-      });
+      })) as { user: Record<string, unknown> | null };
       expect(ownerResult).toMatchObject({
         user: {
           uid: "u1",
           e2eePublicKey: "public-key",
-          e2eeKeySecret: "account-secret",
-          e2eePrivateKeyBackup: expect.objectContaining({ ciphertext: "ciphertext" }),
         },
       });
+      // Owner needs their own wrapped backups to restore on a new device.
+      expect(ownerResult.user).toHaveProperty("e2eePrivateKeyBackup");
+      expect(ownerResult.user).toHaveProperty("e2eePasskeyBackup");
+      // The legacy decryption secret must never be returned, even to the owner.
+      expect(ownerResult.user).not.toHaveProperty("e2eeKeySecret");
 
       const peerResult = await runDbOperation({
         db: seededDb as never,
@@ -224,7 +235,9 @@ describe("runDbOperation", () => {
           e2eePublicKey: "public-key",
         },
       });
+      // Peers only get the public key; never another user's wrapped backups.
       expect(peerResult.user).not.toHaveProperty("e2eePrivateKeyBackup");
+      expect(peerResult.user).not.toHaveProperty("e2eePasskeyBackup");
       expect(peerResult.user).not.toHaveProperty("e2eeKeySecret");
     });
   });
@@ -463,6 +476,87 @@ describe("runDbOperation", () => {
         authUid: "u1",
       });
       expect(result).toEqual({ ok: true });
+    });
+
+    it("still rejects the legacy server-stored key secret", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createOrUpdateUser",
+          payload: {
+            uid: "u1",
+            data: {
+              e2eeKeySecret: "server-side-secret",
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("key secrets are not allowed");
+    });
+
+    it("stores ciphertext-only wrapped backups and returns them to the owner", async () => {
+      const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+
+      const stored = await runDbOperation({
+        db: seededDb as never,
+        operation: "createOrUpdateUser",
+        payload: {
+          uid: "u1",
+          data: {
+            e2eePublicKey: "public-key",
+            e2eePrivateKeyBackup: {
+              version: 1,
+              algorithm: "PBKDF2-AES-GCM",
+              iterations: 310000,
+              salt: "salt",
+              iv: "iv",
+              ciphertext: "ciphertext",
+            },
+            e2eePasskeyBackup: {
+              version: 1,
+              algorithm: "AES-GCM",
+              credentialId: "cred",
+              prfSalt: "prf-salt",
+              iv: "iv2",
+              ciphertext: "ciphertext2",
+            },
+          },
+        },
+        authUid: "u1",
+      });
+      expect(stored).toEqual({ ok: true });
+
+      const owner = (await runDbOperation({
+        db: seededDb as never,
+        operation: "getUser",
+        payload: { uid: "u1" },
+        authUid: "u1",
+      })) as { user: Record<string, unknown> | null };
+      expect(owner.user).toHaveProperty("e2eePrivateKeyBackup");
+      expect(owner.user).toHaveProperty("e2eePasskeyBackup");
+    });
+
+    it("rejects a structurally invalid wrapped backup", async () => {
+      await expect(
+        runDbOperation({
+          db: db as never,
+          operation: "createOrUpdateUser",
+          payload: {
+            uid: "u1",
+            data: {
+              e2eePrivateKeyBackup: {
+                version: 1,
+                algorithm: "rot13", // not an allowed algorithm
+                iterations: 310000,
+                salt: "salt",
+                iv: "iv",
+                ciphertext: "ciphertext",
+              },
+            },
+          },
+          authUid: "u1",
+        })
+      ).rejects.toThrow("invalid");
     });
   });
 

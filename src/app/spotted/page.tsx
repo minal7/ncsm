@@ -98,9 +98,13 @@ export default function SpottedPage() {
     setIdentifying(true);
     try {
       const { base64, mimeType } = await fileToBase64(file);
+      const token = user ? await user.getIdToken() : undefined;
       const res = await fetch("/api/identify-car", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ imageBase64: base64, mimeType }),
       });
       const data = (await res.json()) as { result?: Identification; error?: string };
@@ -196,7 +200,7 @@ export default function SpottedPage() {
     try {
       const imageUrls: string[] = [];
       for (const file of imageFiles) {
-        imageUrls.push(await upload(file, "spots"));
+        imageUrls.push(await upload(file, `spots/${user.uid}`));
       }
       await createSpot({
         spotterId: user.uid,

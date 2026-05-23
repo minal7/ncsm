@@ -93,6 +93,30 @@ describe("gemini error message sanitization", () => {
   });
 });
 
+describe("identify-car API hardening", () => {
+  it("requires auth when Firebase Admin is configured", async () => {
+    const fs = await import("fs");
+    const source = fs.readFileSync(
+      new URL("../../app/api/identify-car/route.ts", import.meta.url),
+      "utf-8"
+    );
+
+    expect(source).toContain("adminAuth.verifyIdToken");
+    expect(source).toContain("Authentication required");
+  });
+
+  it("does not expose raw model output or env var setup details", async () => {
+    const fs = await import("fs");
+    const source = fs.readFileSync(
+      new URL("../../app/api/identify-car/route.ts", import.meta.url),
+      "utf-8"
+    );
+
+    expect(source).not.toContain("raw: text");
+    expect(source).not.toContain("Add GEMINI_API_KEY");
+  });
+});
+
 // ---------- PBKDF2 Minimum Iterations ----------
 
 describe("e2ee PBKDF2 iterations", () => {
@@ -131,16 +155,16 @@ describe("e2ee PBKDF2 iterations", () => {
 // ---------- Firebase Storage Rules ----------
 
 describe("firebase storage rules", () => {
-  it("posts/cars/messages paths require userId ownership", async () => {
+  it("shared upload paths require userId ownership", async () => {
     const fs = await import("fs");
     const rules = fs.readFileSync(
       new URL("../../../storage.rules", import.meta.url),
       "utf-8"
     );
 
-    // Verify posts, cars, messages all use /{userId}/{fileName} pattern
+    // Verify shared upload areas all use /{userId}/{fileName} pattern
     // with request.auth.uid == userId check
-    for (const prefix of ["posts", "cars", "messages"]) {
+    for (const prefix of ["posts", "cars", "messages", "spots"]) {
       const pattern = new RegExp(
         `match\\s*/${prefix}/\\{userId\\}/\\{fileName\\}[\\s\\S]*?request\\.auth\\.uid\\s*==\\s*userId`
       );
@@ -148,7 +172,7 @@ describe("firebase storage rules", () => {
     }
   });
 
-  it("no wildcard write rules for posts/cars/messages", async () => {
+  it("no wildcard write rules for shared upload paths", async () => {
     const fs = await import("fs");
     const rules = fs.readFileSync(
       new URL("../../../storage.rules", import.meta.url),
@@ -159,6 +183,29 @@ describe("firebase storage rules", () => {
     expect(rules).not.toMatch(/match\s*\/posts\/\{all=\*\*/);
     expect(rules).not.toMatch(/match\s*\/cars\/\{all=\*\*/);
     expect(rules).not.toMatch(/match\s*\/messages\/\{all=\*\*/);
+    expect(rules).not.toMatch(/match\s*\/spots\/\{all=\*\*/);
+  });
+
+  it("upload rules require generated filenames", async () => {
+    const fs = await import("fs");
+    const rules = fs.readFileSync(
+      new URL("../../../storage.rules", import.meta.url),
+      "utf-8"
+    );
+
+    expect(rules).toContain("isGeneratedFileName(fileName)");
+    expect(rules).toContain("fileName.matches");
+  });
+
+  it("upload rules restrict image content types to raster formats", async () => {
+    const fs = await import("fs");
+    const rules = fs.readFileSync(
+      new URL("../../../storage.rules", import.meta.url),
+      "utf-8"
+    );
+
+    expect(rules).not.toContain("contentType.matches('image/.*')");
+    expect(rules).toContain("request.resource.contentType == 'image/webp'");
   });
 });
 
@@ -250,5 +297,16 @@ describe("rate limiter source verification", () => {
     // The old getClientIp function read x-forwarded-for
     expect(source).not.toContain("x-forwarded-for");
     expect(source).not.toContain("getClientIp");
+  });
+
+  it("api proxy prefers X-Real-IP and covers identify-car", async () => {
+    const fs = await import("fs");
+    const source = fs.readFileSync(
+      new URL("../../proxy.ts", import.meta.url),
+      "utf-8"
+    );
+
+    expect(source).toContain("x-real-ip");
+    expect(source).toContain("/api/identify-car");
   });
 });

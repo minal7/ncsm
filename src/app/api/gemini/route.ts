@@ -5,7 +5,6 @@ import { adminAuth, isAdminConfigured } from "@/lib/firebase-admin";
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_LENGTH = 10;
 const MAX_BODY_BYTES = 100_000;
-const MAX_ROLE_LENGTH = 30;
 const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
 const MODEL_FALLBACKS = [
   "gemini-3-flash",
@@ -70,8 +69,16 @@ async function generateWithModelFallback(
 
 export async function POST(request: NextRequest) {
   try {
-    // Require Firebase authentication to prevent anonymous API quota abuse
-    if (isAdminConfigured && adminAuth) {
+    // Require Firebase authentication to prevent anonymous API quota abuse.
+    // In local/demo mode Admin may be absent, but production must fail closed.
+    if (!isAdminConfigured || !adminAuth) {
+      if (process.env.NODE_ENV === "production") {
+        return jsonResponse(
+          { response: "Authentication is not configured. Please contact the site administrator." },
+          { status: 503 }
+        );
+      }
+    } else {
       const authHeader = (request.headers.get("authorization") || "").trim();
       const [scheme, token] = authHeader.split(/\s+/, 2);
       if (scheme !== "Bearer" || !token) {

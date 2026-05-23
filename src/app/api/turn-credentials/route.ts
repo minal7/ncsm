@@ -15,8 +15,16 @@ function jsonResponse(
 }
 
 export async function GET(request: NextRequest) {
-  // Require authentication
-  if (isAdminConfigured && adminAuth) {
+  // Require authentication before returning relay credentials. Local/demo
+  // development can run without Admin, but production must fail closed.
+  if (!isAdminConfigured || !adminAuth) {
+    if (process.env.NODE_ENV === "production") {
+      return jsonResponse(
+        { error: "Authentication is not configured." },
+        { status: 503 }
+      );
+    }
+  } else {
     const authHeader = (request.headers.get("authorization") || "").trim();
     const [scheme, token] = authHeader.split(/\s+/, 2);
     if (scheme !== "Bearer" || !token) {

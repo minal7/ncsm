@@ -6,6 +6,13 @@ import { isConfigured } from "@/lib/firebase";
 
 const MAX_IMAGE_BYTES = Math.floor(1.5 * 1024 * 1024);
 const MAX_INPUT_BYTES = 25 * 1024 * 1024;
+const UPLOAD_PATH_RE = /^(avatars|banners|posts|cars|messages|spots)\/[A-Za-z0-9_-]{1,200}$/;
+const ALLOWED_INPUT_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
 
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -98,8 +105,11 @@ export function useImageUpload() {
 
   const upload = useCallback(
     async (file: File, path: string): Promise<string> => {
-      if (!file.type.startsWith("image/")) {
-        throw new Error("Only image uploads are supported.");
+      if (!UPLOAD_PATH_RE.test(path)) {
+        throw new Error("Upload path is invalid.");
+      }
+      if (!ALLOWED_INPUT_IMAGE_TYPES.has(file.type.toLowerCase())) {
+        throw new Error("Only JPEG, PNG, WebP, or GIF uploads are supported.");
       }
       if (file.size > MAX_INPUT_BYTES) {
         throw new Error("Images must be 25MB or smaller before compression.");
@@ -112,7 +122,12 @@ export function useImageUpload() {
       setProgress(0);
       try {
         const timestamp = Date.now();
-        const safeName = compressedFile.name.replace(/[^a-zA-Z0-9.]/g, "_");
+        const safeName =
+          compressedFile.name
+            .replace(/[^a-zA-Z0-9._-]/g, "_")
+            .replace(/_+/g, "_")
+            .replace(/^\.+/, "")
+            .slice(0, 120) || "image.webp";
         const fullPath = `${path}/${timestamp}_${safeName}`;
         setProgress(50);
         const url = await uploadImage(compressedFile, fullPath);

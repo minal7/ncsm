@@ -314,6 +314,57 @@ function normalizeE2EEPrivateKeyBackup(
   return backup;
 }
 
+function normalizeE2EEPasskeyBackup(
+  value: unknown,
+  options: { allowNull?: boolean; strict?: boolean } = {}
+): User["e2eePasskeyBackup"] | null | undefined {
+  const { allowNull = false, strict = false } = options;
+  if (value === null) {
+    return allowNull ? null : undefined;
+  }
+  if (!isRecord(value)) {
+    if (strict && value !== undefined) {
+      throw new DbApiError(400, "e2eePasskeyBackup must be an object", "invalid_payload");
+    }
+    return undefined;
+  }
+
+  const version = typeof value.version === "number" ? Math.trunc(value.version) : undefined;
+  const algorithm = optionalString(value.algorithm, 64);
+  const credentialId = optionalString(value.credentialId, 4096);
+  const prfSalt = optionalString(value.prfSalt, 4096);
+  const iv = optionalString(value.iv, 4096);
+  const ciphertext = optionalString(value.ciphertext, 50000);
+
+  const valid =
+    version != null &&
+    version >= 1 &&
+    algorithm === "AES-GCM" &&
+    Boolean(credentialId) &&
+    Boolean(prfSalt) &&
+    Boolean(iv) &&
+    Boolean(ciphertext);
+
+  if (!valid) {
+    if (strict) {
+      throw new DbApiError(400, "e2eePasskeyBackup is invalid", "invalid_payload");
+    }
+    return undefined;
+  }
+
+  const backup: User["e2eePasskeyBackup"] = {
+    version,
+    algorithm: "AES-GCM",
+    credentialId: credentialId!,
+    prfSalt: prfSalt!,
+    iv: iv!,
+    ciphertext: ciphertext!,
+  };
+  if (value.createdAt) backup.createdAt = toDate(value.createdAt);
+  if (value.updatedAt) backup.updatedAt = toDate(value.updatedAt);
+  return backup;
+}
+
 function mapPost(doc: { id: string; data: () => DocumentData | undefined }): Post {
   const data = doc.data() || {};
   return {
@@ -423,6 +474,7 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
     displayCar: normalizeDisplayCar(data.displayCar) || undefined,
     e2eePublicKey: optionalString(data.e2eePublicKey, 8192),
     e2eePrivateKeyBackup: e2eePrivateKeyBackup || undefined,
+    e2eePasskeyBackup: normalizeE2EEPasskeyBackup(data.e2eePasskeyBackup) || undefined,
     e2eeKeySecret: optionalString(data.e2eeKeySecret, 8192),
     notificationSettings: isRecord(data.notificationSettings) ? {
       likes: data.notificationSettings.likes !== false,
@@ -439,6 +491,22 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
       allowDMs: data.privacySettings.allowDMs !== false,
     } : undefined,
   };
+}
+
+/**
+ * Remove server-recoverable key material before returning a user.
+ * The legacy key secret is ALWAYS stripped (it must never leave the server).
+ * The wrapped backups are returned only to the account owner, who needs them
+ * to restore the private key on a new device; peers only get the public key.
+ */
+function sanitizeUserForViewer(user: User, isOwner: boolean): User {
+  const sanitized: User = { ...user };
+  delete sanitized.e2eeKeySecret;
+  if (!isOwner) {
+    delete sanitized.e2eePrivateKeyBackup;
+    delete sanitized.e2eePasskeyBackup;
+  }
+  return sanitized;
 }
 
 function mapFollow(doc: { id: string; data: () => DocumentData | undefined }): FollowRelation {
@@ -1208,25 +1276,17 @@ async function opGetUser(
   if (!snap.exists) {
     return { user: null };
   }
-  const user = mapUser(snap);
-  if (uid !== authUid) {
-    // Peers need the public key to encrypt, but the encrypted private-key
-    // backup and its key secret must never leave the owner's account.
-    const sanitized: User = { ...user };
-    delete sanitized.e2eePrivateKeyBackup;
-    delete sanitized.e2eeKeySecret;
-    return { user: sanitized };
-  }
-  return { user };
+  // Peers need only the public key to encrypt; the owner also gets their own
+  // wrapped backups so a new device can restore. The legacy key secret is never
+  // returned to anyone.
+  return { user: sanitizeUserForViewer(mapUser(snap), uid === authUid) };
 }
 
 function mapPublicUser(doc: { id: string; data: () => DocumentData | undefined }): User {
-  const user = mapUser(doc);
+  const user = sanitizeUserForViewer(mapUser(doc), false);
   // Strip sensitive E2EE fields from public user listings
   const publicFields: User = { ...user };
   delete publicFields.e2eePublicKey;
-  delete publicFields.e2eePrivateKeyBackup;
-  delete publicFields.e2eeKeySecret;
   return publicFields as User;
 }
 
@@ -1254,6 +1314,12 @@ async function opCreateOrUpdateUser(
   const update: RecordValue = {
     updatedAt: FieldValue.serverTimestamp(),
   };
+  if (existing.exists) {
+    // Defensively purge the legacy key secret on every profile write; it must
+    // never persist server-side. The wrapped backups are preserved unless the
+    // client explicitly updates them below.
+    update.e2eeKeySecret = FieldValue.delete();
+  }
 
   if (typeof data.displayName === "string") {
     update.displayName = data.displayName.trim().slice(0, 120) || "User";
@@ -1276,18 +1342,37 @@ async function opCreateOrUpdateUser(
   if (typeof data.e2eePublicKey === "string") {
     update.e2eePublicKey = data.e2eePublicKey.slice(0, 8192);
   }
-  if (typeof data.e2eeKeySecret === "string") {
-    update.e2eeKeySecret = data.e2eeKeySecret.slice(0, 8192);
+  if (hasOwnField(data, "e2eeKeySecret")) {
+    if (data.e2eeKeySecret == null || data.e2eeKeySecret === "") {
+      update.e2eeKeySecret = FieldValue.delete();
+    } else {
+      throw new DbApiError(
+        400,
+        "Server-stored E2EE key secrets are not allowed.",
+        "invalid_payload"
+      );
+    }
   }
   if (hasOwnField(data, "e2eePrivateKeyBackup")) {
-    const normalizedBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup, {
-      allowNull: true,
-      strict: true,
-    });
-    if (normalizedBackup === null) {
+    if (data.e2eePrivateKeyBackup == null) {
       update.e2eePrivateKeyBackup = FieldValue.delete();
-    } else if (normalizedBackup) {
-      update.e2eePrivateKeyBackup = normalizedBackup;
+    } else {
+      // Ciphertext-only recovery backup. The recovery code that decrypts it is
+      // never sent to the server, so this is safe to store.
+      update.e2eePrivateKeyBackup = normalizeE2EEPrivateKeyBackup(data.e2eePrivateKeyBackup, {
+        strict: true,
+      });
+    }
+  }
+  if (hasOwnField(data, "e2eePasskeyBackup")) {
+    if (data.e2eePasskeyBackup == null) {
+      update.e2eePasskeyBackup = FieldValue.delete();
+    } else {
+      // Ciphertext-only passkey backup. The PRF-derived secret that decrypts it
+      // lives in the device authenticator and never reaches the server.
+      update.e2eePasskeyBackup = normalizeE2EEPasskeyBackup(data.e2eePasskeyBackup, {
+        strict: true,
+      });
     }
   }
 

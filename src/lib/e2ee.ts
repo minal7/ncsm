@@ -1,4 +1,4 @@
-import type { E2EEPrivateKeyBackup } from "@/types";
+import type { E2EEPrivateKeyBackup, E2EEPasskeyBackup } from "@/types";
 
 function ensureBrowserCrypto() {
   if (typeof window === "undefined" || !window.crypto?.subtle) {
@@ -263,11 +263,6 @@ async function deriveBackupAesKey(
   );
 }
 
-export function generateAccountKeySecret(): string {
-  const crypto = ensureBrowserCrypto();
-  return bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
-}
-
 export function hasLocalE2EEKeyPair(uid: string): boolean {
   if (typeof window === "undefined") return false;
   const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
@@ -424,6 +419,151 @@ export async function restoreLocalE2EEKeyPairFromBackup(
   upsertKeyRingEntry(uid, backupPayload.publicKey, backupPayload.privateJwk);
 
   return { publicKey: backupPayload.publicKey };
+}
+
+// ─── Recovery code + secret-wrapped backups ──────────────
+//
+// The private key is wrapped two ways so any device can recover it without a
+// remembered password, while the unlocking secret never reaches the server:
+//   • Passkey (WebAuthn PRF): a high-entropy secret derived from the device
+//     authenticator wraps the key directly with AES-GCM.
+//   • Recovery code: a high-entropy code shown once at setup, run through
+//     PBKDF2 (the existing E2EEPrivateKeyBackup path).
+
+const RECOVERY_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
+const RECOVERY_CODE_GROUPS = 4;
+const RECOVERY_CODE_GROUP_LEN = 5;
+const PASSKEY_BACKUP_VERSION = 1;
+const PASSKEY_BACKUP_ALGORITHM = "AES-GCM";
+
+type PrivateKeyPayload = {
+  privateJwk: JsonWebKey;
+  publicKey: string;
+};
+
+/** Human-savable, high-entropy recovery code (~100 bits). Groups for legibility. */
+export function generateRecoveryCode(): string {
+  const crypto = ensureBrowserCrypto();
+  const total = RECOVERY_CODE_GROUPS * RECOVERY_CODE_GROUP_LEN;
+  const bytes = crypto.getRandomValues(new Uint8Array(total));
+  const chars: string[] = [];
+  for (let i = 0; i < total; i += 1) {
+    chars.push(RECOVERY_CODE_ALPHABET[bytes[i] & 31]);
+  }
+  const groups: string[] = [];
+  for (let i = 0; i < RECOVERY_CODE_GROUPS; i += 1) {
+    groups.push(chars.slice(i * RECOVERY_CODE_GROUP_LEN, (i + 1) * RECOVERY_CODE_GROUP_LEN).join(""));
+  }
+  return groups.join("-");
+}
+
+/** Normalize user-entered recovery codes: strip separators/whitespace, uppercase. */
+export function normalizeRecoveryCode(value: string): string {
+  return value.replace(/[\s-]/g, "").toUpperCase();
+}
+
+async function readLocalPayload(uid: string): Promise<PrivateKeyPayload | null> {
+  if (typeof window === "undefined") return null;
+  const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
+  const publicRaw = window.localStorage.getItem(publicKeyStorageKey(uid));
+  if (!privateRaw || !publicRaw) return null;
+  try {
+    return { privateJwk: JSON.parse(privateRaw) as JsonWebKey, publicKey: publicRaw };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalPayload(uid: string, payload: PrivateKeyPayload): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(payload.privateJwk));
+  window.localStorage.setItem(publicKeyStorageKey(uid), payload.publicKey);
+  upsertKeyRingEntry(uid, payload.publicKey, payload.privateJwk);
+}
+
+/**
+ * Force-generate a brand new key pair, replacing whatever is stored locally.
+ * Used when migrating accounts whose old keys were exposed (key rotation).
+ */
+export async function regenerateLocalE2EEKeyPair(uid: string): Promise<{ publicKey: string }> {
+  const crypto = ensureBrowserCrypto();
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"]
+  );
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const publicKey = bytesToBase64(publicRaw);
+  writeLocalPayload(uid, { privateJwk, publicKey });
+  return { publicKey };
+}
+
+/** AES-GCM wrap of the local private-key payload using a raw high-entropy secret. */
+export async function wrapLocalKeyWithSecret(
+  uid: string,
+  secret: Uint8Array
+): Promise<{ iv: string; ciphertext: string }> {
+  const crypto = ensureBrowserCrypto();
+  const payload = await readLocalPayload(uid);
+  if (!payload) {
+    throw new Error("No local key to back up.");
+  }
+  const aesKey = await crypto.subtle.importKey(
+    "raw",
+    bytesToArrayBuffer(secret),
+    { name: "AES-GCM" },
+    false,
+    ["encrypt"]
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(JSON.stringify(payload));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: bytesToArrayBuffer(iv) },
+      aesKey,
+      bytesToArrayBuffer(encoded)
+    )
+  );
+  return { iv: bytesToBase64(iv), ciphertext: bytesToBase64(ciphertext) };
+}
+
+/** Restore the local key pair from a secret-wrapped (passkey) backup. */
+export async function restoreLocalKeyWithSecret(
+  uid: string,
+  backup: E2EEPasskeyBackup,
+  secret: Uint8Array
+): Promise<{ publicKey: string }> {
+  const crypto = ensureBrowserCrypto();
+  if (backup.algorithm !== PASSKEY_BACKUP_ALGORITHM || backup.version !== PASSKEY_BACKUP_VERSION) {
+    throw new Error("Unsupported passkey backup format.");
+  }
+  const aesKey = await crypto.subtle.importKey(
+    "raw",
+    bytesToArrayBuffer(secret),
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"]
+  );
+  let decrypted: Uint8Array;
+  try {
+    decrypted = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytesToArrayBuffer(base64ToBytes(backup.iv)) },
+        aesKey,
+        bytesToArrayBuffer(base64ToBytes(backup.ciphertext))
+      )
+    );
+  } catch {
+    throw new Error("Could not unlock keys with this device.");
+  }
+  const payload = parseBackupCipherPayload(JSON.parse(new TextDecoder().decode(decrypted)));
+  if (!payload) {
+    throw new Error("Passkey backup payload is invalid.");
+  }
+  await importPrivateJwk(payload.privateJwk);
+  writeLocalPayload(uid, payload);
+  return { publicKey: payload.publicKey };
 }
 
 async function getLocalPrivateKey(uid: string, ownPublicKeyHint?: string): Promise<CryptoKey> {

@@ -16,11 +16,20 @@ import {
   ensureLocalE2EEKeyPair,
   encryptForPeer,
   decryptFromPeer,
-  createEncryptedPrivateKeyBackup,
   hasLocalE2EEKeyPair,
+  regenerateLocalE2EEKeyPair,
+  wrapLocalKeyWithSecret,
+  restoreLocalKeyWithSecret,
+  createEncryptedPrivateKeyBackup,
   restoreLocalE2EEKeyPairFromBackup,
-  generateAccountKeySecret,
+  generateRecoveryCode,
+  normalizeRecoveryCode,
 } from "@/lib/e2ee";
+import {
+  isPasskeySupported,
+  registerPasskeyWithPrf,
+  evaluatePasskeyPrf,
+} from "@/lib/webauthn-prf";
 import { mockConversations, mockDirectMessages } from "@/lib/mock-data";
 import type { Conversation, DirectMessage, User } from "@/types";
 
@@ -90,19 +99,44 @@ type SendMessageInput =
       attachmentType?: "image";
     };
 
+/**
+ * E2EE provisioning state for the current device:
+ * - loading: still resolving keys/profile
+ * - ready: a usable private key is on this device
+ * - needs-setup: account has no keys yet (first-time setup)
+ * - needs-unlock: account has server backups but this device has no key
+ * - unavailable: not applicable (demo/no firebase/no user)
+ */
+export type E2EEStatus = "loading" | "ready" | "needs-setup" | "needs-unlock" | "unavailable";
+
 export function useDirectMessages(conversationId: string) {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [e2eeReady, setE2eeReady] = useState(false);
+  const [e2eeStatus, setE2eeStatus] = useState<E2EEStatus>("loading");
   const [peerPublicKey, setPeerPublicKey] = useState<string>("");
   const [peerId, setPeerId] = useState<string>("");
   const [hasLocalPrivateKey, setHasLocalPrivateKey] = useState(false);
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
   const publicKeyCacheRef = useRef<Record<string, string>>({});
   const knownPeerKeysRef = useRef<Record<string, Set<string>>>({});
+  const meRef = useRef<User | null>(null);
+  const e2eeReady = e2eeStatus !== "loading";
   const e2eeEnabled = hasLocalPrivateKey && Boolean(peerPublicKey);
+
+  useEffect(() => {
+    let cancelled = false;
+    isPasskeySupported()
+      .then((ok) => {
+        if (!cancelled) setPasskeyAvailable(ok);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const rememberPeerPublicKey = useCallback((uid: string, key: string) => {
     const normalized = key.trim();
@@ -131,72 +165,13 @@ export function useDirectMessages(conversationId: string) {
     return profile.e2eePublicKey;
   }, [rememberPeerPublicKey]);
 
-  // Set up encryption keys automatically from the authenticated account.
-  // The private-key backup is encrypted with a random per-account secret that
-  // only the owner can read, so any signed-in device restores keys with no
-  // passphrase prompt.
-  const provisionAccountE2EE = useCallback(
-    async (
-      uid: string,
-      me: User | null
-    ): Promise<{ hasLocalPrivateKey: boolean; publicKey: string }> => {
-      const updates: Partial<User> = {};
-      let secret = me?.e2eeKeySecret || "";
-
-      let publicKey = "";
-      if (hasLocalE2EEKeyPair(uid)) {
-        const local = await ensureLocalE2EEKeyPair(uid, { allowGenerate: false });
-        publicKey = local?.publicKey || "";
-      }
-
-      if (!publicKey && me?.e2eePrivateKeyBackup && secret) {
-        try {
-          const restored = await restoreLocalE2EEKeyPairFromBackup(
-            uid,
-            me.e2eePrivateKeyBackup,
-            secret
-          );
-          publicKey = restored.publicKey;
-        } catch {
-          // Backup can't be opened with the account secret (e.g. a legacy
-          // passphrase backup on a fresh device). Generate a new key pair.
-        }
-      }
-
-      if (!publicKey) {
-        const generated = await ensureLocalE2EEKeyPair(uid, { allowGenerate: true });
-        publicKey = generated?.publicKey || "";
-      }
-
-      if (!publicKey) {
-        return { hasLocalPrivateKey: false, publicKey: "" };
-      }
-
-      if (me?.e2eePublicKey !== publicKey) {
-        updates.e2eePublicKey = publicKey;
-      }
-
-      // (Re)create an account-keyed backup whenever it is missing or predates
-      // the account secret, so other devices can restore without a passphrase.
-      if (!me?.e2eePrivateKeyBackup || !me?.e2eeKeySecret) {
-        if (!secret) secret = generateAccountKeySecret();
-        const { backup } = await createEncryptedPrivateKeyBackup(uid, secret);
-        updates.e2eePrivateKeyBackup = backup;
-        updates.e2eeKeySecret = secret;
-      }
-
-      if (Object.keys(updates).length > 0) {
-        await createOrUpdateUser(uid, updates).catch(() => {});
-      }
-
-      return { hasLocalPrivateKey: true, publicKey };
-    },
-    []
-  );
-
+  // Resolve key state for this device + conversation. Keys never leave the
+  // device unwrapped; cross-device recovery happens via the explicit setup /
+  // unlock actions below (passkey or recovery code).
   useEffect(() => {
     if (!useFirebase || !user) {
-      setE2eeReady(false);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setE2eeStatus("unavailable");
       setHasLocalPrivateKey(false);
       setPeerPublicKey("");
       setPeerId("");
@@ -204,59 +179,156 @@ export function useDirectMessages(conversationId: string) {
     }
     let cancelled = false;
     const init = async () => {
+      setE2eeStatus("loading");
+
+      // Local key check is offline and authoritative for the "ready" state, so
+      // an existing device keeps working even if the profile fetch fails.
+      let localPublicKey = "";
+      if (hasLocalE2EEKeyPair(user.uid)) {
+        const local = await ensureLocalE2EEKeyPair(user.uid, { allowGenerate: false });
+        localPublicKey = local?.publicKey || "";
+      }
+
+      let me: User | null = null;
       try {
-        const me = await getUser(user.uid);
-        if (cancelled) return;
-
-        const { hasLocalPrivateKey: nextHasLocalPrivateKey, publicKey } =
-          await provisionAccountE2EE(user.uid, me);
-        if (publicKey) {
-          publicKeyCacheRef.current[user.uid] = publicKey;
-          rememberPeerPublicKey(user.uid, publicKey);
-        }
-
-        const convo = await getConversation(conversationId);
-        const nextPeerId = convo?.participants.find((id) => id !== user.uid);
-        if (!nextPeerId) {
-          if (!cancelled) {
-            setHasLocalPrivateKey(nextHasLocalPrivateKey);
-            setPeerId("");
-            setPeerPublicKey("");
-          }
-          return;
-        }
-
-        const peerKey = await readPublicKeyForUser(nextPeerId);
-        if (!cancelled) {
-          setHasLocalPrivateKey(nextHasLocalPrivateKey);
-          setPeerId(nextPeerId);
-          if (peerKey) rememberPeerPublicKey(nextPeerId, peerKey);
-          setPeerPublicKey(peerKey || "");
-        }
+        me = await getUser(user.uid);
       } catch {
-        if (!cancelled) {
-          setHasLocalPrivateKey(false);
-          setPeerId("");
-          setPeerPublicKey("");
+        me = null;
+      }
+      if (cancelled) return;
+      meRef.current = me;
+
+      let nextPeerId = "";
+      let peerKey = "";
+      try {
+        const convo = await getConversation(conversationId);
+        nextPeerId = convo?.participants.find((id) => id !== user.uid) || "";
+        if (nextPeerId) peerKey = (await readPublicKeyForUser(nextPeerId)) || "";
+      } catch {
+        // Peer resolution failures leave the conversation unencrypted-capable.
+      }
+      if (cancelled) return;
+      setPeerId(nextPeerId);
+      setPeerPublicKey(peerKey);
+      if (nextPeerId && peerKey) rememberPeerPublicKey(nextPeerId, peerKey);
+
+      if (localPublicKey) {
+        publicKeyCacheRef.current[user.uid] = localPublicKey;
+        rememberPeerPublicKey(user.uid, localPublicKey);
+        // Keep the published public key in sync with this device's key.
+        if (me && me.e2eePublicKey !== localPublicKey) {
+          await createOrUpdateUser(user.uid, { e2eePublicKey: localPublicKey }).catch(() => {});
         }
-      } finally {
-        if (!cancelled) setE2eeReady(true);
+        if (!cancelled) {
+          setHasLocalPrivateKey(true);
+          setE2eeStatus("ready");
+        }
+        return;
+      }
+
+      const hasServerBackup = Boolean(me?.e2eePrivateKeyBackup || me?.e2eePasskeyBackup);
+      if (!cancelled) {
+        setHasLocalPrivateKey(false);
+        setE2eeStatus(hasServerBackup ? "needs-unlock" : "needs-setup");
       }
     };
 
-    setE2eeReady(false);
     init();
     return () => {
       cancelled = true;
     };
-  }, [
-    useFirebase,
-    user,
-    conversationId,
-    readPublicKeyForUser,
-    rememberPeerPublicKey,
-    provisionAccountE2EE,
-  ]);
+  }, [useFirebase, user, conversationId, readPublicKeyForUser, rememberPeerPublicKey]);
+
+  // First-time setup: rotate to a fresh key pair (old keys were exposed),
+  // register a passkey for device unlock when supported, and create a
+  // recovery-code backup. Returns the recovery code to show once.
+  const setupKeys = useCallback(async (): Promise<{ recoveryCode: string }> => {
+    if (!user) throw new Error("You must be signed in to set up encryption.");
+    const uid = user.uid;
+    const { publicKey } = await regenerateLocalE2EEKeyPair(uid);
+
+    const updates: Parameters<typeof createOrUpdateUser>[1] = { e2eePublicKey: publicKey };
+
+    try {
+      const passkey = await registerPasskeyWithPrf({
+        uid,
+        userName: user.email || user.displayName || uid,
+        displayName: user.displayName || "NCSM user",
+      });
+      if (passkey) {
+        const wrapped = await wrapLocalKeyWithSecret(uid, passkey.secret);
+        updates.e2eePasskeyBackup = {
+          version: 1,
+          algorithm: "AES-GCM",
+          credentialId: passkey.credentialId,
+          prfSalt: passkey.prfSalt,
+          iv: wrapped.iv,
+          ciphertext: wrapped.ciphertext,
+        };
+      }
+    } catch {
+      // Passkey registration is best-effort; the recovery code still works.
+    }
+
+    const recoveryCode = generateRecoveryCode();
+    const { backup } = await createEncryptedPrivateKeyBackup(uid, normalizeRecoveryCode(recoveryCode));
+    updates.e2eePrivateKeyBackup = backup;
+
+    await createOrUpdateUser(uid, updates);
+
+    publicKeyCacheRef.current[uid] = publicKey;
+    rememberPeerPublicKey(uid, publicKey);
+    meRef.current = { ...(meRef.current as User), e2eePublicKey: publicKey };
+    setHasLocalPrivateKey(true);
+    setE2eeStatus("ready");
+    return { recoveryCode };
+  }, [user, rememberPeerPublicKey]);
+
+  const finishUnlock = useCallback(
+    async (publicKey: string) => {
+      if (!user) return;
+      const me = meRef.current;
+      if (me && me.e2eePublicKey !== publicKey) {
+        await createOrUpdateUser(user.uid, { e2eePublicKey: publicKey }).catch(() => {});
+      }
+      publicKeyCacheRef.current[user.uid] = publicKey;
+      rememberPeerPublicKey(user.uid, publicKey);
+      setHasLocalPrivateKey(true);
+      setE2eeStatus("ready");
+    },
+    [user, rememberPeerPublicKey]
+  );
+
+  const unlockWithPasskey = useCallback(async (): Promise<void> => {
+    if (!user) throw new Error("You must be signed in.");
+    const me = meRef.current || (await getUser(user.uid));
+    meRef.current = me;
+    const passkeyBackup = me?.e2eePasskeyBackup;
+    if (!passkeyBackup) throw new Error("No passkey is registered for this account.");
+    const secret = await evaluatePasskeyPrf({
+      credentialId: passkeyBackup.credentialId,
+      prfSalt: passkeyBackup.prfSalt,
+    });
+    const { publicKey } = await restoreLocalKeyWithSecret(user.uid, passkeyBackup, secret);
+    await finishUnlock(publicKey);
+  }, [user, finishUnlock]);
+
+  const unlockWithRecoveryCode = useCallback(
+    async (code: string): Promise<void> => {
+      if (!user) throw new Error("You must be signed in.");
+      const me = meRef.current || (await getUser(user.uid));
+      meRef.current = me;
+      const backup = me?.e2eePrivateKeyBackup;
+      if (!backup) throw new Error("No recovery backup exists for this account.");
+      const { publicKey } = await restoreLocalE2EEKeyPairFromBackup(
+        user.uid,
+        backup,
+        normalizeRecoveryCode(code)
+      );
+      await finishUnlock(publicKey);
+    },
+    [user, finishUnlock]
+  );
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {
@@ -264,6 +336,7 @@ export function useDirectMessages(conversationId: string) {
     }
 
     if (useMockData) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMessages(mockDirectMessages[conversationId] || []);
       setLoading(false);
       return;
@@ -293,7 +366,7 @@ export function useDirectMessages(conversationId: string) {
           if (!hasLocalPrivateKey) {
             return {
               ...msg,
-              content: "Encrypted message",
+              content: "Locked",
               decryptError: true,
             };
           }
@@ -442,5 +515,10 @@ export function useDirectMessages(conversationId: string) {
     sendMessage: sendMsg,
     e2eeReady,
     e2eeEnabled,
+    e2eeStatus,
+    passkeyAvailable,
+    setupKeys,
+    unlockWithPasskey,
+    unlockWithRecoveryCode,
   };
 }

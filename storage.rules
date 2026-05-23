@@ -7,8 +7,17 @@ service firebase.storage {
 
     function isImageUpload() {
       return request.resource != null
-        && request.resource.contentType.matches('image/.*')
+        && (
+          request.resource.contentType == 'image/jpeg' ||
+          request.resource.contentType == 'image/png' ||
+          request.resource.contentType == 'image/webp' ||
+          request.resource.contentType == 'image/gif'
+        )
         && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    function isGeneratedFileName(fileName) {
+      return fileName.matches('^[0-9]{10,}_[A-Za-z0-9._-]{1,180}$');
     }
 
     match /{allPaths=**} {
@@ -16,27 +25,27 @@ service firebase.storage {
     }
 
     match /avatars/{userId}/{fileName} {
-      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
 
     match /banners/{userId}/{fileName} {
-      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
 
     match /posts/{userId}/{fileName} {
-      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
 
     match /cars/{userId}/{fileName} {
-      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
 
     match /messages/{userId}/{fileName} {
-      allow write: if isAuth() && request.auth.uid == userId && isImageUpload();
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
 
-    match /spots/{all=**} {
-      allow write: if isAuth() && isImageUpload();
+    match /spots/{userId}/{fileName} {
+      allow write: if isAuth() && request.auth.uid == userId && isImageUpload() && isGeneratedFileName(fileName);
     }
   }
 }

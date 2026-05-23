@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { adminAuth, isAdminConfigured } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 8_000_000;
+const MAX_IMAGE_BYTES = 6_000_000;
 const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
 const MODEL_FALLBACKS = [
   "gemini-3-flash",
@@ -12,6 +14,13 @@ const MODEL_FALLBACKS = [
   "gemini-2.0-flash",
   "gemini-1.5-flash",
 ] as const;
+const SUPPORTED_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 function jsonResponse(
   body: Record<string, unknown>,
@@ -41,6 +50,31 @@ function isModelNotSupportedError(error: unknown): boolean {
     message.includes("is not found for API version") ||
     message.includes("is not supported for generateContent")
   );
+}
+
+async function requireAuth(request: NextRequest): Promise<NextResponse | null> {
+  if (!isAdminConfigured || !adminAuth) {
+    if (process.env.NODE_ENV === "production") {
+      return jsonResponse(
+        { error: "Authentication is not configured. Please contact the site administrator." },
+        { status: 503 }
+      );
+    }
+    return null;
+  }
+
+  const authHeader = (request.headers.get("authorization") || "").trim();
+  const [scheme, token] = authHeader.split(/\s+/, 2);
+  if (scheme !== "Bearer" || !token || token.length > 8_192) {
+    return jsonResponse({ error: "Authentication required." }, { status: 401 });
+  }
+
+  try {
+    await adminAuth.verifyIdToken(token);
+    return null;
+  } catch {
+    return jsonResponse({ error: "Invalid or expired token." }, { status: 401 });
+  }
 }
 
 type IdentifyResult = {
@@ -121,6 +155,9 @@ If you cannot identify a vehicle, use {"make":"Unknown","model":"Unknown","confi
 
 export async function POST(request: NextRequest) {
   try {
+    const authError = await requireAuth(request);
+    if (authError) return authError;
+
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("application/json")) {
       return jsonResponse(
@@ -150,39 +187,57 @@ export async function POST(request: NextRequest) {
       mimeType?: unknown;
     };
 
-    if (typeof imageBase64 !== "string" || !imageBase64) {
+    if (typeof imageBase64 !== "string" || !imageBase64.trim()) {
       return jsonResponse({ error: "imageBase64 is required." }, { status: 400 });
     }
+    const normalizedImageBase64 = imageBase64.trim();
+    if (
+      normalizedImageBase64.length % 4 === 1 ||
+      !BASE64_RE.test(normalizedImageBase64)
+    ) {
+      return jsonResponse({ error: "Invalid image payload." }, { status: 400 });
+    }
+
+    const decodedImage = Buffer.from(normalizedImageBase64, "base64");
+    if (decodedImage.length === 0 || decodedImage.length > MAX_IMAGE_BYTES) {
+      return jsonResponse({ error: "Image is too large." }, { status: 413 });
+    }
+
     const inferredMime =
-      typeof mimeType === "string" && mimeType.startsWith("image/")
-        ? mimeType
-        : "image/jpeg";
+      typeof mimeType === "string" && SUPPORTED_IMAGE_MIME_TYPES.has(mimeType.toLowerCase())
+        ? mimeType.toLowerCase()
+        : "";
+    if (!inferredMime) {
+      return jsonResponse({ error: "Unsupported image type." }, { status: 415 });
+    }
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return jsonResponse(
         {
           error:
-            "Car identification is not configured. Add GEMINI_API_KEY to your environment.",
+            "Car identification is not configured. Please contact the site administrator.",
         },
         { status: 503 }
       );
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    const text = await identifyWithFallback(genAI, imageBase64, inferredMime);
+    const text = await identifyWithFallback(genAI, normalizedImageBase64, inferredMime);
     const result = extractJson(text);
 
     if (!result) {
       return jsonResponse(
-        { error: "Could not parse identification result.", raw: text },
+        { error: "Could not parse identification result." },
         { status: 502 }
       );
     }
 
     return jsonResponse({ result });
   } catch (error) {
-    console.error("identify-car error:", error);
+    if (process.env.NODE_ENV !== "production") {
+      console.error("identify-car error:", error);
+    }
     return jsonResponse(
       { error: "Car identification failed. Please try again." },
       { status: 500 }

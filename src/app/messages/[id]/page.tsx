@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConversations, useDirectMessages } from "@/hooks/useMessages";
+import { E2EESetupModal } from "@/components/messages/E2EESetupModal";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import {
   addCallCandidate,
@@ -147,6 +148,11 @@ export default function ConversationPage() {
     sendMessage,
     e2eeReady,
     e2eeEnabled,
+    e2eeStatus,
+    passkeyAvailable,
+    setupKeys,
+    unlockWithPasskey,
+    unlockWithRecoveryCode,
   } = useDirectMessages(convId);
   const { upload, uploading } = useImageUpload();
   const [newMessage, setNewMessage] = useState("");
@@ -532,12 +538,23 @@ export default function ConversationPage() {
 
   const e2eeStatusText = !e2eeReady
     ? "Initializing encryption..."
+    : e2eeStatus === "needs-setup"
+    ? "Set up encryption"
+    : e2eeStatus === "needs-unlock"
+    ? "Locked on this device"
     : e2eeEnabled
     ? "End-to-end encrypted"
     : "Encryption unavailable";
 
   return (
-    <div className="mx-auto mb-[-6rem] flex h-[calc(100dvh-140px)] max-w-2xl flex-col min-h-0 md:mb-0 md:h-[calc(100dvh-120px)]">
+    <div className="relative mx-auto mb-[-6rem] flex h-[calc(100dvh-140px)] max-w-2xl flex-col min-h-0 md:mb-0 md:h-[calc(100dvh-120px)]">
+      <E2EESetupModal
+        status={e2eeStatus}
+        passkeyAvailable={passkeyAvailable}
+        onSetup={setupKeys}
+        onUnlockPasskey={unlockWithPasskey}
+        onUnlockRecovery={unlockWithRecoveryCode}
+      />
       <div className="flex items-center gap-3 pb-4 border-b border-border/50 shrink-0">
         <button onClick={() => router.push("/messages")} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
           <ArrowLeft className="w-5 h-5 text-text-muted" />
@@ -657,7 +674,7 @@ export default function ConversationPage() {
                   )}
                   <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
                     <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover shadow-subtle text-text-primary rounded-bl-sm"}`}>
-                      {msg.content && <div>{msg.content}</div>}
+                      {msg.content && !msg.decryptError && <div>{msg.content}</div>}
                       {msg.attachmentUrl && (
                         <img
                           src={msg.attachmentUrl}

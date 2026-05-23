@@ -17,6 +17,27 @@ export interface E2EEPrivateKeyBackup {
   updatedAt?: Date;
 }
 
+/**
+ * Private key wrapped with a high-entropy secret derived from a WebAuthn
+ * passkey (PRF extension). The secret is produced by the device authenticator
+ * and never stored server-side; only this ciphertext + the passkey reference
+ * live in the backend.
+ */
+export interface E2EEPasskeyBackup {
+  version: number;
+  algorithm: "AES-GCM";
+  /** Base64url credential id of the passkey that unlocks this backup. */
+  credentialId: string;
+  /** Base64 PRF salt used to derive the wrapping secret from the passkey. */
+  prfSalt: string;
+  /** Base64 IV for AES-GCM. */
+  iv: string;
+  /** Base64 encrypted { privateJwk, publicKey } payload. */
+  ciphertext: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
 export interface User {
   uid: string;
   displayName: string;
@@ -33,9 +54,15 @@ export interface User {
   displayCar?: { make: string; model: string; year: number; carId?: string };
   /** Public key used for end-to-end encrypted direct messages. */
   e2eePublicKey?: string;
-  /** Encrypted private key backup for cross-device restore. */
+  /** Recovery-code-encrypted private key backup (PBKDF2). Returned to the owner only. */
   e2eePrivateKeyBackup?: E2EEPrivateKeyBackup;
-  /** Random secret used to auto-derive the backup encryption key. Returned only to the account owner. */
+  /** Passkey-wrapped private key backup (WebAuthn PRF). Returned to the owner only. */
+  e2eePasskeyBackup?: E2EEPasskeyBackup;
+  /**
+   * @deprecated Insecure: stored the backup decryption secret next to the
+   * ciphertext. Never written anymore; purged from existing docs. Kept only so
+   * legacy reads can detect and ignore it.
+   */
   e2eeKeySecret?: string;
   /** Notification preferences persisted to backend. */
   notificationSettings?: {
