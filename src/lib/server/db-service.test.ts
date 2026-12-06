@@ -109,6 +109,34 @@ describe("DbApiError", () => {
 describe("runDbOperation", () => {
   const db = mockFirestore();
 
+  it.each([
+    [false, false], [false, true], [true, false], [true, true],
+  ])("handles standard text with sender key %s and recipient key %s", async (senderKey, recipientKey) => {
+    const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+    const conversation = { participants: ["u1", "u2"] };
+    seededDb._docs.set("conversations/thread", conversation);
+    if (senderKey) seededDb._docs.set("users/u1", { e2eePublicKey: "sender-key" });
+    if (recipientKey) seededDb._docs.set("users/u2", { e2eePublicKey: "recipient-key" });
+
+    const send = runDbOperation({
+      db: seededDb as never,
+      operation: "sendMessage",
+      authUid: "u1",
+      payload: { conversationId: "thread", senderId: "u1", payload: { content: "See you there" } },
+    }) as Promise<{ id: string }>;
+
+    if (senderKey && recipientKey) {
+      await expect(send).rejects.toMatchObject({ status: 409, code: "message_encryption_required" });
+      expect(seededDb._docs.get("conversations/thread")).toEqual(conversation);
+      expect([...seededDb._docs.keys()].some(path => path.includes("/messages/"))).toBe(false);
+      return;
+    }
+
+    const { id } = await send;
+    expect(seededDb._docs.get(`conversations/thread/messages/${id}`)).toMatchObject({ content: "See you there", encrypted: false });
+    expect(seededDb._docs.get("conversations/thread")).toMatchObject({ lastMessage: "See you there", lastMessageEncrypted: false });
+  });
+
   it("stores encrypted messages without copying their plaintext into the inbox preview", async () => {
     const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
     seededDb._docs.set("conversations/thread", { participants: ["u1", "u2"] });

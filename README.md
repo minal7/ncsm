@@ -105,13 +105,16 @@ Create `MESSAGE_PIN_PEPPER` with `openssl rand -base64 32`. In Firebase App Host
 the `MESSAGE_PIN_PEPPER` secret and grant the backend runtime access before deploying.
 Keep the same secret across instances and deployments so enrolled PINs continue to verify.
 
-Encrypted message text uses a four-digit PIN and a compatible passkey with WebAuthn PRF.
+Direct messages use standard text by default. Members can opt in from **Messages → PIN encryption**
+or **Settings → Privacy → Message PIN encryption** with a four-digit PIN and a compatible WebAuthn PRF passkey.
+New text is end-to-end encrypted when both participants have published message keys. Conversations with
+a member who has never enabled encryption use standard text. Pre-PIN keys still work for encrypted
+conversations and can be moved to PIN protection.
 A correct PIN releases a server-held share. The browser needs the passkey secret as well
 to decrypt the backed-up keys. The tenth consecutive wrong PIN deletes the active backup
 and share and permanently disables account recovery of that key through NCSM. Recipients,
 exported backups, and devices that held the old keys before migration may still have copies.
-The PIN flow covers encrypted message text. Existing plaintext and image attachments
-use the earlier storage format.
+Enabling the PIN preserves the original storage format of earlier messages and image attachments.
 
 ### Voice/Video Calling (TURN)
 

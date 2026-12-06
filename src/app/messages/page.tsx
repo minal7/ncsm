@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
 import { useConversations } from "@/hooks/useMessages";
 import { NewMessageModal } from "@/components/messages/NewMessageModal";
 import { Avatar } from "@/components/layout/Avatar";
@@ -10,6 +11,7 @@ import { MessageCircle, Search, Edit, Circle, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 export default function MessagesPage() {
+  const { user, isDemoMode } = useAuth();
   const { conversations, loading } = useConversations({ intervalMs: 2500 });
   const [searchQuery, setSearchQuery] = useState("");
   const [showNewMessage, setShowNewMessage] = useState(false);
@@ -27,7 +29,10 @@ export default function MessagesPage() {
       <PageHeading
         title="Messages"
         description={loading ? "Loading conversations…" : totalUnread > 0 ? `${totalUnread} unread` : undefined}
-        actions={<button type="button" onClick={() => setShowNewMessage(true)} className="action-primary px-3.5 text-sm"><Edit className="size-4" aria-hidden="true" /> New message</button>}
+        actions={<>
+          {user && !isDemoMode && <Link href="/messages/encryption" className="action-secondary px-3.5 text-sm">PIN encryption</Link>}
+          <button type="button" onClick={() => setShowNewMessage(true)} className="action-primary px-3.5 text-sm"><Edit className="size-4" aria-hidden="true" /> New message</button>
+        </>}
       />
       <div className="relative mb-5">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />

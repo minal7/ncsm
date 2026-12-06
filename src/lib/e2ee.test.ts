@@ -45,6 +45,12 @@ function clearUser(uid: string) {
 }
 
 describe("ECDH messaging between two users", () => {
+  it("requires an existing sender key before encrypting a message", async () => {
+    const peer = await ensureLocalE2EEKeyPair("B");
+    await expect(encryptForPeer("A", peer!.publicKey, "Hello")).rejects.toThrow("Unlock your message key");
+    expect(await ensureLocalE2EEKeyPair("A", { allowGenerate: false })).toBeNull();
+  });
+
   it("lets each user decrypt the other's messages with correctly paired keys", async () => {
     const a = await ensureLocalE2EEKeyPair("A");
     const b = await ensureLocalE2EEKeyPair("B");

@@ -1016,9 +1016,9 @@ export async function encryptForPeer(
   plaintext: string
 ): Promise<{ ciphertext: string; iv: string; senderPublicKey: string }> {
   const crypto = ensureBrowserCrypto();
-  const ensured = await ensureLocalE2EEKeyPair(uid, { allowGenerate: true });
+  const ensured = await ensureLocalE2EEKeyPair(uid, { allowGenerate: false });
   if (!ensured) {
-    throw new Error("Unable to initialize encryption keys.");
+    throw new Error("Unlock your message key to send encrypted text.");
   }
   const privateKey = await getLocalPrivateKey(uid, ensured.publicKey);
   const sharedKey = await deriveAesKey(privateKey, base64ToBytes(peerPublicKeyBase64));

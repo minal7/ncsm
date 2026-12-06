@@ -19,7 +19,8 @@ import { evaluatePasskeyPrf, registerPasskeyWithPrf } from "@/lib/webauthn-prf";
 export type E2EEStatus =
   | "loading"
   | "ready"
-  | "needs-setup"
+  | "standard"
+  | "legacy-ready"
   | "needs-legacy-key"
   | "needs-pin"
   | "locked"
@@ -29,11 +30,14 @@ export type E2EEStatus =
 
 const STATUS_CHECK_MS = 15_000;
 
-export function useMessageEncryption(user: AuthUser | null, conversationId: string) {
+export function useMessageEncryption(user: AuthUser | null, viewId: string) {
   const uid = user?.uid;
-  const scope = uid ? `${uid}:${conversationId}` : "";
+  const scope = uid ? `${uid}:${viewId}` : "";
   const [access, setAccess] = useState<{ scope: string; status: E2EEStatus }>({ scope: "", status: "loading" });
   const status = !uid ? "unavailable" : access.scope === scope ? access.status : "loading";
+  const pinIsOptional = status === "standard" || status === "legacy-ready" ||
+    status === "needs-legacy-key" || status === "key-unavailable";
+  const canOpenMessages = pinIsOptional || status === "ready";
   const setStatus = useCallback((status: E2EEStatus) => setAccess({ scope, status }), [scope]);
   const [attemptsRemaining, setAttemptsRemaining] = useState<number>();
   const [legacyPasskey, setLegacyPasskey] = useState(false);
@@ -65,16 +69,21 @@ export function useMessageEncryption(user: AuthUser | null, conversationId: stri
         }
 
         const profile = await getUser(accountId);
-        const localKey = await ensureLocalE2EEKeyPair(accountId, { allowGenerate: false });
         if (sessionRef.current !== session) return;
         profileRef.current = profile;
+        if (!profile?.e2eePublicKey) {
+          setStatus("standard");
+          return;
+        }
+        const localKey = await ensureLocalE2EEKeyPair(accountId, { allowGenerate: false }).catch(() => null);
+        if (sessionRef.current !== session) return;
         const hasPasskey = Boolean(profile?.e2eePasskeyBackup);
         const hasCode = Boolean(profile?.e2eePrivateKeyBackup);
         setLegacyPasskey(hasPasskey);
         setLegacyCode(hasCode);
 
-        if (!profile?.e2eePublicKey || localKey?.publicKey === profile.e2eePublicKey) {
-          setStatus("needs-setup");
+        if (localKey?.publicKey === profile.e2eePublicKey) {
+          setStatus("legacy-ready");
         } else if (hasPasskey || hasCode) {
           setStatus("needs-legacy-key");
         } else {
@@ -93,20 +102,33 @@ export function useMessageEncryption(user: AuthUser | null, conversationId: stri
     };
   }, [uid, reloadKey, setStatus]);
 
+  const verifyAccess = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!uid || !session) return false;
+    const pinStatus = await getMessagePinStatus();
+    if (sessionRef.current !== session) return false;
+    if (pinStatus.status === "locked") {
+      clearMessagePinKeys(uid);
+      setAttemptsRemaining(0);
+      setStatus("locked");
+      return false;
+    }
+    if (pinStatus.status === "active" && !hasMessagePinKeys(uid)) {
+      setAttemptsRemaining(pinStatus.attemptsRemaining);
+      setStatus("needs-pin");
+      return false;
+    }
+    return true;
+  }, [uid, setStatus]);
+
   useEffect(() => {
-    if (!uid || status !== "ready") return;
-    let cancelled = false;
+    if (!canOpenMessages) return;
     let checking = false;
-    async function refresh(accountId: string) {
+    async function refresh() {
       if (checking || document.hidden) return;
       checking = true;
       try {
-        const pinStatus = await getMessagePinStatus();
-        if (!cancelled && pinStatus.status === "locked") {
-          clearMessagePinKeys(accountId);
-          setAttemptsRemaining(0);
-          setStatus("locked");
-        }
+        await verifyAccess();
       } catch {
         // Keep the already verified session while a status check is offline.
       } finally {
@@ -114,15 +136,13 @@ export function useMessageEncryption(user: AuthUser | null, conversationId: stri
       }
     }
 
-    const check = () => void refresh(uid);
-    const timer = window.setInterval(check, STATUS_CHECK_MS);
-    document.addEventListener("visibilitychange", check);
+    const timer = window.setInterval(refresh, STATUS_CHECK_MS);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      cancelled = true;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", check);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [uid, status, setStatus]);
+  }, [canOpenMessages, verifyAccess]);
 
   const createPin = useCallback(async (pin: string) => {
     const session = sessionRef.current;
@@ -244,10 +264,10 @@ export function useMessageEncryption(user: AuthUser | null, conversationId: stri
     } else {
       throw new Error("That backup is unavailable.");
     }
-    if (sessionRef.current === session) setStatus("needs-setup");
+    if (sessionRef.current === session) setStatus("legacy-ready");
   }, [uid, setStatus]);
 
   const retry = useCallback(() => setReloadKey((key) => key + 1), []);
 
-  return { status, attemptsRemaining, legacyPasskey, legacyCode, createPin, unlockPin, unlockLegacy, retry };
+  return { status, canOpenMessages, pinIsOptional, attemptsRemaining, legacyPasskey, legacyCode, verifyAccess, createPin, unlockPin, unlockLegacy, retry };
 }
