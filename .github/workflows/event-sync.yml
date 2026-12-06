@@ -6,6 +6,10 @@ on:
         description: Publish ready imported events after the scan
         type: boolean
         default: false
+      configure_cloud_reader:
+        description: Install the public-account credential in the production event worker
+        type: boolean
+        default: false
   schedule:
     - cron: "17 0,3,6,9,12,18,21 * * *"
     - cron: "17 15 * * *"
@@ -36,6 +40,14 @@ jobs:
           project_id: ${{ vars.EVENT_SYNC_PROJECT }}
           workload_identity_provider: ${{ vars.EVENT_SYNC_PROVIDER }}
           service_account: ${{ vars.EVENT_SYNC_ACCOUNT }}
+      - name: Configure the scheduled worker's account reader
+        if: ${{ inputs.configure_cloud_reader }}
+        env:
+          READER_TOKEN: ${{ secrets.EVENT_SOCIAL_APIFY_TOKEN }}
+          PROJECT_ID: ${{ vars.EVENT_SYNC_PROJECT }}
+        run: |
+          test -n "$READER_TOKEN"
+          printf '%s' "$READER_TOKEN" | gcloud secrets versions add EVENT_SOCIAL_APIFY_TOKEN --project="$PROJECT_ID" --data-file=- --quiet
       - id: gemini
         uses: google-github-actions/get-secretmanager-secrets@v3
         with:
