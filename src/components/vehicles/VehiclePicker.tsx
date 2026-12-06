@@ -63,7 +63,7 @@ function findOption(options: string[] | undefined, value: string) {
   return options?.find((name) => name.toLowerCase() === value.trim().toLowerCase());
 }
 
-const fieldClass = "min-h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-text-primary disabled:text-text-muted disabled:opacity-65";
+const fieldClass = "min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-text-primary disabled:text-text-muted disabled:opacity-65";
 const labelClass = "mb-1.5 block text-xs font-medium text-text-secondary";
 
 export function VehiclePicker({
@@ -126,10 +126,10 @@ export function VehiclePicker({
   );
 
   return (
-    <fieldset className="min-w-0 space-y-2">
+    <fieldset className="@container min-w-0 space-y-2">
       <legend className="sr-only">Vehicle details</legend>
-      <div className="grid grid-cols-2 gap-3 min-[540px]:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1.25fr)]">
-        <div className="col-span-2 min-[540px]:col-span-1">
+      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @xl:grid-cols-[minmax(10rem,0.8fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div className="min-w-0">
           <label htmlFor={`${fieldId}-year`} className={labelClass}>Year</label>
           <select
             id={`${fieldId}-year`}
@@ -175,7 +175,7 @@ export function VehiclePicker({
           </select>
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 @sm:col-span-2 @xl:col-span-1">
           <label htmlFor={`${fieldId}-model`} className={labelClass}>Model</label>
           <select
             id={`${fieldId}-model`}
