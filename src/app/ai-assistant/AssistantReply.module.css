@@ -1,0 +1,90 @@
+.reply {
+  overflow-wrap: anywhere;
+}
+
+.reply > * + *,
+.reply blockquote > * + *,
+.reply li > p + p {
+  margin-block-start: 0.75em;
+}
+
+.reply :is(h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.reply h2 {
+  font-size: 1.2em;
+}
+
+.reply h3 {
+  font-size: 1.1em;
+}
+
+.reply :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.reply ul {
+  list-style-type: disc;
+}
+
+.reply ol {
+  list-style-type: decimal;
+}
+
+.reply li + li,
+.reply li > :is(ul, ol) {
+  margin-block-start: 0.25em;
+}
+
+.reply a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.reply blockquote {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 0.85em;
+  color: var(--text-secondary);
+}
+
+.reply code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.9em;
+}
+
+.reply :not(pre) > code,
+.reply pre {
+  border-radius: 0.35rem;
+  background: var(--surface-hover);
+}
+
+.reply :not(pre) > code {
+  padding: 0.1em 0.35em;
+}
+
+.reply pre {
+  overflow-x: auto;
+  padding: 0.65rem 0.8rem;
+}
+
+.reply table {
+  min-width: 100%;
+  overflow-wrap: normal;
+}
+
+.reply :is(th, td) {
+  border: 1px solid var(--border-color);
+  padding: 0.4em 0.65em;
+}
+
+.reply th {
+  background: var(--surface-hover);
+  text-align: start;
+}
+
+.reply hr {
+  border-color: var(--border-color);
+}

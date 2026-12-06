@@ -14,6 +14,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { AssistantReply } from "./AssistantReply";
 
 const suggestedQuestions = [
   "What are the best mods for a beginner on a Miata?",
@@ -26,17 +27,34 @@ const suggestedQuestions = [
 
 const demoAnswers: Record<(typeof suggestedQuestions)[number], string> = {
   "What are the best mods for a beginner on a Miata?":
-    "Start with maintenance, good tires, and an alignment. Drive the car for a while before changing the suspension so you know what you want to improve.",
+    `1. Catch up on **maintenance**.
+2. Fit **good tires**.
+3. Get an **alignment**.
+
+Drive the car for a while before changing the suspension so you know what you want to improve.`,
   "How does a turbocharger work vs a supercharger?":
-    "Both compress air going into the engine. A turbo uses exhaust energy to spin its compressor, while most superchargers are driven by the engine and build boost more directly with engine speed.",
+    `Both compress air going into the engine.
+
+- A **turbocharger** uses exhaust energy to spin its compressor.
+- Most **superchargers** are driven by the engine and build boost more directly with engine speed.`,
   "What should I look for when buying a used JDM car?":
-    "Check maintenance records, rust, modifications, and parts availability. Get a pre-purchase inspection from a shop familiar with the model and verify the title before buying.",
+    "Check **maintenance records, rust, modifications, and parts availability**.\n\nGet a pre-purchase inspection from a shop familiar with the model and verify the title before buying.",
   "Recommend a fun daily driver under $30k":
-    "Consider a used Mazda MX-5 if you only need two seats, a Civic Si for four doors, or a GTI if you want a hatchback. Compare local prices and set aside part of your budget for maintenance.",
+    `- A used **Mazda MX-5** if you only need two seats.
+- **Civic Si** if you want four doors.
+- **GTI** if you want a hatchback.
+
+Compare local prices and set aside part of your budget for maintenance.`,
   "What's the difference between RWD, FWD, and AWD?":
-    "Front-wheel drive sends power to the front wheels. Rear-wheel drive sends it to the rear wheels. All-wheel drive can send power to both axles, although the way it distributes power varies by car.",
+    `- **Front-wheel drive (FWD)** sends power to the front wheels.
+- **Rear-wheel drive (RWD)** sends power to the rear wheels.
+- **All-wheel drive (AWD)** can send power to both axles. The way it distributes power varies by car.`,
   "How do I maintain my car's paint and clear coat?":
-    "Wash with car shampoo and clean microfiber, dry without dragging dirt over the paint, and use wax or a sealant for protection. Clean bird droppings and bug residue before they sit too long.",
+    `1. **Wash** with car shampoo and clean microfiber.
+2. **Dry** without dragging dirt over the paint.
+3. **Protect** the finish with wax or a sealant.
+
+Clean bird droppings and bug residue before they sit too long.`,
 };
 
 type Identification = {
@@ -73,7 +91,7 @@ export default function AIAssistantPage() {
     {
       role: "assistant",
       content:
-        "Hey there, gearhead! I'm your AI car assistant powered by Gemini. I can help you with car identification, modification advice, buying tips, maintenance questions, or just chat about cars. What's on your mind?",
+        "**Hey there, gearhead!** I'm your AI car assistant powered by Gemini.\n\nI can help you with car identification, modification advice, buying tips, maintenance questions, or just chat about cars. What's on your mind?",
       timestamp: new Date(),
     },
   ]);
@@ -195,15 +213,15 @@ export default function AIAssistantPage() {
       const result = data.result;
       const title = [result.year, result.make, result.model].filter(Boolean).join(" ");
       const details = [
-        result.color && `Color: ${result.color}`,
+        result.color && `**Color:** ${result.color}`,
         result.notes,
-        result.confidence != null && `Confidence: ${Math.round(result.confidence * 100)}%`,
+        result.confidence != null && `**Confidence:** ${Math.round(result.confidence * 100)}%`,
       ].filter(Boolean);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: `I think this is a ${title || "car I couldn't identify"}.${details.length ? `\n${details.join("\n")}` : ""}`,
+          content: `I think this is a **${title || "car I couldn't identify"}**.${details.length ? `\n\n${details.join("\n")}` : ""}`,
           timestamp: new Date(),
         },
       ]);
@@ -283,13 +301,17 @@ export default function AIAssistantPage() {
               )}
             </div>
             <div
-              className={`max-w-[80%] px-4 py-3 rounded-2xl text-[14px] leading-relaxed ${
+              className={`min-w-0 max-w-[80%] px-4 py-3 rounded-2xl text-[14px] leading-relaxed ${
                 message.role === "user"
                   ? "bg-primary text-white rounded-tr-md"
                   : "bg-surface shadow-subtle text-text-primary rounded-tl-md"
               }`}
             >
-              <div className="whitespace-pre-wrap">{message.content}</div>
+              {message.role === "assistant" ? (
+                <AssistantReply content={message.content} />
+              ) : (
+                <div className="whitespace-pre-wrap wrap-anywhere">{message.content}</div>
+              )}
             </div>
           </div>
         ))}
