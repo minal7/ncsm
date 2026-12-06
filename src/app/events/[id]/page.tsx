@@ -23,7 +23,7 @@ import {
   X,
   Loader2,
 } from "lucide-react";
-import { eventDate, eventDateRange, eventEnded, eventTime } from "@/lib/event-directory";
+import { eventDate, eventDateRange, eventEnded, eventTime, sourceUrl } from "@/lib/event-directory";
 import { EventSources } from "@/components/events/EventSources";
 
 const categoryLabels: Record<string, string> = {
@@ -180,6 +180,7 @@ export default function EventDetailPage() {
   }
 
   const unavailable = event.listingStatus === "withdrawn" || event.listingStatus === "cancelled";
+  const fullImage = event.image?.startsWith("/api/events/") ? event.image : sourceUrl(event.image);
   const isPast = eventEnded(event) || unavailable;
   const displayedAttendeeCount = useFirebase
     ? attendeesLoading
@@ -267,18 +268,20 @@ export default function EventDetailPage() {
         <ArrowLeft className="w-4 h-4" /> Back
       </button>
 
-      <div className="relative rounded-2xl overflow-hidden mb-6">
-        {event.image ? <img src={event.image} alt={event.title} className="w-full aspect-[4/3] sm:aspect-[16/7] object-cover" /> : <div className="h-48 bg-slate-700" />}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-        {event.image && <a href={event.image} target="_blank" rel="noopener noreferrer" className="absolute top-3 right-3 z-10 rounded-lg bg-black/65 px-3 py-2 text-xs font-semibold text-white">View full image</a>}
-        <div className="absolute bottom-4 left-4 right-4">
-          <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 text-white glass mb-2">
+      <div className="rounded-2xl overflow-hidden mb-6 border border-border bg-surface">
+        {event.image && <div className="relative bg-black/90">
+          <img src={event.image} alt={event.title} className="w-full h-64 sm:h-80 object-contain" />
+          {fullImage && <a href={fullImage} target="_blank" rel="noopener noreferrer" className="absolute top-3 right-3 rounded-lg bg-black/80 px-3 py-2 text-xs font-semibold text-white">View full image</a>}
+        </div>}
+        <div className="p-4 sm:p-6">
+          <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-primary/10 text-primary mb-2">
             {categoryLabels[event.category] || event.category}
           </span>
-          <h1 className="text-[28px] sm:text-3xl font-bold text-white drop-shadow-lg">{event.title}</h1>
-          <div className="flex items-center gap-3 mt-2 text-white/80 text-[13px]">
+          <h1 className="text-[28px] sm:text-3xl font-bold text-text-primary">{event.title}</h1>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2 text-text-secondary text-[13px]">
             <div className="flex items-center gap-1"><MapPin className="w-4 h-4" /> {event.location}</div>
-            <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {eventDate(event, { month: "short", day: "numeric", year: "numeric" })} · {eventTime(event)}</div>
+            <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {eventDate(event, { month: "short", day: "numeric", year: "numeric" })}</div>
+            <div className="flex items-center gap-1"><Clock className="w-4 h-4" /> {eventTime(event)}</div>
           </div>
         </div>
       </div>
