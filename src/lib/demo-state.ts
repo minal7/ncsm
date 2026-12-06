@@ -1,4 +1,4 @@
-import type { Car, Post, User } from "@/types";
+import type { Car, Comment, Post, User } from "@/types";
 
 export const DEMO_USER_ID = "1";
 const STORAGE_KEY = "ncsm:demo-state:v1";
@@ -6,6 +6,7 @@ const STORAGE_KEY = "ncsm:demo-state:v1";
 type DemoState = {
   posts?: Post[];
   cars?: Car[];
+  comments?: Record<string, Comment[]>;
   likedPosts?: string[];
   savedPosts?: string[];
   likedCars?: string[];
@@ -53,6 +54,28 @@ export function readDemoCars(): Car[] {
 
 export function writeDemoCars(cars: Car[]): void {
   writeState({ ...readState(), cars });
+}
+
+export function readDemoComments(collection: "posts" | "cars", itemId: string): Comment[] {
+  const comments = readState().comments?.[`${collection}/${itemId}`] ?? [];
+  return comments.map((comment) => ({ ...comment, createdAt: new Date(comment.createdAt) }));
+}
+
+export function addDemoComment(
+  collection: "posts" | "cars",
+  fields: Omit<Comment, "id" | "likes" | "createdAt">
+): Comment {
+  const comment = {
+    ...fields,
+    id: `local_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+    likes: 0,
+    createdAt: new Date(),
+  };
+  const state = readState();
+  const key = `${collection}/${comment.postId}`;
+  const previous = state.comments?.[key] ?? [];
+  writeState({ ...state, comments: { ...state.comments, [key]: [...previous, comment] } });
+  return comment;
 }
 
 function updateIds(field: "likedPosts" | "savedPosts" | "likedCars", id: string, active: boolean): void {

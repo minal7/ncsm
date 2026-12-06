@@ -276,20 +276,6 @@ function mapCar(value: Record<string, unknown>): Car {
 }
 
 function mapEvent(value: Record<string, unknown>): CarEvent {
-  const coordinates =
-    value.coordinates && typeof value.coordinates === "object"
-      ? {
-          lat:
-            typeof (value.coordinates as { lat?: unknown }).lat === "number"
-              ? Number((value.coordinates as { lat: number }).lat)
-              : 0,
-          lng:
-            typeof (value.coordinates as { lng?: unknown }).lng === "number"
-              ? Number((value.coordinates as { lng: number }).lng)
-              : 0,
-        }
-      : undefined;
-
   return {
     id: String(value.id || ""),
     title: String(value.title || ""),
@@ -299,7 +285,6 @@ function mapEvent(value: Record<string, unknown>): CarEvent {
     endDate: value.endDate ? toDate(value.endDate) : undefined,
     location: String(value.location || ""),
     address: String(value.address || ""),
-    coordinates,
     ...directoryFields(value),
     organizer: String(value.organizer || ""),
     attendees: typeof value.attendees === "number" ? value.attendees : 0,

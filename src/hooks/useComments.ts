@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import { subscribeComments, addComment, createNotification, getUser, subscribeUsers } from "@/lib/firestore";
 import { mockComments } from "@/lib/mock-data";
+import { addDemoComment, readDemoComments } from "@/lib/demo-state";
 import type { Comment, User as ProfileUser } from "@/types";
 import { useCars } from "@/hooks/useCars";
 
@@ -79,7 +80,7 @@ export function useComments(
   useEffect(() => {
     if (useFirebase) return;
     const timer = setTimeout(() => {
-      setComments(isDemoMode ? mockComments[postId] || [] : []);
+      setComments(isDemoMode ? [...(mockComments[postId] ?? []), ...readDemoComments("posts", postId)] : []);
       setLoading(false);
     }, 0);
     return () => clearTimeout(timer);
@@ -102,18 +103,16 @@ export function useComments(
 
       if (!useFirebase) {
         if (!isDemoMode) throw new Error("Sign in to comment.");
-        setComments((prev) => [...prev, {
-          id: `local_${Date.now()}`,
+        const newComment = addDemoComment("posts", {
           postId,
           authorId,
           authorName,
           authorPhoto,
           content,
-          likes: 0,
           replyTo,
           replyToName,
-          createdAt: new Date(),
-        }]);
+        });
+        setComments((prev) => [...prev, newComment]);
         return;
       }
 
