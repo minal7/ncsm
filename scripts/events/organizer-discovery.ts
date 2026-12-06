@@ -39,8 +39,8 @@ export function captionReferences(notes: string, fallback: Platform | undefined,
     }
     // Some Pages type their co-host usernames without the @ prefix in a byline.
     const byline = /^\s*(?:by:|hosted by|co-hosted by)\s*(.+)$/i.exec(line);
-    if (fallback && byline) for (const word of byline[1].split(/\s+(?:and|x)\s+|\s*[&,]\s*/i)) {
-      if (!/^[a-z][a-z0-9._]{4,29}$/.test(word) || !hosts.includes(norm(word))) continue;
+    if (fallback && byline) for (const word of byline[1].trim().split(/\s+(?:and|x)\s+|\s*[&,]\s*/i)) {
+      if (!/^[a-z][a-z0-9._]{4,29}$/i.test(word) || !hosts.includes(norm(word))) continue;
       const found = profile(fallback, word);
       if (found) refs.push({ ...found, role: "host" });
     }

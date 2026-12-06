@@ -14,9 +14,11 @@ describe("automatic Bay Area organizer discovery", () => {
     const refs = captionReferences("Hosted by @lepitclub\n#Repost @carcrew\nFacebook: https://www.facebook.com/EastBayClassic/posts/abc\nPhoto credit @camera\nclub@person.com #bayareacarmeets", "instagram", "Le Pit Club");
     expect(refs).toEqual([{ platform: "instagram", handle: "lepitclub", role: "host" }, { platform: "instagram", handle: "carcrew", role: "repost" },
       { platform: "facebook", handle: "eastbayclassic", role: "tag" }]);
-    expect(captionReferences("by: Peninsulamustangs and bayareasaturdayknights", "facebook", "Peninsulamustangs and bayareasaturdayknights"))
+    expect(captionReferences(" by: Peninsulamustangs and BayAreaSaturdayKnights  ", "facebook", "Peninsulamustangs and bayareasaturdayknights"))
       .toContainEqual({ platform: "facebook", handle: "bayareasaturdayknights", role: "host" });
     expect(linkedProfile("https://www.facebook.com/groups/123")).toBeUndefined();
+    expect(linkedProfile("https://www.facebook.com/l.php?u=https%3A%2F%2Fexample.org")).toBeUndefined();
+    expect(linkedProfile("https://www.facebook.com/profile.php?id=12345")).toEqual({ platform: "facebook", handle: "12345" });
     expect(linkedProfile("https://instagram.com.evil.example/somebody")).toBeUndefined();
     expect(linkedProfile("https://www.instagram.com/p/shortcode", true)).toBeUndefined();
     expect(printedProfiles([{ platform: "instagram", handle: "@crew.sf" }, { platform: "facebook", handle: "Name with spaces" }]))

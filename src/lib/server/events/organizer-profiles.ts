@@ -7,7 +7,7 @@ export function profile(platform: Platform, value: unknown): OrganizerProfile | 
   if (typeof value !== "string" || (platform !== "instagram" && platform !== "facebook")) return;
   const name = value.trim().replace(/^@/, "").toLowerCase();
   if (!(platform === "instagram" ? /^[a-z0-9_][a-z0-9._]{0,29}$/ : /^[a-z0-9][a-z0-9._-]{1,65}$/).test(name) ||
-      name.includes("..") || name.endsWith(".") || reserved.has(name)) return;
+      name.includes("..") || name.endsWith(".") || (platform === "facebook" && name.endsWith(".php")) || reserved.has(name)) return;
   return { platform, handle: name };
 }
 
