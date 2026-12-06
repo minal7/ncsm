@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
+import { VehiclePicker } from "@/components/vehicles/VehiclePicker";
 import { X, Upload, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 
 interface AddCarModalProps {
@@ -39,6 +40,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
   const [generatingDesc, setGeneratingDesc] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [vehicleValid, setVehicleValid] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { user } = useAuth();
   const userId = user?.uid || "anon";
@@ -66,6 +68,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
     setImageFiles([]);
     setImagePreviews([]);
     setSubmitError("");
+    setVehicleValid(false);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -126,6 +129,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
   };
 
   const handleSubmit = async () => {
+    if (!isStep1Valid || submitting || uploading) return;
     setSubmitting(true);
     setSubmitError("");
     try {
@@ -141,6 +145,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
       setImageFiles([]);
       setImagePreviews([]);
       setStep(1);
+      setVehicleValid(false);
       onClose();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to upload car photos.";
@@ -150,18 +155,30 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
     }
   };
 
-  const isStep1Valid = formData.make && formData.model && formData.year;
+  const isStep1Valid = Boolean(
+    vehicleValid &&
+      formData.make &&
+      formData.model &&
+      formData.year &&
+      formData.color.trim(),
+  );
   const isStep2Valid = formData.description;
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface shadow-float rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up" onClick={(e) => e.stopPropagation()}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-car-dialog-title"
+        className="bg-surface shadow-float rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-slide-up"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between p-5 border-b border-border">
           <div>
-            <h2 className="text-[17px] font-bold text-text-primary">Add a Car</h2>
+            <h2 id="add-car-dialog-title" className="text-[17px] font-bold text-text-primary">Add a Car</h2>
             <p className="text-[11px] text-text-muted">Step {step} of 3</p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close add car dialog" className="p-1 rounded-lg hover:bg-surface-hover transition-colors">
             <X className="w-5 h-5 text-text-muted" />
           </button>
         </div>
@@ -178,22 +195,24 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
           {step === 1 && (
             <>
               <h3 className="text-[13px] font-semibold text-text-primary">Basic Information</h3>
+              <VehiclePicker
+                value={{
+                  year: formData.year ? Number(formData.year) : undefined,
+                  make: formData.make,
+                  model: formData.model,
+                }}
+                onChange={({ year, make, model }) => setFormData((prev) => ({
+                  ...prev,
+                  year: year == null ? "" : String(year),
+                  make,
+                  model,
+                }))}
+                onValidityChange={setVehicleValid}
+              />
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] text-text-muted mb-1 block">Make *</label>
-                  <input type="text" value={formData.make} onChange={(e) => update("make", e.target.value)} placeholder="e.g. Toyota" className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                </div>
-                <div>
-                  <label className="text-[11px] text-text-muted mb-1 block">Model *</label>
-                  <input type="text" value={formData.model} onChange={(e) => update("model", e.target.value)} placeholder="e.g. Supra" className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                </div>
-                <div>
-                  <label className="text-[11px] text-text-muted mb-1 block">Year *</label>
-                  <input type="number" min="1885" max={new Date().getFullYear() + 2} value={formData.year} onChange={(e) => update("year", e.target.value)} placeholder="e.g. 1994" className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                </div>
-                <div>
-                  <label className="text-[11px] text-text-muted mb-1 block">Color</label>
-                  <input type="text" value={formData.color} onChange={(e) => update("color", e.target.value)} placeholder="e.g. Red" className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                <div className="col-span-2">
+                  <label htmlFor="add-car-color" className="text-[11px] text-text-muted mb-1 block">Color *</label>
+                  <input id="add-car-color" type="text" value={formData.color} onChange={(e) => update("color", e.target.value)} placeholder="e.g. Red" required className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
                 </div>
               </div>
               <div>
@@ -204,14 +223,14 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
                     {imagePreviews.map((src, i) => (
                       <div key={i} className="relative group">
                         <img src={src} alt={`Car ${i + 1}`} className="w-20 h-20 rounded-xl object-cover shadow-subtle" />
-                        <button onClick={() => removeImage(i)}
+                        <button type="button" onClick={() => removeImage(i)} aria-label={`Remove car photo ${i + 1}`}
                           className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-danger text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                           <X className="w-3 h-3" />
                         </button>
                       </div>
                     ))}
                     {imagePreviews.length < 6 && (
-                      <button onClick={() => fileInputRef.current?.click()} className="w-20 h-20 rounded-xl border-2 border-dashed border-border flex items-center justify-center hover:border-primary/50 transition-colors">
+                      <button type="button" onClick={() => fileInputRef.current?.click()} aria-label="Add another car photo" className="w-20 h-20 rounded-xl border-2 border-dashed border-border flex items-center justify-center hover:border-primary/50 transition-colors">
                         <Plus className="w-5 h-5 text-text-muted" />
                       </button>
                     )}
@@ -231,8 +250,8 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
             <>
               <h3 className="text-[13px] font-semibold text-text-primary">Specs & Description</h3>
               <div>
-                <label className="text-[11px] text-text-muted mb-1 block">Description *</label>
-                <textarea value={formData.description} onChange={(e) => update("description", e.target.value)} placeholder="Tell the community about your car..." className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none" rows={3} />
+                <label htmlFor="add-car-description" className="text-[11px] text-text-muted mb-1 block">Description *</label>
+                <textarea id="add-car-description" value={formData.description} onChange={(e) => update("description", e.target.value)} placeholder="Tell the community about your car..." className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none" rows={3} />
                 <button onClick={generateDescription} disabled={generatingDesc || !formData.make || !formData.model}
                   className="flex items-center gap-1.5 mt-1 text-[11px] text-secondary hover:text-secondary/80 transition-colors disabled:opacity-40">
                   {generatingDesc ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
@@ -283,7 +302,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
               <p className="text-[11px] text-text-muted">List any mods on your car (optional)</p>
               <div className="flex gap-2">
                 <input type="text" value={newMod} onChange={(e) => setNewMod(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addMod()} placeholder="e.g. Cold air intake" className="flex-1 bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                <button onClick={addMod} disabled={!newMod.trim()} className="p-2.5 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all">
+                  <button type="button" onClick={addMod} aria-label="Add modification" disabled={!newMod.trim()} className="p-2.5 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all">
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
@@ -292,7 +311,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
                   {formData.mods.map((mod, i) => (
                     <span key={i} className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 text-primary text-[13px] rounded-full font-medium">
                       {mod}
-                      <button onClick={() => removeMod(i)} className="hover:text-danger transition-colors"><Trash2 className="w-3 h-3" /></button>
+                      <button type="button" onClick={() => removeMod(i)} aria-label={`Remove ${mod}`} className="hover:text-danger transition-colors"><Trash2 className="w-3 h-3" /></button>
                     </span>
                   ))}
                 </div>

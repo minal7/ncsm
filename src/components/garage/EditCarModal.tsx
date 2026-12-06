@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Car } from "@/types";
+import { VehiclePicker } from "@/components/vehicles/VehiclePicker";
 import { X, Plus, Trash2, Loader2 } from "lucide-react";
 
 export interface EditCarData {
@@ -52,12 +53,15 @@ export function EditCarModal({
 }: EditCarModalProps) {
   const [formData, setFormData] = useState<EditCarData>(() => toEditForm(car));
   const [newMod, setNewMod] = useState("");
+  const [vehicleValid, setVehicleValid] = useState(false);
+  const [formCarId, setFormCarId] = useState(car.id);
 
   useEffect(() => {
     if (!isOpen) return;
     const timeoutId = setTimeout(() => {
       setFormData(toEditForm(car));
       setNewMod("");
+      setFormCarId(car.id);
     }, 0);
     return () => clearTimeout(timeoutId);
   }, [car, isOpen]);
@@ -83,6 +87,8 @@ export function EditCarModal({
   };
 
   const isValid =
+    formCarId === car.id &&
+    vehicleValid &&
     !!formData.make.trim() &&
     !!formData.model.trim() &&
     !!formData.year.trim() &&
@@ -97,18 +103,23 @@ export function EditCarModal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-car-dialog-title"
         className="bg-surface shadow-float rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto animate-slide-up"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between p-5 border-b border-border">
           <div>
-            <h2 className="text-[17px] font-bold text-text-primary">Edit Car</h2>
+            <h2 id="edit-car-dialog-title" className="text-[17px] font-bold text-text-primary">Edit Car</h2>
             <p className="text-[11px] text-text-muted">
               {car.year} {car.make} {car.model}
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close edit car dialog"
             disabled={saving}
             className="p-1 rounded-lg hover:bg-surface-hover transition-colors disabled:opacity-40"
           >
@@ -117,37 +128,26 @@ export function EditCarModal({
         </div>
 
         <div className="p-5 space-y-4">
+          <VehiclePicker
+            value={{
+              year: formData.year ? Number(formData.year) : undefined,
+              make: formData.make,
+              model: formData.model,
+            }}
+            existingValue={{ year: car.year, make: car.make, model: car.model }}
+            onChange={({ year, make, model }) => setFormData((prev) => ({
+              ...prev,
+              year: year == null ? "" : String(year),
+              make,
+              model,
+            }))}
+            onValidityChange={setVehicleValid}
+          />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[11px] text-text-muted mb-1 block">Make *</label>
+            <div className="col-span-2">
+              <label htmlFor="edit-car-color" className="text-[11px] text-text-muted mb-1 block">Color *</label>
               <input
-                type="text"
-                value={formData.make}
-                onChange={(e) => update("make", e.target.value)}
-                className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] text-text-muted mb-1 block">Model *</label>
-              <input
-                type="text"
-                value={formData.model}
-                onChange={(e) => update("model", e.target.value)}
-                className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] text-text-muted mb-1 block">Year *</label>
-              <input
-                type="number"
-                value={formData.year}
-                onChange={(e) => update("year", e.target.value)}
-                className="w-full bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] text-text-muted mb-1 block">Color *</label>
-              <input
+                id="edit-car-color"
                 type="text"
                 value={formData.color}
                 onChange={(e) => update("color", e.target.value)}
@@ -157,8 +157,9 @@ export function EditCarModal({
           </div>
 
           <div>
-            <label className="text-[11px] text-text-muted mb-1 block">Description *</label>
+            <label htmlFor="edit-car-description" className="text-[11px] text-text-muted mb-1 block">Description *</label>
             <textarea
+              id="edit-car-description"
               value={formData.description}
               onChange={(e) => update("description", e.target.value)}
               rows={4}
@@ -227,7 +228,9 @@ export function EditCarModal({
                 className="flex-1 bg-surface-hover border-none rounded-xl px-3 py-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
               <button
+                type="button"
                 onClick={addMod}
+                aria-label="Add modification"
                 disabled={!newMod.trim()}
                 className="p-2.5 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all"
               >
@@ -243,7 +246,9 @@ export function EditCarModal({
                   >
                     {mod}
                     <button
+                      type="button"
                       onClick={() => removeMod(index)}
+                      aria-label={`Remove ${mod}`}
                       className="hover:text-danger transition-colors"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -264,7 +269,9 @@ export function EditCarModal({
             Cancel
           </button>
           <button
-            onClick={() => onSave(formData)}
+            onClick={() => {
+              if (isValid && !saving) void onSave(formData);
+            }}
             disabled={!isValid || saving}
             className="flex-1 py-2.5 bg-primary text-white rounded-full text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors flex items-center justify-center gap-2"
           >

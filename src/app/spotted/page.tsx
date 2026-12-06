@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
@@ -10,7 +10,7 @@ import { mockSpots } from "@/lib/mock-data";
 import { DiscoveryPreview } from "@/components/home/DiscoveryPreview";
 import { PageHeading } from "@/components/layout/PageHeading";
 import { SpottedMap } from "@/components/spotted/SpottedMap";
-import { VehiclePicker } from "@/components/spotted/VehiclePicker";
+import { VehiclePicker, type VehicleSelection } from "@/components/vehicles/VehiclePicker";
 import type { Spot } from "@/types";
 import {
   Camera,
@@ -26,7 +26,7 @@ import {
 type Identification = {
   make: string;
   model: string;
-  year?: number;
+  year?: number | null;
   color?: string;
   notes?: string;
   confidence?: number;
@@ -207,20 +207,15 @@ export default function SpottedPage() {
     });
   };
 
-  const updateVehicleMake = useCallback((value: string) => {
+  const updateVehicleSelection = (value: VehicleSelection) => {
     setVehicleSelectionValid(false);
-    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), make: value }));
-  }, []);
-
-  const updateVehicleModel = useCallback((value: string) => {
-    setVehicleSelectionValid(false);
-    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), model: value }));
-  }, []);
-
-  const updateVehicleYear = useCallback((value: number | undefined) => {
-    setVehicleSelectionValid(false);
-    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), year: value }));
-  }, []);
+    setIdentification((prev) => ({
+      ...(prev || { make: "", model: "" }),
+      make: value.make,
+      model: value.model,
+      year: value.year,
+    }));
+  };
 
   const canSubmit =
     !!user &&
@@ -249,7 +244,7 @@ export default function SpottedPage() {
         images: imageUrls,
         make: identification.make.trim(),
         model: identification.model.trim(),
-        year: identification.year,
+        year: identification.year ?? undefined,
         color: identification.color?.trim() || undefined,
         notes: identification.notes?.trim() || undefined,
         confidence: identification.confidence,
@@ -384,13 +379,14 @@ export default function SpottedPage() {
           {/* Right: details */}
           <div className="space-y-3">
             <VehiclePicker
-              make={identification?.make ?? ""}
-              model={identification?.model ?? ""}
-              year={identification?.year}
-              onMakeChange={updateVehicleMake}
-              onModelChange={updateVehicleModel}
-              onYearChange={updateVehicleYear}
+              value={{
+                year: identification?.year,
+                make: identification?.make ?? "",
+                model: identification?.model ?? "",
+              }}
+              onChange={updateVehicleSelection}
               onValidityChange={setVehicleSelectionValid}
+              allowUnknownYear
             />
 
             <div>
