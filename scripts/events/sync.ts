@@ -13,6 +13,7 @@ import { peninsulaFeed, readPeninsula } from "./peninsula";
 import { atomSource, discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
 import { importPublicAccounts, type Platform } from "./account-posts";
 import { reconcilePublicVenues } from "./venue-conflicts";
+import { publishReadyEvents } from "./publish";
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -206,7 +207,9 @@ async function main() {
   }
   const expired = store ? await expireTips(store, now) : 0;
   const reconciledVenueReports = store && (!group || group === "social" || group.startsWith("public-")) ? await reconcilePublicVenues(store) : 0;
-  const summary = { parsed, parserRetries, expired, reconciledVenueReports, region, sources: jobs.length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
+  const publication = store && process.env.EVENT_PUBLISH_READY === "true" ? await publishReadyEvents(store, region) : null;
+  failed += publication?.failures || 0;
+  const summary = { parsed, parserRetries, expired, reconciledVenueReports, publication, region, sources: jobs.length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
     unchanged, withdrawn, tips, skipped, socialPosts };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });

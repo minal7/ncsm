@@ -2,7 +2,7 @@
 
 The importer checks organizer calendars, venue pages, flyers and connected social accounts. A signed-in member can also open **Events → Share a meet**, choose or paste a screenshot, and tap **Send to NCSM**. The screenshot alone is enough. NCSM uses its existing Gemini service to fill the title, organizer, venue, local date and time, category and description.
 
-An event admin opens **Events → Review submissions**, compares the draft with the flyer or source, and clicks **Approve and publish**. Matching reports appear together and can be approved in one click with both sources credited. Approved events appear at `/events`, where members can RSVP and show cars from their garage. Uploaded screenshots stay in the admin inbox. The public listing links to the original announcement when available.
+The daily publisher posts ready Bay Area imports to `/events` at 15:17 UTC, with matching reports credited on one listing. Members can RSVP and show cars from their garage. An event admin can also publish a ready draft early through **Events → Review submissions**. Community submissions go through admin review. Uploaded screenshots stay in the admin inbox.
 
 ## What gets collected
 
@@ -36,7 +36,7 @@ When running the worker outside GitHub, the PDF reader uses macOS `sips` or Linu
 1. Release the app and the indexes in `firestore.indexes.json` to the intended Firebase project. The web app uses its existing App Hosting `GEMINI_API_KEY` secret. Approvals and original uploads require a Firebase ID token with the `eventAdmin` or `admin` custom claim.
 2. Put the **Import car events** workflow on the repository’s default branch. Configure GitHub Actions variables `EVENT_SYNC_PROJECT` (Firebase project ID), `EVENT_SYNC_PROVIDER` (full workload identity provider resource) and `EVENT_SYNC_ACCOUNT` (service account email). Allow the repository’s workflow to impersonate that account. It needs Firestore read/write access and Secret Manager access to the project’s existing `GEMINI_API_KEY` secret. [Google’s GitHub authentication setup](https://github.com/google-github-actions/auth), [Secret Manager action](https://github.com/google-github-actions/get-secretmanager-secrets)
 3. Public flyer feeds, organizer galleries and social link discovery run automatically. Configure the account reader below for organizers who post solely on Instagram or Facebook.
-4. Run **Actions → Import car events → Run workflow** once and open `/events/review` as the event admin. GitHub schedules subsequent imports every three hours.
+4. GitHub schedules intake every three hours. The 15:17 UTC run also publishes ready imports. To publish immediately, run **Actions → Import car events → Run workflow** with **Publish ready imported events after the scan** enabled. Each run records its publication totals in `eventSyncRuns`.
 
 For a new event admin, run this once from a trusted shell with Firebase Admin credentials for the selected project. Use the administrator’s existing Firebase Auth UID. Refresh the sign-in session afterward to pick up the claim.
 

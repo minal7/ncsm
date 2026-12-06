@@ -1,8 +1,14 @@
 name: Import car events
 on:
   workflow_dispatch:
+    inputs:
+      publish_ready:
+        description: Publish ready imported events after the scan
+        type: boolean
+        default: false
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 0,3,6,9,12,18,21 * * *"
+    - cron: "17 15 * * *"
 
 concurrency:
   group: ncsm-event-import
@@ -38,6 +44,7 @@ jobs:
         env:
           GOOGLE_CLOUD_PROJECT: ${{ vars.EVENT_SYNC_PROJECT }}
           NCSM_EVENT_REGION: ${{ vars.NCSM_EVENT_REGION || 'bay-area' }}
+          EVENT_PUBLISH_READY: ${{ (github.event_name == 'schedule' && github.event.schedule == '17 15 * * *') || (github.event_name == 'workflow_dispatch' && inputs.publish_ready) }}
           GEMINI_API_KEY: ${{ steps.gemini.outputs.parser }}
           EVENT_IG_DISCOVERY_USER_ID: ${{ vars.EVENT_IG_DISCOVERY_USER_ID }}
           EVENT_IG_DISCOVERY_TOKEN: ${{ secrets.EVENT_IG_DISCOVERY_TOKEN }}
