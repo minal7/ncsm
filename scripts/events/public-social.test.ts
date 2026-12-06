@@ -71,6 +71,9 @@ describe("public organizer intake", () => {
     const facebook = accountResults("facebook", [empty, post], now);
     expect(facebook).toMatchObject({ emptyResults: 1, failedResults: 0, accountsWithoutPublicPosts: ["carssanmateo"] });
     expect(facebook.posts.map(item => item.url)).toEqual([post.url]);
+    const unavailable = { error: "not_available", url: "https://www.facebook.com/carssanmateo/" };
+    expect(accountResults("facebook", [unavailable], now)).toMatchObject({ emptyResults: 0, failedResults: 0 });
+    expect(accountResults("facebook", [{ ...unavailable, url: "https://www.instagram.com/carssanmateo/" }], now).failedResults).toBe(1);
     const instagram = accountResults("instagram", [
       { ...empty, inputUrl: "https://www.instagram.com/SFRSCCA" },
       { ...empty, inputUrl: "https://example.org/sfrscca" }, { error: "upstream_failure" },
