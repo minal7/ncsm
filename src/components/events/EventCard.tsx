@@ -23,17 +23,19 @@ interface EventCardProps {
 }
 
 const categoryColors: Record<string, string> = {
-  "car-show": "bg-secondary/10 text-secondary",
-  "cars-and-coffee": "bg-warning/10 text-warning",
-  "track-day": "bg-danger/10 text-danger",
-  cruise: "bg-primary/10 text-primary",
-  auction: "bg-success/10 text-success",
-  "swap-meet": "bg-warning/10 text-warning",
-  drift: "bg-accent/10 text-accent",
-  "drag-race": "bg-danger/10 text-danger",
-  rally: "bg-success/10 text-success",
-  meetup: "bg-secondary/10 text-secondary",
+  "car-show": "bg-secondary",
+  "cars-and-coffee": "bg-warning",
+  "track-day": "bg-danger",
+  cruise: "bg-primary",
+  auction: "bg-success",
+  "swap-meet": "bg-warning",
+  drift: "bg-accent",
+  "drag-race": "bg-danger",
+  rally: "bg-success",
+  meetup: "bg-secondary",
 };
+
+const fallbackImage = "/redesign/events.webp";
 
 const categoryLabels: Record<string, string> = {
   "car-show": "Car Show",
@@ -124,34 +126,18 @@ export function EventCard({ event }: EventCardProps) {
     setRsvpSaving(true);
     setRsvpError("");
     try {
+      const nextAttending = !attending;
       if (useFirebase && user) {
-        if (attending) {
-          await rsvpEvent(event.id, user.uid, {
-            status: "not-going",
-            guestCount: 0,
-            carsToDisplay: [],
-            userName: user.displayName || "User",
-            userPhoto: user.photoURL || "",
-          });
-          setAttending(false);
-          setAttendeeCount((c) => Math.max(0, c - 1));
-        } else {
-          await rsvpEvent(event.id, user.uid, {
-            status: "going",
-            guestCount: 0,
-            carsToDisplay: [],
-            userName: user.displayName || "User",
-            userPhoto: user.photoURL || "",
-          });
-          setAttending(true);
-          setAttendeeCount((c) => c + 1);
-        }
-      } else {
-        setAttending((prev) => {
-          setAttendeeCount((count) => (prev ? Math.max(0, count - 1) : count + 1));
-          return !prev;
+        await rsvpEvent(event.id, user.uid, {
+          status: nextAttending ? "going" : "not-going",
+          guestCount: 0,
+          carsToDisplay: [],
+          userName: user.displayName || "User",
+          userPhoto: user.photoURL || "",
         });
       }
+      setAttending(nextAttending);
+      setAttendeeCount((count) => Math.max(0, count + (nextAttending ? 1 : -1)));
     } catch {
       setRsvpError("Could not update your RSVP. Please try again.");
     } finally {
@@ -160,89 +146,90 @@ export function EventCard({ event }: EventCardProps) {
   };
 
   return (
-      <article className="bg-surface rounded-2xl shadow-subtle overflow-hidden card-hover animate-fade-in">
-        <Link href={`/events/${event.id}`} className="relative block bg-slate-700">
-          {event.image ? <img
-            src={event.image}
-            alt={event.title}
-            className="w-full aspect-[16/9] object-cover"
-          /> : <div className="h-44" />}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-
-          <div className="absolute top-3 left-3">
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold glass ${
-                categoryColors[event.category] || "bg-surface-hover/80 text-text-muted"
-              }`}
-            >
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-subtle card-hover animate-fade-in">
+      <Link
+        href={`/events/${event.id}`}
+        aria-labelledby={`event-title-${event.id}`}
+        className="group block focus-visible:-outline-offset-2!"
+      >
+        <img
+          src={event.image || fallbackImage}
+          alt=""
+          loading="lazy"
+          onError={({ currentTarget }) => {
+            if (currentTarget.getAttribute("src") !== fallbackImage) currentTarget.src = fallbackImage;
+          }}
+          className="aspect-video w-full bg-surface-hover object-contain"
+        />
+        <div className="flex items-start justify-between gap-3 px-4 pt-4">
+          <div className="min-w-0">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary">
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${categoryColors[event.category] || "bg-text-muted"}`} />
               {categoryLabels[event.category] || event.category}
             </span>
-          </div>
-
-          <div className="absolute top-3 right-3 bg-white/90 dark:bg-black/70 glass rounded-xl px-3 py-1.5 text-center min-w-[48px]">
-            <div className="text-[10px] font-bold text-primary uppercase tracking-wide">
-              {eventDate(event, { month: "short" })}
-            </div>
-            <div className="text-[17px] font-bold text-text-primary leading-tight">
-              {eventDate(event, { day: "2-digit" })}
-            </div>
-          </div>
-
-          <div className="absolute bottom-3 left-4 right-4">
-            <h3 className="text-white font-semibold text-[17px] tracking-tight drop-shadow-lg">
+            <h3 id={`event-title-${event.id}`} className="mt-1 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-text-primary group-hover:underline group-focus-visible:underline">
               {event.title}
             </h3>
-            <div className="flex items-center gap-1 mt-1">
-              <MapPin className="w-3 h-3 text-white/70" />
-              <span className="text-white/70 text-[11px]">{event.location}</span>
-            </div>
+            {event.location && (
+              <p className="mt-1 flex items-start gap-1 text-xs leading-5 text-text-secondary">
+                <MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <span className="wrap-anywhere">{event.location}</span>
+              </p>
+            )}
           </div>
-        </Link>
+          <time dateTime={event.date.toISOString()} className="flex min-w-12 shrink-0 flex-col items-center rounded-xl bg-surface-hover px-2 py-1.5">
+            <span className="text-[10px] font-bold tracking-wide text-primary uppercase">
+              {eventDate(event, { month: "short" })}
+            </span>
+            <span className="text-xl leading-tight font-bold text-text-primary">
+              {eventDate(event, { day: "2-digit" })}
+            </span>
+          </time>
+        </div>
+      </Link>
 
-        <div className="p-4 space-y-3">
-          <EventSources sources={event.sources} />
-          <p className="text-[13px] text-text-secondary leading-relaxed line-clamp-2">
-            {event.description}
-          </p>
-
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
-              <Clock className="w-3.5 h-3.5" />
-              {eventTime(event)}
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
-              <Users className="w-3.5 h-3.5" />
-              {attendeeCount.toLocaleString()} attending
-            </div>
-          </div>
-
-          {spotsLeft !== null && spotsLeft < 50 && spotsLeft > 0 && (
-            <div className="text-[11px] font-medium text-warning">
-              Only {spotsLeft} spots left
-            </div>
-          )}
-
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        {event.description.trim() && (
+          <p className="line-clamp-2 text-[13px] leading-relaxed wrap-anywhere text-text-secondary">{event.description}</p>
+        )}
+        {event.tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {event.tags.slice(0, 4).map((tag) => (
-              <span
-                key={tag}
-                className="px-2 py-0.5 bg-surface-hover text-text-muted text-[11px] rounded-full"
-              >
+              <span key={tag} className="max-w-full rounded-full bg-surface-hover px-2 py-0.5 text-[11px] wrap-anywhere text-text-muted">
                 #{tag}
               </span>
             ))}
           </div>
+        )}
 
+        <div className="mt-auto flex flex-col gap-3">
+          <EventSources sources={event.sources} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs text-text-secondary">
+            <span className="flex items-center gap-1.5">
+              <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+              {eventTime(event)}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Users aria-hidden="true" className="size-3.5 shrink-0" />
+              {attendeeCount.toLocaleString()} attending
+            </span>
+            {spotsLeft !== null && spotsLeft < 50 && spotsLeft > 0 && (
+              <span className="font-medium">Only {spotsLeft} spots left</span>
+            )}
+          </div>
+          {rsvpError && <p role="alert" className="text-xs text-danger">{rsvpError}</p>}
           <button
+            type="button"
             onClick={handleAttend}
             disabled={isPast || !rsvpResolved || rsvpSaving}
-            className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-300 ${
+            aria-pressed={guest || isPast ? undefined : attending}
+            className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
               isPast
                 ? "bg-surface-hover text-text-muted cursor-not-allowed"
                 : !rsvpResolved || rsvpSaving
                 ? "bg-surface-hover text-text-muted cursor-wait"
                 : attending
-                ? "bg-success/10 text-success hover:bg-success/15"
+                ? "bg-success/10 text-text-primary hover:bg-success/15"
                 : "bg-primary text-white hover:bg-primary-hover"
             }`}
           >
@@ -251,7 +238,7 @@ export function EventCard({ event }: EventCardProps) {
             ) : !rsvpResolved || rsvpSaving ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Checking RSVP...
+                {rsvpSaving ? "Saving RSVP…" : "Checking RSVP…"}
               </>
             ) : attending ? (
               <>
@@ -265,12 +252,8 @@ export function EventCard({ event }: EventCardProps) {
               </>
             )}
           </button>
-          {rsvpError && (
-            <p role="alert" className="text-[11px] text-danger mt-1">
-              {rsvpError}
-            </p>
-          )}
         </div>
-      </article>
+      </div>
+    </article>
   );
 }

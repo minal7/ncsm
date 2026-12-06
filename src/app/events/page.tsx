@@ -129,7 +129,7 @@ export default function EventsPage() {
   }
 
   return (
-    <div>
+    <div className="@container">
       {heading}
       {!loading && attendingEvents.length > 0 && (
         <div className="mb-8 bg-surface rounded-2xl p-5 shadow-subtle">
@@ -248,7 +248,7 @@ export default function EventsPage() {
           <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       ) : filteredEvents.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-2">
           {filteredEvents.slice(0, visibleCount).map((event) => (
             <EventCard key={event.id} event={event} />
           ))}
