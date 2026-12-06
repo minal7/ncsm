@@ -1,0 +1,25 @@
+{
+  "serviceAccount": "projects/ncsm-8745d/serviceAccounts/ncsm-events-sync@ncsm-8745d.iam.gserviceaccount.com",
+  "timeout": "2400s",
+  "tags": ["ncsm-event-intake"],
+  "options": { "logging": "CLOUD_LOGGING_ONLY" },
+  "steps": [
+    {
+      "name": "gcr.io/cloud-builders/git",
+      "args": ["clone", "--quiet", "--depth=1", "--branch", "main", "--single-branch", "https://github.com/minal7/ncsm.git", "."]
+    },
+    {
+      "name": "node:22-bookworm",
+      "entrypoint": "bash",
+      "args": ["scripts/events/cloud-sync.sh"],
+      "env": ["GOOGLE_CLOUD_PROJECT=$PROJECT_ID", "EVENT_BUILD_ID=$BUILD_ID", "EVENT_PUBLISH_READY=due"],
+      "secretEnv": ["GEMINI_API_KEY", "EVENT_SOCIAL_APIFY_TOKEN"]
+    }
+  ],
+  "availableSecrets": {
+    "secretManager": [
+      { "versionName": "projects/ncsm-8745d/secrets/GEMINI_API_KEY/versions/latest", "env": "GEMINI_API_KEY" },
+      { "versionName": "projects/ncsm-8745d/secrets/EVENT_SOCIAL_APIFY_TOKEN/versions/latest", "env": "EVENT_SOCIAL_APIFY_TOKEN" }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { canonicalTipUrl } from "../../src/lib/server/events/tips";
-import { prepareFlyer } from "../../src/lib/server/events/flyers";
+import { downloadFlyer } from "../../src/lib/server/events/flyers";
 import { readFeed, type Reader } from "./feeds";
 
 type Account = { platform: "instagram" | "facebook"; id: string; name: string; token: string; username?: string; hashtag?: string; tagged?: boolean; facebookLogin?: boolean };
@@ -152,14 +152,5 @@ export async function readMeta(account: Account, now: Date, read: Reader = readF
 export async function readSourceImage(raw: string, organizerHost?: string) {
   const url = new URL(raw);
   if (url.protocol !== "https:" || !(organizerHost ? url.hostname === organizerHost : /(^|\.)(fbcdn\.net|cdninstagram\.com|facebook\.com|fbsbx\.com|instagram\.com)$/.test(url.hostname))) throw new Error("Unexpected flyer media host");
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) });
-  if (!response.ok || !response.body) throw new Error("Flyer download failed");
-  let bytes = 0;
-  const chunks = [];
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    bytes += chunk.length;
-    if (bytes > 8_000_000) throw new Error("Flyer exceeds 8 MB");
-    chunks.push(chunk);
-  }
-  return prepareFlyer(Buffer.concat(chunks));
+  return downloadFlyer(url);
 }

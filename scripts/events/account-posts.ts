@@ -4,9 +4,10 @@ import { candidateHandles, rotatingHashtags, seedAccounts } from "./organizer-di
 import { socialPermalink, type FlyerPost } from "./public-social";
 
 export type { Platform } from "../../src/lib/server/events/organizer-profiles";
-export type Channel = Platform | "instagram-discovery";
-const actorNames = { instagram: "apify~instagram-post-scraper", facebook: "apify~facebook-posts-scraper", "instagram-discovery": "apify~instagram-scraper" };
-const caps = { instagram: 0.05, facebook: 0.07, "instagram-discovery": 0.02 };
+export type Channel = Platform | "instagram-discovery" | "facebook-discovery";
+const actorNames = { instagram: "apify~instagram-post-scraper", facebook: "apify~facebook-posts-scraper", "instagram-discovery": "apify~instagram-scraper", "facebook-discovery": "apify~facebook-posts-scraper" };
+const caps = { instagram: 0.05, facebook: 0.07, "instagram-discovery": 0.02, "facebook-discovery": 0.03 };
+const platformFor = (channel: Channel): Platform => channel.startsWith("instagram") ? "instagram" : "facebook";
 const api = "https://api.apify.com/v2/";
 const terminal = new Set(["FAILED", "TIMED-OUT", "ABORTED"]);
 const day = 86_400_000;
@@ -107,7 +108,7 @@ async function request(path: string, token: string, init?: RequestInit) {
 type ScanPlan = { accounts: string[]; hashtags: string[]; input: Record<string, unknown>; maxItems: number; maxChargeUsd: number };
 export function scanPlan(channel: Channel, accounts: string[], hashtags: string[], now: Date, legacy = false): ScanPlan {
   const since = new Date(now.getTime() - 14 * day).toISOString().slice(0, 10);
-  const limit = legacy || (channel !== "instagram-discovery" && accounts.length <= seedAccounts(channel).length) ? 3 : 2;
+  const limit = legacy || ((channel === "instagram" || channel === "facebook") && accounts.length <= seedAccounts(channel).length) ? 3 : 2;
   const common = { resultsLimit: limit, onlyPostsNewerThan: since };
   let input: Record<string, unknown>;
   if (channel === "instagram-discovery") {
@@ -123,6 +124,18 @@ export function scanPlan(channel: Channel, accounts: string[], hashtags: string[
 }
 
 async function planForDay(db: Firestore, channel: Channel, now: Date, tags: string[]) {
+  if (channel === "facebook-discovery") {
+    const date = now.toISOString().slice(0, 10);
+    const daily = await db.getAll(...["facebook", "instagram", "instagram-discovery"].map(c => db.collection("eventSocialRuns").doc(date + "-" + c)));
+    if (daily.some(d => !d.get("complete") || !Number.isFinite(d.get("actualChargeUsd")) || d.get("actualChargeUsd") < 0)) return;
+    // Spend only settled, unused credit from all three completed runs, once per UTC date.
+    const available = Math.floor((0.14 - daily.reduce((total, d) => total + d.get("actualChargeUsd"), 0) + 1e-9) * 1000) / 1000;
+    if (available < 0.015) return;
+    const accounts = await candidateHandles(db, "facebook", now, 2, daily[0].get("plan.accounts") || seedAccounts("facebook"), true);
+    if (!accounts.length) return;
+    const plan = scanPlan(channel, accounts, [], now);
+    return { ...plan, maxChargeUsd: Math.min(available, plan.maxChargeUsd) };
+  }
   if (channel === "instagram-discovery") {
     const main = await db.collection("eventSocialRuns").doc(now.toISOString().slice(0, 10) + "-instagram").get();
     // Existing pilot reservations predate the split budget. Only use the remaining allowance
@@ -144,7 +157,7 @@ const validId = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0
 // can resume that run and its dataset, including if the import stopped while saving flyers.
 export async function importPublicAccounts(db: Firestore, channel: Channel, token: string, now: Date,
   save: (posts: FlyerPost[]) => Promise<void>, tags: string[] = []) {
-  const platform = channel === "instagram-discovery" ? "instagram" : channel;
+  const platform = platformFor(channel);
   const date = now.toISOString().slice(0, 10);
   const ref = db.collection("eventSocialRuns").doc(date + "-" + channel);
   const prior = await ref.get();
@@ -159,7 +172,7 @@ export async function importPublicAccounts(db: Firestore, channel: Channel, toke
     tx.create(ref, { platform, channel, reservedAt: now, complete: false, plan: proposed });
     return { start: true, complete: false, plan: proposed, runId: undefined, reservedAt: now.getTime() };
   });
-  if (!claim) { console.log(channel + ": awaiting available daily Instagram budget"); return; }
+  if (!claim) { console.log(channel + ": no eligible inputs with available daily credit"); return; }
   if (claim.complete) return;
   const { plan } = claim;
   const actor = "acts/" + actorNames[channel] + "/runs";
@@ -193,20 +206,28 @@ export async function importPublicAccounts(db: Firestore, channel: Channel, toke
     if (!Array.isArray(rows)) throw new Error("Invalid public post dataset");
     const { posts, emptyResults, failedResults, accountsWithoutPublicPosts } = accountResults(platform, rows, now, plan.accounts);
     await save(posts);
-    const returned = new Set(rows.map((row: ProviderPost) => linkedProfile(row.inputUrl)?.handle || linkedProfile(row.facebookUrl)?.handle ||
-      (platform === "instagram" ? profile("instagram", row.ownerUsername)?.handle : undefined)));
+    const accountOutcomes = plan.accounts.map(handle => {
+      const records = (rows as ProviderPost[]).filter(row => [linkedProfile(row.inputUrl), linkedProfile(row.facebookUrl), linkedProfile(row.url, true),
+        platform === "instagram" ? profile("instagram", row.ownerUsername) : profile("facebook", row.pageName)].some(p => p?.handle === handle.toLowerCase()));
+      const recentPosts = records.filter(row => !row.error && !row.errorDescription && !!accountPost(platform, row, now)).length;
+      const status = !records.length ? "unreported" : records.some(r => r.error && r.error !== "no_items" || !r.error && r.errorDescription) ? "error" :
+        records.every(r => r.error === "no_items") ? "empty" : recentPosts ? "posts" : "no-recent-posts";
+      return { handle, status, rows: records.length, recentPosts };
+    });
+    const unreported = channel === "facebook-discovery" ? accountOutcomes.filter(r => r.status === "unreported").length : 0;
     const batch = db.batch();
-    for (const handle of plan.accounts.filter(handle => !seedAccounts(platform).some(seed => seed.toLowerCase() === handle.toLowerCase()))) {
+    for (const { handle, status, recentPosts } of accountOutcomes.filter(r => !seedAccounts(platform).some(seed => seed.toLowerCase() === r.handle.toLowerCase()))) {
       const attempt = new Date(claim.reservedAt);
       batch.set(db.collection("eventOrganizerAccounts").doc(platform + "-" + handle), { lastAttemptAt: attempt,
-        ...(returned.has(handle) && { lastCheckedAt: attempt }) }, { merge: true });
+        lastResult: status, recentPosts, ...(!["error", "unreported"].includes(status) && { lastCheckedAt: attempt }) }, { merge: true });
     }
-    batch.set(ref, { posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts, discoveryMetadata: 1,
+    batch.set(ref, { posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts, accountOutcomes, discoveryMetadata: 1,
       ...(typeof run.usageTotalUsd === "number" && { actualChargeUsd: run.usageTotalUsd }),
-      complete: !failedResults, ...(!failedResults && { completedAt: new Date() }) }, { merge: true });
+      complete: !failedResults && !unreported, ...(!failedResults && !unreported && { completedAt: new Date() }) }, { merge: true });
     await batch.commit();
     if (emptyResults) console.log(channel + ": " + emptyResults + " inputs returned no public posts in the scan window");
     if (failedResults) throw new Error(failedResults + " account results failed on " + platform);
+    if (unreported) throw new Error(unreported + " requested Facebook Pages have no identifiable provider response");
     return;
   }
   throw new Error("Public account run is still in progress and will resume at the next sync");

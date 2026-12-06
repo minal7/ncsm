@@ -165,9 +165,9 @@ export function rotateAccounts(candidates: Candidate[], limit: number, omit: str
   return [...new Set([...known, ...sorted].map(c => c.handle))].slice(0, limit);
 }
 
-export async function candidateHandles(db: Firestore, platform: Platform, now: Date, limit: number, omit: string[] = []) {
+export async function candidateHandles(db: Firestore, platform: Platform, now: Date, limit: number, omit: string[] = [], unscannedOnly = false) {
   const docs = await db.collection("eventOrganizerAccounts").where("platform", "==", platform).where("eligible", "==", true).get();
-  const candidates = docs.docs.filter(d => d.get("lastEvidenceAt")?.toMillis() >= now.getTime() - age).map(d => d.data() as Candidate);
+  const candidates = docs.docs.filter(d => d.get("lastEvidenceAt")?.toMillis() >= now.getTime() - age && (!unscannedOnly || !d.get("lastAttemptAt"))).map(d => d.data() as Candidate);
   return rotateAccounts(candidates, limit, omit);
 }
 

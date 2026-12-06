@@ -1,4 +1,5 @@
 import { directoryFields } from "../event-directory";
+import { directoryImage } from "./events/public-image";
 import {
   FieldValue,
   Timestamp,
@@ -441,7 +442,7 @@ function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): Ca
     id: doc.id,
     title: String(data.title || ""),
     description: String(data.description || ""),
-    image: String(data.image || ""),
+    image: directoryImage(doc.id, data.directoryPublished === true, data.image),
     date: toDate(data.date),
     endDate: data.endDate ? toDate(data.endDate) : undefined,
     location: String(data.location || ""),

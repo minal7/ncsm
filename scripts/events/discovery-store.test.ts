@@ -7,6 +7,36 @@ import { refreshOrganizers } from "./organizer-discovery";
 import { publishReadyEvents } from "./publish";
 import clubs from "./clubs.json";
 
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("checks new Facebook Pages separately using only confirmed unused daily credit", async () => {
+  const db = new Firestore({ projectId: "demo-fb-" + randomUUID().slice(0, 8) });
+  const now = new Date(), date = now.toISOString().slice(0, 10), runs = db.collection("eventSocialRuns");
+  try {
+    for (const h of ["carclub", "quietclub"]) await db.collection("eventOrganizerAccounts").doc("facebook-" + h).set({
+      handle: h, platform: "facebook", eligible: true, lastEvidenceAt: now, reason: "host", occurrences: 1 });
+    await Promise.all([["facebook", 0.069], ["instagram", 0.0306], ["instagram-discovery", 0.0108]].map(([c, cost]) =>
+      runs.doc(date + "-" + c).set({ complete: true, actualChargeUsd: cost })));
+    let starts = 0;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (init?.method === "POST") {
+        starts++;
+        expect(Number(url.searchParams.get("maxTotalChargeUsd"))).toBe(0.029);
+        expect(JSON.parse(String(init.body)).startUrls).toHaveLength(2);
+        return Response.json({ data: { id: "facebookDiscovery01" } });
+      }
+      if (url.pathname.includes("actor-runs/")) return Response.json({ data: { status: "SUCCEEDED", defaultDatasetId: "exampleDataset123", usageTotalUsd: 0.012 } });
+      return Response.json([{ inputUrl: "https://www.facebook.com/quietclub/", error: "no_items" },
+        { facebookUrl: "https://www.facebook.com/carclub/", url: "https://www.facebook.com/carclub/posts/123", time: now.toISOString(), text: "Meet on Sunday" }]);
+    });
+    await importPublicAccounts(db, "facebook-discovery", "test", now, async posts => { expect(posts).toHaveLength(1); });
+    await importPublicAccounts(db, "facebook-discovery", "test", now, async () => {});
+    expect(starts).toBe(1);
+    const receipt = await runs.doc(date + "-facebook-discovery").get();
+    expect(receipt.get("complete")).toBe(true);
+    expect(receipt.get("accountOutcomes")).toMatchObject([{ handle: "carclub", status: "posts", recentPosts: 1 }, { handle: "quietclub", status: "empty", recentPosts: 0 }]);
+  } finally { vi.unstubAllGlobals(); await db.terminate(); }
+});
+
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("discovers local hosts, resumes a paid discovery scan, and publishes the same occurrence once", async () => {
   const db = new Firestore({ projectId: "demo-ncsm-" + randomUUID().slice(0, 8) });
   const now = new Date(), date = now.toISOString().slice(0, 10);

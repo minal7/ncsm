@@ -218,6 +218,8 @@ async function main() {
     const tags = discovery.tags;
     const name = "public-instagram-discovery";
     await runJob({ name, run: () => importPublicAccounts(store, "instagram-discovery", socialToken, now, posts => savePosts(name, posts, 3), tags) });
+    const fb = "public-facebook-discovery";
+    await runJob({ name: fb, run: () => importPublicAccounts(store, "facebook-discovery", socialToken, now, posts => savePosts(fb, posts, 3)) });
   }
   let parsed = 0, parserRetries = 0;
   if (store) {
@@ -236,9 +238,13 @@ async function main() {
     discovery = await refreshOrganizers(store, now);
     discovery.added += addedBeforeParsing;
   }
-  const publication = store && process.env.EVENT_PUBLISH_READY === "true" ? await publishReadyEvents(store, region) : null;
+  const slot = new Date(now.getTime() - (15 * 60 + 17) * 60_000).toISOString().slice(0, 10);
+  const scheduled = store && process.env.EVENT_PUBLISH_READY === "due" ? store.collection("eventPublicationDays").doc(slot) : null;
+  const dueToPublish = scheduled && !(await scheduled.get()).exists;
+  const publication = store && (process.env.EVENT_PUBLISH_READY === "true" || dueToPublish) ? await publishReadyEvents(store, region) : null;
   failed += publication?.failures || 0;
-  const summary = { parsed, parserRetries, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
+  if (dueToPublish && scheduled && publication && !failed && !parserRetries) await scheduled.set({ completedAt: new Date(), publication, region });
+  const summary = { buildId: process.env.EVENT_BUILD_ID || null, scheduledDay: scheduled ? slot : null, parsed, parserRetries, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
     unchanged, withdrawn, tips, skipped, socialPosts };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });
