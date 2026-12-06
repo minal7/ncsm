@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { classicVehicleModels } from "@/lib/classic-vehicle-catalog";
+import ukVehicleCatalog from "@/lib/data/uk-vehicle-models.json";
+import { manufacturerVehicleMakes, manufacturerVehicleModels } from "@/lib/manufacturer-vehicle-catalog";
 import {
   FUEL_ECONOMY_MIN_MODEL_YEAR,
   VPIC_YEAR_FILTER_MIN,
-  displayMakeName,
   isUnknownModelYear,
   parseModelYear,
   popularFirst,
   sortedNames,
+  vehicleMakeKey,
   type VehicleCatalogOption,
 } from "@/lib/vehicle-catalog";
 
@@ -44,6 +46,17 @@ function yearError(maxModelYear: number) {
 
 function optionKey(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const ukMakes = Object.keys(ukVehicleCatalog.models);
+const ukModelsByMake = new Map<string, string[]>();
+for (const [make, models] of Object.entries(ukVehicleCatalog.models)) {
+  const key = vehicleMakeKey(make);
+  const formatted = models.map((model) => model.replace(/\b[A-Z]{4,}\b/g, (word) =>
+    word[0] + word.slice(1).toLowerCase(),
+  ));
+  const previousModels = ukModelsByMake.get(key) ?? [];
+  ukModelsByMake.set(key, [...previousModels, ...formatted]);
 }
 
 async function getRows<T>(url: string, key: string, allowEmptyBody = false): Promise<T[]> {
@@ -99,6 +112,7 @@ function getAutomotiveModels(make: { name: string } | { id: number }, year?: num
     ? `GetModelsForMakeIdYear/makeId/${make.id}`
     : `GetModelsForMakeYear/make/${encodeURIComponent(make.name)}`;
   const yearPath = year === undefined ? "" : `/modelyear/${year}`;
+  const makeKey = "name" in make ? vehicleMakeKey(make.name) : undefined;
 
   // Both vPIC year endpoints accept a vehicle type without a model year.
   // Keeping the type filter on all-years lookups excludes motorcycles from
@@ -108,7 +122,7 @@ function getAutomotiveModels(make: { name: string } | { id: number }, year?: num
       getVpicRows<VpicModel>(`${makePath}${yearPath}/vehicletype/${encodeURIComponent(name)}`)
         .then((rows) => rows.filter((row) =>
           (row.VehicleTypeId === undefined || row.VehicleTypeId === id) &&
-          ("id" in make || optionKey(displayMakeName(row.Make_Name || "")) === optionKey(displayMakeName(make.name))),
+          (makeKey === undefined || vehicleMakeKey(row.Make_Name || "") === makeKey),
         )),
     ),
   );
@@ -131,8 +145,13 @@ function modelNames(rows: VpicModel[]) {
 }
 
 async function catalogModels(make: string, year: number | undefined) {
+  const verifiedModels = manufacturerVehicleModels(make);
+  const ukModels = ukModelsByMake.get(vehicleMakeKey(make)) ?? [];
   const allModels = getAutomotiveModels({ name: make }).then(modelNames);
-  if (year === undefined) return { results: sortedNames(await allModels) };
+  if (year === undefined) {
+    const fromVpic = verifiedModels.length || ukModels.length ? await allModels.catch(() => []) : await allModels;
+    return { results: sortedNames([...verifiedModels, ...fromVpic, ...ukModels]) };
+  }
 
   const knownModels = year >= FUEL_ECONOMY_MIN_MODEL_YEAR
     ? getFuelEconomyModels(year, make)
@@ -141,8 +160,8 @@ async function catalogModels(make: string, year: number | undefined) {
     ? getAutomotiveModels({ name: make }, year).then(modelNames)
     : Promise.resolve<string[]>([]);
   const [broad, dated, typed] = await Promise.allSettled([allModels, knownModels, modelsByYear]);
-  const all = broad.status === "fulfilled" ? broad.value : [];
-  const catalogKeys = new Set(all.map(optionKey));
+  const fromVpic = broad.status === "fulfilled" ? broad.value : [];
+  const catalogKeys = new Set(fromVpic.map(optionKey));
 
   // Older recall data has no vehicle type. Use it only to establish the
   // year of a model already confirmed to be automotive by vPIC.
@@ -151,15 +170,17 @@ async function catalogModels(make: string, year: number | undefined) {
     : [];
   const verifiedClassics = classicVehicleModels(year, make);
   const yearMatches = sortedNames([
+    ...manufacturerVehicleModels(make, year),
     ...verifiedClassics,
     ...(typed.status === "fulfilled" ? typed.value : []),
     ...providerMatches,
   ]);
-  if (broad.status === "rejected" && !yearMatches.length) throw broad.reason;
+  const all = sortedNames([...verifiedModels, ...fromVpic, ...ukModels]);
+  if (broad.status === "rejected" && !yearMatches.length && !all.length) throw broad.reason;
 
   const confirmedKeys = new Set(yearMatches.map(optionKey));
   return {
-    results: [...yearMatches, ...sortedNames(all).filter((name) => !confirmedKeys.has(optionKey(name)))],
+    results: [...yearMatches, ...all.filter((name) => !confirmedKeys.has(optionKey(name)))],
     yearMatches,
   };
 }
@@ -181,9 +202,14 @@ export async function GET(request: NextRequest) {
     }
 
     if (kind === "makes") {
-      const results = await getMakes();
-      if (rawYear !== null) return response(popularFirst(results.map(({ name }) => name)));
-      return response({ source: "NHTSA vPIC", results });
+      if (rawYear === null) return response({ source: "NHTSA vPIC", results: await getMakes() });
+
+      const vpicMakes = await getMakes().catch(() => []);
+      return response(popularFirst([
+        ...manufacturerVehicleMakes(),
+        ...vpicMakes.map(({ name }) => name),
+        ...ukMakes,
+      ]));
     }
 
     if (kind === "models") {

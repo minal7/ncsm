@@ -61,6 +61,10 @@ export default function AboutPage() {
         </ul>
       </details>
 
+      <p className="mb-6 text-[11px] leading-relaxed text-text-muted">
+        The vehicle catalog includes <a className="underline" href="https://www.gov.uk/government/statistical-data-sets/vehicle-licensing-statistics-data-files">UK Department for Transport and DVLA vehicle licensing statistics</a>, licensed under the <a className="underline" href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.
+      </p>
+
       <div className="bg-surface rounded-2xl shadow-subtle p-6 text-center">
         <p className="text-[13px] text-text-muted">
           Built with passion. NCSM &copy; {new Date().getFullYear()}. All rights reserved.

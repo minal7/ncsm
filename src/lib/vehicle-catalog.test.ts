@@ -9,9 +9,9 @@ import {
 
 describe("vehicle catalog helpers", () => {
   it("puts returned popular makes first and exposes exactly those featured names", () => {
-    expect(popularFirst(["Volvo", "FORD", "Toyota", "Audi", "Volvo"])).toEqual({
-      results: ["Toyota", "Ford", "Audi", "Volvo"],
-      popular: ["Toyota", "Ford", "Audi"],
+    expect(popularFirst(["Volvo", "FORD", "Toyota", "Audi", "Volvo", "Mercedes Benz", "MERCEDES-BENZ"])).toEqual({
+      results: ["Audi", "Ford", "Mercedes-Benz", "Toyota", "Volvo"],
+      popular: ["Audi", "Ford", "Mercedes-Benz", "Toyota"],
     });
   });
 

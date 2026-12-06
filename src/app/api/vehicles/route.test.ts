@@ -17,7 +17,7 @@ function stubCatalog() {
     const url = new URL(input);
     const path = decodeURIComponent(url.pathname);
     if (url.hostname === "www.fueleconomy.gov") {
-      return Response.json({ menuItem: [{ text: "Civic" }] });
+      return Response.json({ menuItem: url.searchParams.get("make") === "Honda" ? [{ text: "Civic" }] : [] });
     }
     if (url.hostname === "api.nhtsa.gov") {
       return Response.json({ results: [{ model: "Gold Wing" }, { model: "Civic" }] });
@@ -27,6 +27,9 @@ function stubCatalog() {
     if (!category) throw new Error(`Missing automotive type filter: ${path}`);
     if (path.includes("/GetMakesForVehicleType/")) {
       return Response.json({ Results: category.makes.map((name, index) => ({ MakeId: index + 1, MakeName: name })) });
+    }
+    if (!path.includes("/make/Honda/") && !path.includes("/makeId/474/")) {
+      return Response.json({ Results: [] });
     }
     const names = path.includes("/modelyear/") && category.id !== 2 ? [] : category.models;
     return Response.json({
@@ -45,15 +48,18 @@ function stubCatalog() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("automotive vehicle catalog", () => {
-  it("keeps the broad automotive make list even with a model year", async () => {
+  it("offers the broad automotive make list with popular makes in alphabetical order", async () => {
     stubCatalog();
     const response = await call("kind=makes&year=1967");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      results: ["Toyota", "Ford", "Honda", "Chevrolet"],
-      popular: ["Toyota", "Ford", "Honda", "Chevrolet"],
-    });
+    const { results, popular } = await response.json() as { results: string[]; popular: string[] };
+    expect(popular).toEqual([...popular].sort((a, b) => a.localeCompare(b, "en")));
+    expect(popular).toEqual(expect.arrayContaining(["Chevrolet", "Ford", "Honda", "Toyota"]));
+    expect(results.slice(0, popular.length)).toEqual(popular);
+    expect(results).toEqual(expect.arrayContaining(["Autozam", "Pagani", "TVR", "Vauxhall"]));
+    expect(results).not.toContain("Harley-Davidson");
+    expect(results).not.toContain("Yamaha");
   });
 
   it("keeps the wider model list and identifies confirmed model-year matches", async () => {
@@ -61,10 +67,10 @@ describe("automotive vehicle catalog", () => {
     const response = await call("kind=models&make=Honda&year=2022");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      results: ["Civic", "CR-V", "Ridgeline"],
-      yearMatches: ["Civic"],
-    });
+    const { results, yearMatches } = await response.json();
+    expect(yearMatches).toEqual(["Civic"]);
+    expect(results[0]).toBe("Civic");
+    expect(results).toEqual(expect.arrayContaining(["CR-V", "Ridgeline"]));
   });
 
   it("excludes motorcycles from the unknown-year, classic, and legacy make ID lists", async () => {
@@ -75,8 +81,36 @@ describe("automotive vehicle catalog", () => {
       call("kind=models&makeId=474&year=2022"),
     ]);
 
-    expect(await unknown.json()).toEqual({ results: ["Civic", "CR-V", "Ridgeline"] });
-    expect(await classic.json()).toMatchObject({ results: ["Civic", "CR-V", "Ridgeline"], yearMatches: ["Civic"] });
+    for (const response of [unknown, classic]) {
+      const { results, yearMatches } = await response.json() as { results: string[]; yearMatches?: string[] };
+      expect(results).toEqual(expect.arrayContaining(["Civic", "CR-V", "Ridgeline"]));
+      expect(results.filter((name) => /^(Gold Wing|C50|ATC185S|RS125R|TLM240R)$/i.test(name))).toEqual([]);
+      if (response === classic) expect(yearMatches).toEqual(["Civic"]);
+    }
     expect(await legacy.json()).toMatchObject({ results: [{ id: 200, name: "Civic" }] });
+  });
+
+  it("includes Pagani Zonda and places verified 1999 models first", async () => {
+    stubCatalog();
+    const [dated, unknown] = await Promise.all([
+      call("kind=models&make=Pagani&year=1999"),
+      call("kind=models&make=Pagani&year=unknown"),
+    ]);
+
+    expect(await dated.json()).toMatchObject({ yearMatches: ["Zonda", "Zonda C12"] });
+    expect(await unknown.json()).toMatchObject({
+      results: expect.arrayContaining(["Zonda", "Zonda Cinque", "Huayra", "Utopia"]),
+    });
+  });
+
+  it("offers cars from UK registrations without inferring model years when upstream is unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Catalog request failed")));
+    const response = await call("kind=models&make=TVR&year=2001");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      results: expect.arrayContaining(["Cerbera", "Chimaera", "Tuscan"]),
+      yearMatches: [],
+    });
   });
 });

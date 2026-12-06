@@ -40,6 +40,10 @@ const makeAliases = new Map<string, string>(
   POPULAR_MAKES.map((make) => [make.toLowerCase(), make]),
 );
 makeAliases.set("mercedes", "Mercedes-Benz");
+makeAliases.set("mercedes benz", "Mercedes-Benz");
+makeAliases.set("byd", "BYD");
+makeAliases.set("mg", "MG");
+makeAliases.set("tvr", "TVR");
 
 export function displayMakeName(value: string): string {
   const normalized = value.trim().replace(/\s+/g, " ");
@@ -52,21 +56,27 @@ export function displayMakeName(value: string): string {
     .replace(/(^|[\s-])\p{L}/gu, (letter) => letter.toLocaleUpperCase());
 }
 
+export function vehicleMakeKey(value: string): string {
+  return displayMakeName(value).toLowerCase().replace(/[\s-]+/g, "");
+}
+
 export function popularFirst(values: string[]): { results: string[]; popular: string[] } {
   const unique = new Map<string, string>();
   for (const value of values) {
     const normalized = value.trim().replace(/\s+/g, " ");
     if (!normalized) continue;
     const display = displayMakeName(normalized);
-    const key = display.toLocaleLowerCase();
+    const key = vehicleMakeKey(display);
     if (!unique.has(key)) unique.set(key, display);
   }
   const all = [...unique.values()];
-  const popular = POPULAR_MAKES.filter((make) => unique.has(make.toLocaleLowerCase()));
-  const featured = new Set(popular.map((make) => make.toLocaleLowerCase()));
+  const popular = POPULAR_MAKES
+    .filter((make) => unique.has(vehicleMakeKey(make)))
+    .sort((a, b) => a.localeCompare(b, "en"));
+  const featured = new Set(popular.map(vehicleMakeKey));
   const rest = all
-    .filter((make) => !featured.has(make.toLocaleLowerCase()))
-    .sort((a, b) => a.localeCompare(b));
+    .filter((make) => !featured.has(vehicleMakeKey(make)))
+    .sort((a, b) => a.localeCompare(b, "en"));
   return { results: [...popular, ...rest], popular };
 }
 

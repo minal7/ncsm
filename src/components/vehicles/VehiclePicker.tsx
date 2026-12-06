@@ -38,7 +38,7 @@ function useCatalogOptions<T extends number | string>(params: string | null) {
 
     async function load() {
       try {
-        const response = await fetch(`/api/vehicles?${params}&catalog=automotive`, { signal: controller.signal });
+        const response = await fetch(`/api/vehicles?${params}&catalog=expanded`, { signal: controller.signal });
         const options = await response.json() as CatalogOptions<T>;
         if (!response.ok || !Array.isArray(options.results)) throw new Error("Could not load vehicle options.");
         if (!controller.signal.aborted) setRequest({ key, options });
