@@ -7,7 +7,7 @@ import { expireTips, processTip, revisitOutsideRegion, submitTip } from "../../s
 import { eventRegion, eventRegions, inRegion } from "../../src/lib/event-region";
 import { findFlyers, flyerPages, readOrganizerPdf } from "./flyer-pages";
 import clubs from "./clubs.json";
-import { readIcal, readRyvve, readSquarespace, readTribe, type Harvest } from "./feeds";
+import { FeedHttpError, readIcal, readRyvve, readSquarespace, readTribe, type Harvest } from "./feeds";
 import { metaAccounts, metaSourceId, readMeta, readSourceImage } from "./meta";
 import { peninsulaFeed, readPeninsula } from "./peninsula";
 import { atomSource, discoverSocialSources, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
@@ -17,6 +17,8 @@ import { publishReadyEvents } from "./publish";
 import { refreshOrganizers } from "./organizer-discovery";
 import { addVenueImages } from "./venue-images";
 import type { Reference } from "../../src/lib/server/events/organizer-profiles";
+
+class PreviewDeferred extends Error {}
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -148,6 +150,9 @@ async function main() {
       if (flyers.length) await savePosts(name, flyers, 2);
       const withFlyer = new Set(flyers.map(f => f.url));
       const cache = store?.collection("eventSocialPreviews");
+      const provider = cache?.doc("microlink");
+      const retryAt = (await provider?.get())?.get("tryAfter")?.toDate() as Date | undefined;
+      if (retryAt && retryAt > now) throw new PreviewDeferred("Public link previews resume at " + retryAt.toISOString());
       const refs = cache && urls.map(url => cache.doc(digest(url)));
       const cached = store && refs?.length ? await store.getAll(...refs) : [];
       const due = urls.map((url, i) => ({ url, checked: cached[i]?.get("checkedAt")?.toMillis() || 0,
@@ -165,7 +170,11 @@ async function main() {
           const message = error instanceof Error ? error.message : "Preview unavailable";
           errors.push(message);
           if (cache) await cache.doc(digest(url)).set({ checkedAt: now, available: false, tryAfter: new Date(now.getTime() + 3 * 3600_000) });
-          if (message.includes("HTTP 429")) break;
+          if (error instanceof FeedHttpError && error.status === 429) {
+            const tryAfter = new Date(now.getTime() + Math.max(3 * 3600_000, error.retryAfterMs));
+            if (provider) await provider.set({ checkedAt: now, tryAfter });
+            throw new PreviewDeferred("Public link previews reached their limit and resume at " + tryAfter.toISOString());
+          }
         }
       }
       console.log(name + ": " + urls.length + " organizer permalinks discovered, " + due.length + " due for preview");
@@ -203,6 +212,11 @@ async function main() {
       await job.run();
       results[job.name] = { status: "ok" };
     } catch (error) {
+      if (error instanceof PreviewDeferred) {
+        results[job.name] = { status: "deferred", error: error.message };
+        console.warn(job.name + ": " + error.message);
+        return;
+      }
       failed++;
       const message = error instanceof Error ? error.message : "Source failed";
       results[job.name] = { status: "failed", error: message.slice(0, 300) };

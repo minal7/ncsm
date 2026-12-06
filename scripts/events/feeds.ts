@@ -8,6 +8,11 @@ export type Club = { id: string; name: string; kind: string; url: string; calend
 export type Window = { from: Date; to: Date };
 export type Harvest = { events: Listing[]; skipped: number };
 export type Reader = (url: URL, headers?: Record<string, string>) => Promise<string>;
+export class FeedHttpError extends Error {
+  constructor(host: string, readonly status: number, readonly retryAfterMs: number) {
+    super(host + " returned HTTP " + status);
+  }
+}
 
 // All fetched URLs originate in operator configuration or a fixed API origin. Member tips are never fetched.
 export const readFeed: Reader = async (url, headers) => {
@@ -29,7 +34,7 @@ export const readFeed: Reader = async (url, headers) => {
     const retryAfter = response.headers.get("retry-after");
     const delay = retryAfter ? Number(retryAfter) * 1000 || Date.parse(retryAfter) - Date.now() : 500 * 2 ** attempt;
     if (attempt === 2 || ![429, 502, 503, 504].includes(response.status) || !Number.isFinite(delay) || delay > 10_000) {
-      throw new Error(url.host + " returned HTTP " + response.status);
+      throw new FeedHttpError(url.host, response.status, retryAfter && Number.isFinite(delay) ? Math.max(0, delay) : 0);
     }
     await new Promise(resolve => setTimeout(resolve, Math.max(delay, 100)));
   }
