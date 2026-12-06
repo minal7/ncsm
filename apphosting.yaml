@@ -6,6 +6,11 @@ runConfig:
   concurrency: 80
 
 env:
+  - variable: NCSM_EVENT_REGION
+    value: california
+    availability:
+      - RUNTIME
+
   # Public Firebase config (safe to include)
   - variable: NEXT_PUBLIC_FIREBASE_API_KEY
     value: AIzaSyDT3Z5qj2y9pDZ0OWrn9SvmBx_2OyvA57s
