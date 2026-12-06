@@ -40,6 +40,32 @@ export function accountPost(platform: Platform, item: ProviderPost, now: Date): 
     sourceName: (ig ? "Instagram" : "Facebook") + (name ? (ig ? " @" : " · ") + name.slice(0, 100) : " organizer post") };
 }
 
+export function accountResults(platform: Platform, rows: ProviderPost[], now: Date) {
+  const posts: FlyerPost[] = [];
+  const accountsWithoutPublicPosts = new Set<string>();
+  let emptyResults = 0, failedResults = 0;
+  const accounts = platform === "instagram" ? bayOrganizers.map(([name]) => name) : facebookOrganizers;
+  for (const row of rows) {
+    // The provider returns a placeholder row for a quiet or private profile.
+    if (row.error === "no_items") {
+      emptyResults++;
+      const raw = row.inputUrl || row.facebookUrl || row.url;
+      if (raw && URL.canParse(raw)) {
+        const url = new URL(raw);
+        const handle = url.pathname.replace(/^\/|\/$/g, "").toLowerCase();
+        const name = accounts.find(account => account.toLowerCase() === handle);
+        if (name && url.hostname.replace(/^www\./, "") === platform + ".com") accountsWithoutPublicPosts.add(name);
+      }
+    } else if (row.error || row.errorDescription) {
+      failedResults++;
+    } else {
+      const post = accountPost(platform, row, now);
+      if (post) posts.push(post);
+    }
+  }
+  return { posts, emptyResults, failedResults, accountsWithoutPublicPosts: [...accountsWithoutPublicPosts].sort() };
+}
+
 async function request(path: string, token: string, init?: RequestInit) {
   const response = await fetch(api + path, { ...init, redirect: "error", signal: AbortSignal.timeout(30_000),
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" } });
@@ -102,13 +128,14 @@ export async function importPublicAccounts(db: Firestore, platform: Platform, to
     if (!validId(run.defaultDatasetId)) throw new Error("Missing public post dataset");
     const fields = platform === "instagram" ? "url,shortCode,caption,ownerUsername,timestamp,images,displayUrl,childPosts" :
       "url,text,pageName,time,timestamp,media";
-    const rows = await request("datasets/" + run.defaultDatasetId + "/items?limit=100&clean=true&fields=" + fields + ",error,errorDescription", token);
+    const rows = await request("datasets/" + run.defaultDatasetId + "/items?limit=100&clean=true&fields=" + fields + ",inputUrl,error,errorDescription", token);
     if (!Array.isArray(rows)) throw new Error("Invalid public post dataset");
-    const posts = rows.map(item => accountPost(platform, item, now)).filter((item): item is FlyerPost => item !== null);
+    const { posts, emptyResults, failedResults, accountsWithoutPublicPosts } = accountResults(platform, rows, now);
     await save(posts);
-    const errors = rows.filter(item => item.error || item.errorDescription).length;
-    if (errors) throw new Error(errors + " account results were unavailable on " + platform);
-    await ref.set({ complete: true, completedAt: new Date(), posts: posts.length }, { merge: true });
+    await ref.set({ posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts,
+      complete: !failedResults, ...(!failedResults && { completedAt: new Date() }) }, { merge: true });
+    if (emptyResults) console.log("public-" + platform + ": " + emptyResults + " profiles returned no public posts in the scan window");
+    if (failedResults) throw new Error(failedResults + " account results failed on " + platform);
     return;
   }
   throw new Error("Public account run is still in progress and will resume at the next sync");

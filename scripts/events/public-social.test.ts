@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountPost } from "./account-posts";
+import { accountPost, accountResults } from "./account-posts";
 import { discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, socialPermalink } from "./public-social";
 import type { Listing } from "../../src/lib/server/events/model";
 
@@ -59,5 +59,18 @@ describe("public organizer intake", () => {
     const fb = {url:"https://www.facebook.com/club/posts/pfbid123?fbclid=old",pageName:"Club",time:"2026-12-01",media:[{photo_image:{uri:image}}]};
     expect(accountPost("facebook",fb,now)).toMatchObject({url:"https://www.facebook.com/club/posts/pfbid123",imageUrls:[image]});
     expect(accountPost("facebook",{...fb,time:"2025-12-01"},now)).toBeNull();
+  });
+
+  it("records quiet or private profiles without failing successful scans and preserves genuine errors", () => {
+    const empty = { error: "no_items", errorDescription: "Empty or private data for provided input", inputUrl: "https://www.facebook.com/carssanmateo/" };
+    const post = { url: "https://www.facebook.com/peninsulamustangs/posts/pfbid123", time: "2026-12-04", text: "Meet on Sunday" };
+    const facebook = accountResults("facebook", [empty, post], now);
+    expect(facebook).toMatchObject({ emptyResults: 1, failedResults: 0, accountsWithoutPublicPosts: ["carssanmateo"] });
+    expect(facebook.posts.map(item => item.url)).toEqual([post.url]);
+    const instagram = accountResults("instagram", [
+      { ...empty, inputUrl: "https://www.instagram.com/SFRSCCA" },
+      { ...empty, inputUrl: "https://example.org/sfrscca" }, { error: "upstream_failure" },
+    ], now);
+    expect(instagram).toEqual({ posts: [], emptyResults: 2, failedResults: 1, accountsWithoutPublicPosts: ["sfrscca"] });
   });
 });
