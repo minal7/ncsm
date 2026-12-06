@@ -110,6 +110,7 @@ export interface User {
     showLocation: boolean;
     showEmail: boolean;
     allowDMs: boolean;
+    sendReadReceipts?: boolean;
   };
 }
 
@@ -222,7 +223,11 @@ export interface Conversation {
   lastMessage: string;
   lastMessageTime: Date;
   unread: number;
+  /** Present while this inbox snapshot awaits delivery acknowledgment. */
+  deliveryToken?: string;
 }
+
+export const MESSAGE_RECEIPT_BATCH_SIZE = 100;
 
 export interface DirectMessage {
   id: string;
@@ -237,6 +242,10 @@ export interface DirectMessage {
   attachmentUrl?: string;
   attachmentType?: "image";
   decryptError?: boolean;
+  /** Visible to the sender. */
+  receipt?: "sent" | "delivered" | "read";
+  /** Returned only to the recipient, including when read sharing is off. */
+  viewed?: boolean;
   timestamp: Date;
 }
 

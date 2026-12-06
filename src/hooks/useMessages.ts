@@ -9,7 +9,6 @@ import {
   getOrCreateConversation,
   getConversation,
   getUser,
-  markConversationRead,
 } from "@/lib/firestore";
 import { encryptForPeer, decryptFromPeer } from "@/lib/e2ee";
 import { useMessageEncryption } from "./useMessageEncryption";
@@ -129,8 +128,7 @@ type SendMessageInput =
 
 export function useDirectMessages(conversationId: string) {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
-  const [messages, setMessages] = useState<DirectMessage[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<{ scope: string; messages: DirectMessage[] } | null>(null);
   const [peer, setPeer] = useState<{ scope: string; uid: string; publicKey: string } | null>(null);
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
@@ -140,7 +138,7 @@ export function useDirectMessages(conversationId: string) {
   const { canOpenMessages, verifyAccess } = encryption;
   const hasLocalPrivateKey = encryption.status === "ready" || encryption.status === "legacy-ready";
   const hasPublishedKey = canOpenMessages && encryption.status !== "standard";
-  const scope = `${user?.uid}:${conversationId}`;
+  const scope = `${useMockData ? "demo" : user?.uid}:${conversationId}`;
   const currentPeer = peer?.scope === scope ? peer : null;
   const peerId = currentPeer?.uid || "";
   const peerPublicKey = currentPeer?.publicKey || "";
@@ -225,19 +223,20 @@ export function useDirectMessages(conversationId: string) {
       const seeded = mockDirectMessages[conversationId] || [];
       const cached = readDemoMessages(conversationId);
       const seen = new Set(seeded.map((message) => message.id));
-      setMessages([...seeded, ...cached.filter((message) => !seen.has(message.id))]);
-      setLoading(false);
+      setSnapshot({ scope, messages: [...seeded, ...cached.filter((message) => !seen.has(message.id))] });
       return;
     }
 
     if (!user || !canOpenMessages) {
-      setMessages([]);
-      setLoading(Boolean(user));
+      setSnapshot(user ? null : { scope, messages: [] });
       return;
     }
 
     let cancelled = false;
+    let revision = 0;
+    let displayedRevision = 0;
     const unsub = subscribeMessages(conversationId, async (incoming) => {
+      const currentRevision = ++revision;
       for (const msg of incoming) {
         if (msg.senderId !== user.uid && msg.senderPublicKey) {
           rememberPeerPublicKey(msg.senderId, msg.senderPublicKey);
@@ -302,9 +301,9 @@ export function useDirectMessages(conversationId: string) {
           };
         })
       );
-      if (!cancelled) {
-        setMessages(decrypted);
-        setLoading(false);
+      if (!cancelled && currentRevision > displayedRevision) {
+        displayedRevision = currentRevision;
+        setSnapshot({ scope, messages: decrypted });
       }
     });
     return () => {
@@ -317,6 +316,7 @@ export function useDirectMessages(conversationId: string) {
     isDemoMode,
     useMockData,
     conversationId,
+    scope,
     user,
     peerId,
     peerPublicKey,
@@ -326,11 +326,6 @@ export function useDirectMessages(conversationId: string) {
     rememberPeerPublicKey,
     readPublicKeyForUser,
   ]);
-
-  useEffect(() => {
-    if (!useFirebase || !user || !canOpenMessages) return;
-    markConversationRead(conversationId, user.uid).catch(() => {});
-  }, [useFirebase, user, conversationId, canOpenMessages, messages.length]);
 
   const sendMsg = useCallback(
     async (input: SendMessageInput) => {
@@ -350,10 +345,10 @@ export function useDirectMessages(conversationId: string) {
           attachmentType: attachmentType || undefined,
           timestamp: new Date(),
         };
-        setMessages((prev) => {
-          const next = [...prev, newMsg];
+        setSnapshot((previous) => {
+          const next = [...(previous?.scope === scope ? previous.messages : []), newMsg];
           writeDemoMessages(conversationId, next);
-          return next;
+          return { scope, messages: next };
         });
         return;
       }
@@ -395,8 +390,8 @@ export function useDirectMessages(conversationId: string) {
   );
 
   return {
-    messages: useFirebase && !canOpenMessages ? [] : messages,
-    loading,
+    messages: snapshot?.scope === scope && (!useFirebase || canOpenMessages) ? snapshot.messages : [],
+    loading: snapshot?.scope !== scope,
     sendMessage: sendMsg,
     textMode,
     encryption,

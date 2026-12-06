@@ -1,5 +1,6 @@
 import { directoryFields } from "./event-directory";
 import { auth } from "./firebase";
+import { MESSAGE_RECEIPT_BATCH_SIZE } from "@/types";
 import type {
   Post,
   Car,
@@ -45,8 +46,9 @@ type ProfileReferencePatch = {
 
 type UserUpdateInput = Omit<
   Partial<User>,
-  "e2eePrivateKeyBackup" | "e2eePasskeyBackup" | "e2eeKeySecret"
+  "e2eePrivateKeyBackup" | "e2eePasskeyBackup" | "e2eeKeySecret" | "privacySettings"
 > & {
+  privacySettings?: Partial<NonNullable<User["privacySettings"]>>;
   e2eePrivateKeyBackup?: E2EEPrivateKeyBackup | null;
   e2eePasskeyBackup?: E2EEPasskeyBackup | null;
   e2eeKeySecret?: string | null;
@@ -390,6 +392,7 @@ function mapConversation(value: Record<string, unknown>): Conversation {
     lastMessage: String(value.lastMessage || ""),
     lastMessageTime: toDate(value.lastMessageTime),
     unread: typeof value.unread === "number" ? value.unread : 0,
+    deliveryToken: typeof value.deliveryToken === "string" ? value.deliveryToken : undefined,
   };
 }
 
@@ -407,6 +410,9 @@ function mapMessage(value: Record<string, unknown>): DirectMessage {
       typeof value.recipientPublicKey === "string" ? value.recipientPublicKey : undefined,
     attachmentUrl: typeof value.attachmentUrl === "string" ? value.attachmentUrl : undefined,
     attachmentType: value.attachmentType === "image" ? "image" : undefined,
+    receipt: value.receipt === "read" || value.receipt === "delivered" || value.receipt === "sent"
+      ? value.receipt : undefined,
+    viewed: typeof value.viewed === "boolean" ? value.viewed : undefined,
     timestamp: toDate(value.timestamp),
   };
 }
@@ -534,11 +540,12 @@ async function callDb<T>(operation: string, payload: Record<string, unknown> = {
 
 async function callDbReadCached<T>(
   operation: string,
-  payload: Record<string, unknown> = {}
+  payload: Record<string, unknown> = {},
+  refresh = false
 ): Promise<T> {
   const key = toReadCacheKey(operation, payload);
 
-  if (readResultCache.has(key)) {
+  if (!refresh && readResultCache.has(key)) {
     return readResultCache.get(key) as T;
   }
 
@@ -1127,9 +1134,9 @@ export function subscribeEventAttendees(
 
 // ─── USERS ───────────────────────────────────────────────
 
-export async function getUser(uid: string): Promise<User | null> {
+export async function getUser(uid: string, { refresh = false } = {}): Promise<User | null> {
   const readUser = uid === auth?.currentUser?.uid ? callDbReadCached : callDb;
-  const result = await readUser<{ user: Record<string, unknown> | null }>("getUser", { uid });
+  const result = await readUser<{ user: Record<string, unknown> | null }>("getUser", { uid }, refresh);
   return result.user ? mapUser(result.user) : null;
 }
 
@@ -1269,6 +1276,17 @@ export function subscribeFollowCounts(
 
 // ─── MESSAGES ────────────────────────────────────────────
 
+async function acknowledgeMessageDeliveries(userId: string, conversations: Conversation[]) {
+  const pending = conversations.flatMap(({ id, deliveryToken }) =>
+    deliveryToken ? [{ conversationId: id, token: deliveryToken }] : []
+  );
+  for (let i = 0; i < pending.length; i += MESSAGE_RECEIPT_BATCH_SIZE) {
+    await callDb("acknowledgeMessageDeliveries", {
+      userId, deliveries: pending.slice(i, i + MESSAGE_RECEIPT_BATCH_SIZE),
+    });
+  }
+}
+
 export function subscribeConversations(
   userId: string,
   callback: (convos: Conversation[]) => void,
@@ -1283,7 +1301,10 @@ export function subscribeConversations(
       const result = await callDb<{ conversations: Record<string, unknown>[] }>("listConversations", {
         userId,
       });
-      return result.conversations.map(mapConversation);
+      const conversations = result.conversations.map(mapConversation);
+      // The shared inbox poll retries outstanding deliveries on the next response.
+      void acknowledgeMessageDeliveries(userId, conversations).catch(() => {});
+      return conversations;
     },
     onData: callback,
   });
@@ -1349,8 +1370,17 @@ export function unlockMessagePin(pin: string) {
   return callDb<MessagePinUnlockResult>("unlockMessagePin", { pin });
 }
 
-export async function markConversationRead(conversationId: string, userId: string) {
-  await callDb<{ ok: true }>("markConversationRead", { conversationId, userId });
+export async function markConversationRead(conversationId: string, userId: string, messageIds?: string[]) {
+  if (messageIds === undefined) {
+    await callDb("markConversationRead", { conversationId, userId });
+  } else {
+    if (!messageIds.length) return;
+    for (let i = 0; i < messageIds.length; i += MESSAGE_RECEIPT_BATCH_SIZE) {
+      await callDb("markConversationRead", {
+        conversationId, userId, messageIds: messageIds.slice(i, i + MESSAGE_RECEIPT_BATCH_SIZE),
+      });
+    }
+  }
   invalidateCurrentUserCaches([`messages:list:${conversationId}`, `messages:conversations:${userId}`]);
 }
 

@@ -1,5 +1,6 @@
 import { directoryFields } from "../event-directory";
 import { directoryImage } from "./events/public-image";
+import { MESSAGE_RECEIPT_BATCH_SIZE } from "@/types";
 import {
   FieldValue,
   Timestamp,
@@ -485,6 +486,7 @@ function mapUser(doc: { id: string; data: () => DocumentData | undefined }): Use
       showLocation: data.privacySettings.showLocation !== false,
       showEmail: data.privacySettings.showEmail === true,
       allowDMs: data.privacySettings.allowDMs !== false,
+      sendReadReceipts: data.privacySettings.sendReadReceipts === true,
     } : undefined,
   };
 }
@@ -502,6 +504,10 @@ function sanitizeUserForViewer(user: User, isOwner: boolean): User {
     delete sanitized.e2eePrivateKeyBackup;
     delete sanitized.e2eePasskeyBackup;
     const privacy = user.privacySettings;
+    if (privacy) {
+      sanitized.privacySettings = { ...privacy };
+      delete sanitized.privacySettings.sendReadReceipts;
+    }
     if (privacy?.showEmail !== true) sanitized.email = "";
     if (privacy?.showLocation === false) delete sanitized.location;
     if (privacy?.profilePublic === false) {
@@ -534,6 +540,23 @@ function mapFollow(doc: { id: string; data: () => DocumentData | undefined }): F
   };
 }
 
+// Firestore's timestamp key preserves the order of commits within a millisecond.
+function messageTimeKey(value: unknown): string {
+  if (value == null) return "";
+  return (value instanceof Timestamp ? value : Timestamp.fromDate(toDate(value))).valueOf();
+}
+
+function deliveredThrough(data: RecordValue, uid: string): string {
+  if (!isRecord(data.deliveredThrough)) return "";
+  const token = data.deliveredThrough[uid];
+  return typeof token === "string" ? token : "";
+}
+
+function pendingDeliveryToken(data: RecordValue, uid: string): string | undefined {
+  const latest = messageTimeKey(data.lastMessageTime);
+  return data.lastMessage && latest > deliveredThrough(data, uid) ? latest : undefined;
+}
+
 function mapConversation(
   doc: { id: string; data: () => DocumentData | undefined },
   userId: string
@@ -560,21 +583,30 @@ function mapConversation(
         : data.lastMessage ? "Message" : "",
     lastMessageTime: toDate(data.lastMessageTime),
     unread: typeof unreadCounts[userId] === "number" ? Number(unreadCounts[userId]) : 0,
+    deliveryToken: pendingDeliveryToken(data, userId),
   };
 }
 
 function mapMessage(
   doc: { id: string; data: () => DocumentData | undefined },
-  conversationId: string
+  conversationId: string,
+  viewerId: string,
+  peerDelivery: string
 ): DirectMessage {
   const data = doc.data() || {};
   const encrypted = Boolean(data.encrypted);
+  const viewed = typeof data.readReceiptShared === "boolean";
+  const sentAt = messageTimeKey(data.timestamp);
+  const delivered = viewed || Boolean(sentAt && sentAt <= peerDelivery);
   return {
     id: doc.id,
     conversationId,
     senderId: String(data.senderId || ""),
     content: encrypted ? "" : String(data.content || ""),
     encrypted,
+    ...(data.senderId === viewerId
+      ? { receipt: data.readReceiptShared === true ? "read" : delivered ? "delivered" : "sent" }
+      : { viewed }),
     ciphertext: optionalString(data.ciphertext, 20_000),
     iv: optionalString(data.iv, 1024),
     senderPublicKey: optionalString(data.senderPublicKey, 8192),
@@ -697,13 +729,14 @@ async function requireConversationParticipant(
     throw new DbApiError(404, "Conversation not found", "not_found");
   }
   const data = snap.data() as RecordValue;
-  const participants = Array.isArray(data.participants)
-    ? (data.participants as unknown[]).filter((value): value is string => typeof value === "string")
-    : [];
-  if (!participants.includes(userId)) {
+  assertConversationParticipant(data, userId);
+  return data;
+}
+
+function assertConversationParticipant(data: RecordValue, userId: string): void {
+  if (!Array.isArray(data.participants) || !data.participants.includes(userId)) {
     throw new DbApiError(403, "You are not a participant in this conversation", "forbidden");
   }
-  return data;
 }
 
 async function runSafeQuery(
@@ -1461,12 +1494,11 @@ async function opCreateOrUpdateUser(
 
   if (isRecord(data.privacySettings)) {
     const ps = data.privacySettings;
-    update.privacySettings = {
-      profilePublic: typeof ps.profilePublic === "boolean" ? ps.profilePublic : true,
-      showLocation: typeof ps.showLocation === "boolean" ? ps.showLocation : true,
-      showEmail: typeof ps.showEmail === "boolean" ? ps.showEmail : false,
-      allowDMs: typeof ps.allowDMs === "boolean" ? ps.allowDMs : true,
-    };
+    const changes: Record<string, boolean> = {};
+    for (const key of ["profilePublic", "showLocation", "showEmail", "allowDMs", "sendReadReceipts"]) {
+      if (typeof ps[key] === "boolean") changes[key] = ps[key];
+    }
+    if (Object.keys(changes).length) update.privacySettings = changes;
   }
 
   if (!existing.exists) {
@@ -1815,7 +1847,9 @@ async function opListMessages(
   payload: RecordValue
 ): Promise<{ messages: DirectMessage[] }> {
   const conversationId = requireDocId(payload.conversationId, "conversationId");
-  await requireConversationParticipant(db, conversationId, authUid);
+  const conversation = await requireConversationParticipant(db, conversationId, authUid);
+  const peerId = (conversation.participants as string[]).find(id => id !== authUid);
+  const peerDelivery = peerId ? deliveredThrough(conversation, peerId) : "";
 
   const snap = await db
     .collection("conversations")
@@ -1825,7 +1859,7 @@ async function opListMessages(
     .get();
 
   return {
-    messages: snap.docs.map((doc) => mapMessage(doc, conversationId)),
+    messages: snap.docs.map((doc) => mapMessage(doc, conversationId, authUid, peerDelivery)),
   };
 }
 
@@ -1953,6 +1987,45 @@ async function opSendMessage(
   return { id: messageId };
 }
 
+async function opAcknowledgeMessageDeliveries(
+  db: Firestore,
+  authUid: string,
+  payload: RecordValue
+): Promise<{ ok: true }> {
+  assertSameUser(requireDocId(payload.userId, "userId"), authUid);
+  if (!Array.isArray(payload.deliveries) || payload.deliveries.length > MESSAGE_RECEIPT_BATCH_SIZE) {
+    throw new DbApiError(400, "Invalid delivery batch", "invalid_payload");
+  }
+  const deliveries = new Map<string, string>();
+  for (const value of payload.deliveries) {
+    const delivery = requireRecord(value, "delivery");
+    const conversationId = requireDocId(delivery.conversationId, "conversationId");
+    const token = requireString(delivery.token, "token", { max: 22 });
+    if (!/^\d{12}\.\d{9}$/.test(token)) {
+      throw new DbApiError(400, "Invalid delivery timestamp", "invalid_payload");
+    }
+    if (token > (deliveries.get(conversationId) ?? "")) deliveries.set(conversationId, token);
+  }
+
+  if (!deliveries.size) return { ok: true };
+  const refs = [...deliveries.keys()].map(id => db.collection("conversations").doc(id));
+  await db.runTransaction(async tx => {
+    const snapshots = await tx.getAll(...refs);
+    for (const snap of snapshots) {
+      const data = snap.data();
+      if (!data) continue;
+      assertConversationParticipant(data, authUid);
+      // Older acknowledgments can confirm their own messages even if a newer send has committed.
+      const token = deliveries.get(snap.id)!;
+      if (!data.lastMessage || token > messageTimeKey(data.lastMessageTime) || token <= deliveredThrough(data, authUid)) continue;
+      tx.update(snap.ref, {
+        deliveredThrough: { ...data.deliveredThrough, [authUid]: token },
+      });
+    }
+  });
+  return { ok: true };
+}
+
 async function opMarkConversationRead(
   db: Firestore,
   authUid: string,
@@ -1962,29 +2035,37 @@ async function opMarkConversationRead(
   const userId = requireDocId(payload.userId, "userId");
   assertSameUser(userId, authUid);
 
+  const ids = payload.messageIds === undefined ? undefined : [...new Set(
+    requireStringArray(payload.messageIds, "messageIds", { maxItems: MESSAGE_RECEIPT_BATCH_SIZE, maxLen: 200 })
+      .map(id => requireDocId(id, "messageId"))
+  )];
   const convoRef = db.collection("conversations").doc(conversationId);
-  const convoSnap = await convoRef.get();
-  if (!convoSnap.exists) {
-    return { ok: true };
-  }
+  await db.runTransaction(async tx => {
+    const convo = (await tx.get(convoRef)).data();
+    if (!convo) return;
+    assertConversationParticipant(convo, userId);
 
-  const convoData = convoSnap.data() as RecordValue;
-  const participants = Array.isArray(convoData.participants)
-    ? (convoData.participants as unknown[]).filter((value): value is string => typeof value === "string")
-    : [];
-  if (!participants.includes(userId)) {
-    throw new DbApiError(403, "You are not a participant in this conversation", "forbidden");
-  }
-
-  const unreadCounts = isRecord(convoData.unreadCounts)
-    ? ({ ...convoData.unreadCounts } as Record<string, unknown>)
-    : {};
-  const current = typeof unreadCounts[userId] === "number" ? Number(unreadCounts[userId]) : 0;
-
-  if (current > 0) {
-    unreadCounts[userId] = 0;
-    await convoRef.update({ unreadCounts });
-  }
+    // Older clients clear their own badge without identifying any displayed messages.
+    let sawLatest = ids === undefined;
+    if (ids?.length) {
+      const [profile, ...messages] = await tx.getAll(
+        db.collection("users").doc(userId),
+        ...ids.map(id => convoRef.collection("messages").doc(id))
+      );
+      const share = profile.data()?.privacySettings?.sendReadReceipts === true;
+      const latest = messageTimeKey(convo.lastMessageTime);
+      for (const message of messages) {
+        const data = message.data();
+        if (!data || data.senderId === userId || !convo.participants.includes(data.senderId)) continue;
+        if (latest && messageTimeKey(data.timestamp) === latest) sawLatest = true;
+        // Commit the decision at first view. Enabling sharing later cannot disclose a private read.
+        if (typeof data.readReceiptShared !== "boolean") tx.update(message.ref, { readReceiptShared: share });
+      }
+    }
+    if (sawLatest && convo.unreadCounts?.[userId] > 0) {
+      tx.update(convoRef, { unreadCounts: { ...convo.unreadCounts, [userId]: 0 } });
+    }
+  });
 
   return { ok: true };
 }
@@ -2867,6 +2948,8 @@ export async function runDbOperation(params: {
       return opListMessages(db, authUid, payloadObj);
     case "sendMessage":
       return opSendMessage(db, authUid, payloadObj);
+    case "acknowledgeMessageDeliveries":
+      return opAcknowledgeMessageDeliveries(db, authUid, payloadObj);
     case "markConversationRead":
       return opMarkConversationRead(db, authUid, payloadObj);
     case "getOrCreateConversation":

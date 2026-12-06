@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { clearFirestoreClientCache, createPost, subscribePosts } from "./firestore";
+import { clearFirestoreClientCache, createPost, subscribeConversations, subscribePosts } from "./firestore";
 
 vi.mock("./firebase", () => ({
   auth: { currentUser: { uid: "qa-user", getIdToken: async () => "test-token" } },
@@ -8,6 +8,32 @@ vi.mock("./firebase", () => ({
 afterEach(() => {
   clearFirestoreClientCache();
   vi.unstubAllGlobals();
+});
+
+it("acknowledges pending inbox deliveries without marking any messages read", async () => {
+  const operations: string[] = [];
+  const deliveries = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    const { operation, payload } = JSON.parse(String(init.body));
+    operations.push(operation);
+    if (operation === "listConversations") {
+      return Response.json({ ok: true, data: { conversations: [
+        { id: "pending", deliveryToken: "snapshot", unread: 2 },
+        { id: "confirmed", unread: 1 },
+      ] } });
+    }
+    deliveries(payload);
+    return Response.json({ ok: true, data: { ok: true } });
+  }));
+  const unsubscribe = subscribeConversations("qa-user", vi.fn());
+  try {
+    await vi.waitFor(() => expect(deliveries).toHaveBeenCalledWith({
+      userId: "qa-user", deliveries: [{ conversationId: "pending", token: "snapshot" }],
+    }));
+    expect(operations).toEqual(["listConversations", "acknowledgeMessageDeliveries"]);
+  } finally {
+    unsubscribe();
+  }
 });
 
 it("refreshes the feed when a post is created during its initial fetch", async () => {

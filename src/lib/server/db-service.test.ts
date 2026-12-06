@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { Timestamp } from "firebase-admin/firestore";
+import type { DirectMessage } from "@/types";
 import { DbApiError, runDbOperation } from "./db-service";
 
 // We test the public API surface through runDbOperation with a mock Firestore.
@@ -53,7 +55,11 @@ function mockFirestore() {
       limit: () => ({
         get: async () => ({ docs: [], size: 0, empty: true }),
       }),
-      get: async () => ({ docs: [], size: 0, empty: true }),
+      get: async () => {
+        const paths = [...docs.keys()].filter(key => key.slice(0, key.lastIndexOf("/")) === path);
+        const rows = await Promise.all(paths.map(key => mockDocRef(key).get()));
+        return { docs: rows, size: rows.length, empty: rows.length === 0 };
+      },
     }),
     get: async () => ({ docs: [], size: 0, empty: true }),
     select: () => ({
@@ -80,6 +86,7 @@ function mockFirestore() {
     runTransaction: async <T>(fn: (tx: unknown) => Promise<T>) => {
       const tx = {
         get: async (ref: { get: () => Promise<unknown> }) => ref.get(),
+        getAll: (...refs: { get: () => Promise<unknown> }[]) => Promise.all(refs.map(ref => ref.get())),
         set: (ref: { path: string }, value: Record<string, unknown>) => docs.set(ref.path, value),
         update: (ref: { path: string }, value: Record<string, unknown>) =>
           docs.set(ref.path, { ...docs.get(ref.path), ...value }),
@@ -108,6 +115,80 @@ describe("DbApiError", () => {
 
 describe("runDbOperation", () => {
   const db = mockFirestore();
+
+  describe("direct message receipts", () => {
+    const first = new Timestamp(1700000000, 1000);
+    const second = new Timestamp(1700000000, 2000);
+
+    function thread() {
+      const db = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+      const path = "conversations/thread";
+      db._docs.set(path, {
+        participants: ["sender", "recipient"], lastMessage: "Second", lastMessageTime: second,
+        unreadCounts: { sender: 0, recipient: 2 },
+      });
+      db._docs.set(`${path}/messages/one`, { senderId: "sender", content: "First", timestamp: first });
+      db._docs.set(`${path}/messages/two`, { senderId: "sender", content: "Second", timestamp: second });
+      const request = (operation: string, authUid: string, payload: Record<string, unknown>) =>
+        runDbOperation({ db: db as never, operation, authUid, payload });
+      const deliver = (token: string, uid = "recipient") => request("acknowledgeMessageDeliveries", uid, {
+        userId: uid, deliveries: [{ conversationId: "thread", token }],
+      });
+      const view = (messageIds?: string[], uid = "recipient") => request("markConversationRead", uid, {
+        userId: uid, conversationId: "thread", messageIds,
+      });
+      const list = async (uid = "sender") => {
+        const result = await request("listMessages", uid, { conversationId: "thread" }) as { messages: DirectMessage[] };
+        return result.messages;
+      };
+      return { docs: db._docs, path, deliver, view, list };
+    }
+
+    it("confirms delivery only for a received inbox snapshot and preserves unread counts", async () => {
+      const { docs, path, deliver, list } = thread();
+      await deliver(second.valueOf(), "sender");
+      expect((await list()).map(m => m.receipt)).toEqual(["sent", "sent"]);
+      await deliver(first.valueOf());
+      await deliver(new Timestamp(second.seconds + 1, 0).valueOf());
+      expect((await list()).map(m => m.receipt)).toEqual(["delivered", "sent"]);
+      await deliver(second.valueOf());
+      await deliver(first.valueOf());
+      expect((await list()).map(m => m.receipt)).toEqual(["delivered", "delivered"]);
+      expect(docs.get(path)?.unreadCounts).toEqual({ sender: 0, recipient: 2 });
+      expect((await list("recipient")).every(m => m.viewed === false && m.receipt === undefined)).toBe(true);
+    });
+
+    it("keeps private views private across opt-in, retries, and subsequent opt-out", async () => {
+      const { docs, path, view, list } = thread();
+      await view(["one", "one"]);
+      expect(docs.get(path)?.unreadCounts).toEqual({ sender: 0, recipient: 2 });
+      docs.set("users/recipient", { privacySettings: { sendReadReceipts: true } });
+      await view(["one", "two"]);
+      docs.set("users/recipient", { privacySettings: { sendReadReceipts: false } });
+      await view(["two"]);
+      const sent = await list();
+      expect(sent.map(m => m.receipt)).toEqual(["delivered", "read"]);
+      expect(sent.every(m => !("viewed" in m) && !("readReceiptShared" in m))).toBe(true);
+      expect((await list("recipient")).map(m => m.viewed)).toEqual([true, true]);
+      expect(docs.get(path)?.unreadCounts).toEqual({ sender: 0, recipient: 0 });
+    });
+
+    it("reserves acknowledgments for participants and prevents senders from reading their own messages", async () => {
+      const { view, deliver, list } = thread();
+      await expect(view(["one"], "outsider")).rejects.toMatchObject({ status: 403 });
+      await expect(deliver(second.valueOf(), "outsider")).rejects.toMatchObject({ status: 403 });
+      await view(["one"], "sender");
+      expect((await list()).map(m => m.receipt)).toEqual(["sent", "sent"]);
+    });
+
+    it("continues to clear badges for older clients without creating read receipts", async () => {
+      const { docs, path, view, list } = thread();
+      docs.set("users/recipient", { privacySettings: { sendReadReceipts: true } });
+      await view();
+      expect(docs.get(path)?.unreadCounts).toEqual({ sender: 0, recipient: 0 });
+      expect((await list()).map(m => m.receipt)).toEqual(["sent", "sent"]);
+    });
+  });
 
   it.each([
     [false, false], [false, true], [true, false], [true, true],
@@ -251,7 +332,7 @@ describe("runDbOperation", () => {
         location: "Test City",
         bio: "My bio",
         e2eePublicKey: "public-key",
-        privacySettings: { profilePublic: false, showLocation: true, showEmail: true },
+        privacySettings: { profilePublic: false, showLocation: true, showEmail: true, sendReadReceipts: true },
       });
       const request = { db: seededDb as never, operation: "getUser", payload: { uid: "u1" } };
 
@@ -259,9 +340,11 @@ describe("runDbOperation", () => {
       expect(peer.user).toMatchObject({ displayName: "Owner", email: "", e2eePublicKey: "public-key" });
       expect(peer.user).not.toHaveProperty("location");
       expect(peer.user).not.toHaveProperty("bio");
+      expect(peer.user).not.toHaveProperty("privacySettings.sendReadReceipts");
 
       const owner = await runDbOperation({ ...request, authUid: "u1" });
       expect(owner).toMatchObject({ user: { email: "owner@example.test", location: "Test City", bio: "My bio" } });
+      expect(owner).toHaveProperty("user.privacySettings.sendReadReceipts", true);
     });
 
     it("returns wrapped backups to the owner but never the legacy key secret", async () => {

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   User, Bell, Shield, Palette, LogOut,
-  Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car, ChevronRight,
+  Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car, ChevronRight, CheckCheck,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useCars } from "@/hooks/useCars";
@@ -17,9 +17,13 @@ import {
   syncUserProfileReferences,
 } from "@/lib/firestore";
 import { isConfigured } from "@/lib/firebase";
-import type { User as ProfileUser } from "@/types";
+import { readDemoProfile, writeDemoProfile } from "@/lib/demo-state";
+import { mockUsers } from "@/lib/mock-data";
 
 type SettingsSection = "account" | "notifications" | "privacy" | "appearance";
+const defaultPrivacy = {
+  profilePublic: true, showLocation: true, showEmail: false, allowDMs: true, sendReadReceipts: false,
+};
 
 export default function SettingsPage() {
   const { user, logOut, isDemoMode } = useAuth();
@@ -30,9 +34,9 @@ export default function SettingsPage() {
   const [notifSettings, setNotifSettings] = useState({
     likes: true, comments: true, follows: true, events: true, messages: true, email: false,
   });
-  const [privacySettings, setPrivacySettings] = useState({
-    profilePublic: true, showLocation: true, showEmail: false, allowDMs: true,
-  });
+  const [privacySettings, setPrivacySettings] = useState(defaultPrivacy);
+  const [loadedPreferencesFor, setLoadedPreferencesFor] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [preferencesSaving, setPreferencesSaving] = useState(false);
@@ -41,6 +45,7 @@ export default function SettingsPage() {
   const [displayCarSaving, setDisplayCarSaving] = useState(false);
   const userId = user?.uid;
   const useFirebase = isConfigured && !isDemoMode && !!user;
+  const preferenceOwner = isDemoMode || !isConfigured ? "demo" : userId;
   const userCars = useMemo(
     () => (userId ? cars.filter((c) => c.ownerId === userId) : []),
     [cars, userId]
@@ -48,7 +53,9 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!useFirebase || !userId) return;
+    let active = true;
     getUser(userId).then((profile) => {
+      if (!active) return;
       if (profile?.displayCar) {
         const match = userCars.find((c) => c.id === profile.displayCar?.carId) ||
           userCars.find(
@@ -61,14 +68,25 @@ export default function SettingsPage() {
       } else {
         setDisplayCarId("");
       }
-      if (profile?.notificationSettings) {
-        setNotifSettings(profile.notificationSettings);
-      }
-      if (profile?.privacySettings) {
-        setPrivacySettings(profile.privacySettings);
-      }
     }).catch(() => { });
+    return () => { active = false; };
   }, [useFirebase, userId, userCars]);
+
+  useEffect(() => {
+    if (!preferenceOwner) return;
+    let active = true;
+    const profile = useFirebase ? getUser(preferenceOwner, { refresh: true }) : Promise.resolve(readDemoProfile(mockUsers[0]));
+    profile.then(saved => {
+      if (!active) return;
+      setPrivacySettings({ ...defaultPrivacy, ...saved?.privacySettings });
+      if (saved?.notificationSettings) setNotifSettings(saved.notificationSettings);
+      setLoadedPreferencesFor(preferenceOwner);
+      setPreferencesError("");
+    }).catch(() => {
+      if (active) setPreferencesError("Could not load your saved preferences.");
+    });
+    return () => { active = false; };
+  }, [useFirebase, preferenceOwner, loadAttempt]);
 
   const handleDisplayCarChange = async (carId: string) => {
     setDisplayCarId(carId);
@@ -94,7 +112,7 @@ export default function SettingsPage() {
     }
   };
 
-  const savePreferences = async (patch: Partial<ProfileUser>, rollback: () => void) => {
+  const savePreferences = async (patch: Parameters<typeof createOrUpdateUser>[1], rollback: () => void) => {
     setPreferencesError("");
     if (!useFirebase || !user) return;
     setPreferencesSaving(true);
@@ -117,7 +135,11 @@ export default function SettingsPage() {
   const handlePrivacyToggle = (key: keyof typeof privacySettings) => {
     const updated = { ...privacySettings, [key]: !privacySettings[key] };
     setPrivacySettings(updated);
-    void savePreferences({ privacySettings: updated }, () => setPrivacySettings(privacySettings));
+    if (!useFirebase) {
+      writeDemoProfile({ privacySettings: updated });
+      return;
+    }
+    void savePreferences({ privacySettings: { [key]: updated[key] } }, () => setPrivacySettings(privacySettings));
   };
 
   const handleLogout = async () => {
@@ -161,7 +183,11 @@ export default function SettingsPage() {
 
         <div className="bg-surface rounded-2xl p-6 shadow-subtle">
           {preferencesError && (activeSection === "notifications" || activeSection === "privacy") && (
-            <p role="alert" className="mb-4 text-[13px] text-danger">{preferencesError}</p>
+            <p role="alert" className="mb-4 text-[13px] text-danger">
+              {preferencesError} {loadedPreferencesFor !== preferenceOwner && (
+                <button className="underline" onClick={() => setLoadAttempt(n => n + 1)}>Try again</button>
+              )}
+            </p>
           )}
           {activeSection === "account" && (
             <div className="space-y-6">
@@ -251,7 +277,7 @@ export default function SettingsPage() {
                 ]).map(({ key, label }) => (
                   <div key={key} className="flex items-center justify-between p-3.5 bg-surface-hover rounded-xl">
                     <span className="text-[13px] text-text-primary">{label}</span>
-                    <button onClick={() => handleNotifToggle(key)} disabled={preferencesSaving}
+                    <button onClick={() => handleNotifToggle(key)} disabled={preferencesSaving || loadedPreferencesFor !== preferenceOwner}
                       role="switch" aria-checked={notifSettings[key]} aria-label={label}
                       className={`relative w-11 h-6 rounded-full transition-colors ${notifSettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
@@ -278,19 +304,20 @@ export default function SettingsPage() {
                   </Link>
                 )}
                 {([
+                  { key: "allowDMs" as const, label: "Allow messages", desc: "Let anyone send you messages", icon: Shield },
+                  { key: "sendReadReceipts" as const, label: "Send read receipts", desc: "Let people see when you’ve read their messages", icon: CheckCheck },
                   { key: "profilePublic" as const, label: "Public profile", desc: "Anyone can see your profile", icon: Eye },
                   { key: "showLocation" as const, label: "Show location", desc: "Display your location on profile", icon: Globe },
                   { key: "showEmail" as const, label: "Show email", desc: "Display email on your profile", icon: Lock },
-                  { key: "allowDMs" as const, label: "Allow messages", desc: "Let anyone send you messages", icon: Shield },
                 ]).map(({ key, label, desc, icon: Icon }) => (
                   <div key={key} className="flex items-center gap-3 p-3.5 bg-surface-hover rounded-xl">
                     <Icon className="w-4 h-4 text-text-muted shrink-0" />
                     <div className="flex-1">
                       <span className="text-[13px] text-text-primary block">{label}</span>
-                      <span className="text-[11px] text-text-muted">{desc}</span>
+                      <span id={`privacy-${key}`} className="text-[11px] text-text-muted">{desc}</span>
                     </div>
-                    <button onClick={() => handlePrivacyToggle(key)} disabled={preferencesSaving}
-                      role="switch" aria-checked={privacySettings[key]} aria-label={label}
+                    <button onClick={() => handlePrivacyToggle(key)} disabled={preferencesSaving || loadedPreferencesFor !== preferenceOwner}
+                      role="switch" aria-checked={privacySettings[key]} aria-label={label} aria-describedby={`privacy-${key}`}
                       className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${privacySettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
                         style={{ left: privacySettings[key] ? "22px" : "4px" }} />

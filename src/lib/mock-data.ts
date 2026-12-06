@@ -705,28 +705,28 @@ export const mockConversations: Conversation[] = [
 
 export const mockDirectMessages: Record<string, DirectMessage[]> = {
   conv1: [
-    { id: "dm1", conversationId: "conv1", senderId: "1", content: "Hey Sarah! Loved your canyon run post. What route was that?", timestamp: demoActivityDate("2025-02-17T08:00:00") },
+    { id: "dm1", receipt: "read", conversationId: "conv1", senderId: "1", content: "Hey Sarah! Loved your canyon run post. What route was that?", timestamp: demoActivityDate("2025-02-17T08:00:00") },
     { id: "dm2", conversationId: "conv1", senderId: "2", content: "Thanks! It's the Angeles Crest Highway loop. Absolutely amazing early morning with no traffic.", timestamp: demoActivityDate("2025-02-17T08:15:00") },
-    { id: "dm3", conversationId: "conv1", senderId: "1", content: "I've been wanting to hit that in the R34. Would it be too much car for those roads?", timestamp: demoActivityDate("2025-02-17T08:30:00") },
+    { id: "dm3", receipt: "read", conversationId: "conv1", senderId: "1", content: "I've been wanting to hit that in the R34. Would it be too much car for those roads?", timestamp: demoActivityDate("2025-02-17T08:30:00") },
     { id: "dm4", conversationId: "conv1", senderId: "2", content: "The R34 would be perfect actually! The road is well maintained and the turns are wide enough. Just watch for gravel on some of the shaded corners.", timestamp: demoActivityDate("2025-02-17T09:00:00") },
     { id: "dm5", conversationId: "conv1", senderId: "2", content: "That canyon route sounds perfect! Let me know when you're heading out next.", timestamp: demoActivityDate("2025-02-17T09:30:00") },
   ],
   conv2: [
     { id: "dm6", conversationId: "conv2", senderId: "3", content: "Yo Alex! Cars & Coffee this Saturday at Malibu. You in?", timestamp: demoActivityDate("2025-02-16T17:00:00") },
-    { id: "dm7", conversationId: "conv2", senderId: "1", content: "100%! I'll bring the Supra. Just finished the new exhaust setup.", timestamp: demoActivityDate("2025-02-16T17:30:00") },
+    { id: "dm7", receipt: "read", conversationId: "conv2", senderId: "1", content: "100%! I'll bring the Supra. Just finished the new exhaust setup.", timestamp: demoActivityDate("2025-02-16T17:30:00") },
     { id: "dm8", conversationId: "conv2", senderId: "3", content: "Nice! I'm bringing the Eleanor. First public showing since the restoration.", timestamp: demoActivityDate("2025-02-16T18:00:00") },
-    { id: "dm9", conversationId: "conv2", senderId: "1", content: "That's going to steal the show for sure. What time are you getting there?", timestamp: demoActivityDate("2025-02-16T18:15:00") },
+    { id: "dm9", receipt: "delivered", conversationId: "conv2", senderId: "1", content: "That's going to steal the show for sure. What time are you getting there?", timestamp: demoActivityDate("2025-02-16T18:15:00") },
     { id: "dm10", conversationId: "conv2", senderId: "3", content: "The GT500 is coming to Cars & Coffee this Saturday. You bringing the Supra?", timestamp: demoActivityDate("2025-02-16T18:45:00") },
   ],
   conv3: [
     { id: "dm11", conversationId: "conv3", senderId: "4", content: "Hey! Are you going to the Oregon Trail Rally next month?", timestamp: demoActivityDate("2025-02-16T12:00:00") },
-    { id: "dm12", conversationId: "conv3", senderId: "1", content: "I've been thinking about it! Is spectating worth the drive from LA?", timestamp: demoActivityDate("2025-02-16T12:30:00") },
+    { id: "dm12", receipt: "read", conversationId: "conv3", senderId: "1", content: "I've been thinking about it! Is spectating worth the drive from LA?", timestamp: demoActivityDate("2025-02-16T12:30:00") },
     { id: "dm13", conversationId: "conv3", senderId: "4", content: "Absolutely! The stages through the forests are incredible to watch. Plus there's a huge car culture scene around it.", timestamp: demoActivityDate("2025-02-16T13:00:00") },
     { id: "dm14", conversationId: "conv3", senderId: "4", content: "Rally was insane! The STI handled the mud sections like a champ 🏁", timestamp: demoActivityDate("2025-02-16T14:20:00") },
   ],
   conv4: [
     { id: "dm15", conversationId: "conv4", senderId: "5", content: "Bro your Supra is fire. Have you ever thought about getting pinstriping done?", timestamp: demoActivityDate("2025-02-15T19:00:00") },
-    { id: "dm16", conversationId: "conv4", senderId: "1", content: "Actually yeah! I've been looking for someone who can do old school flame pinstriping. Know anyone?", timestamp: demoActivityDate("2025-02-15T19:30:00") },
+    { id: "dm16", receipt: "delivered", conversationId: "conv4", senderId: "1", content: "Actually yeah! I've been looking for someone who can do old school flame pinstriping. Know anyone?", timestamp: demoActivityDate("2025-02-15T19:30:00") },
     { id: "dm17", conversationId: "conv4", senderId: "5", content: "I'll send you the contact for the pinstriper. He's the best in Houston.", timestamp: demoActivityDate("2025-02-15T21:00:00") },
   ],
 };

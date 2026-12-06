@@ -18,7 +18,7 @@ import {
 } from "@/lib/firestore";
 import type { CallSession } from "@/types";
 import { ArrowLeft, Send, Image as ImageIcon, Phone, Video, PhoneOff, Lock, Loader2 } from "lucide-react";
-import { format, isToday, isYesterday } from "date-fns";
+import { MessageHistory } from "@/components/messages/MessageHistory";
 
 const DEFAULT_STUN_SERVERS = [
   "stun:stun.l.google.com:19302",
@@ -540,12 +540,6 @@ export default function ConversationPage() {
     }
   };
 
-  const formatMessageDate = (date: Date) => {
-    if (isToday(date)) return format(date, "h:mm a");
-    if (isYesterday(date)) return `Yesterday ${format(date, "h:mm a")}`;
-    return format(date, "MMM d, h:mm a");
-  };
-
   const callStatusText = activeCall
     ? activeCall.status === "ringing"
       ? "Calling..."
@@ -687,44 +681,13 @@ export default function ConversationPage() {
             <Loader2 className="w-5 h-5 text-primary animate-spin" />
           </div>
         ) : (
-          <>
-            {messages.map((msg, index) => {
-              const isOwn = msg.senderId === currentUserId;
-              const showTime = index === 0 || (messages[index - 1].timestamp.getTime() + 300000 < msg.timestamp.getTime());
-              return (
-                <div key={msg.id}>
-                  {showTime && (
-                    <div className="text-center my-3">
-                      <span className="text-[10px] text-text-muted bg-surface-hover px-2 py-0.5 rounded-full">{formatMessageDate(msg.timestamp)}</span>
-                    </div>
-                  )}
-                  <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed ${isOwn ? "bg-primary text-white rounded-br-sm" : "bg-surface-hover shadow-subtle text-text-primary rounded-bl-sm"}`}>
-                      {msg.content && !msg.decryptError && <div>{msg.content}</div>}
-                      {msg.attachmentUrl && (
-                        <img
-                          src={msg.attachmentUrl}
-                          alt="Message attachment"
-                          className={`mt-2 rounded-xl border ${isOwn ? "border-white/20" : "border-border"} max-h-64 object-cover`}
-                        />
-                      )}
-                      {msg.decryptError && (
-                        <div className={`flex items-center gap-1 text-[11px] mt-1 ${isOwn ? "text-white/70" : "text-danger/80"}`}>
-                          <Lock className="w-3 h-3" />
-                          <span>{msg.content}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            {!messagesLoading && messages.length === 0 && (
-              <div className="text-center py-10 text-[13px] text-text-muted">
-                No messages yet. Start the conversation.
-              </div>
-            )}
-          </>
+          <MessageHistory
+            key={scope}
+            messages={messages}
+            conversationId={convId}
+            currentUserId={currentUserId}
+            trackViews={Boolean(user && !isDemoMode)}
+          />
         )}
       </div>
 
