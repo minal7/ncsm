@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   User, Bell, Shield, Palette, LogOut,
-  Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car,
+  Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car, ChevronRight,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useCars } from "@/hooks/useCars";
@@ -267,6 +267,16 @@ export default function SettingsPage() {
             <div className="space-y-6">
               <h2 className="text-[17px] font-semibold text-text-primary">Privacy & Security</h2>
               <div className="space-y-2">
+                {useFirebase && (
+                  <Link href="/messages/encryption" className="flex items-center gap-3 rounded-xl bg-surface-hover p-3.5 hover:text-primary">
+                    <Lock className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                    <div className="flex-1">
+                      <span className="block text-[13px] text-text-primary">Message PIN encryption</span>
+                      <span className="text-[11px] text-text-muted">Use a PIN and passkey for encrypted messages</span>
+                    </div>
+                    <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
                 {([
                   { key: "profilePublic" as const, label: "Public profile", desc: "Anyone can see your profile", icon: Eye },
                   { key: "showLocation" as const, label: "Show location", desc: "Display your location on profile", icon: Globe },

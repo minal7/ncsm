@@ -1341,7 +1341,7 @@ export async function enrollMessagePin(payload: {
   serverShare: string;
 }) {
   const result = await callDb<MessagePinStatus>("enrollMessagePin", payload);
-  invalidateCurrentUserCaches(["users:"]);
+  invalidateCurrentUserCaches(["users:", "read:getUser:"]);
   return result;
 }
 

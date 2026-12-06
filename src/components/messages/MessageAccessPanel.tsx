@@ -35,8 +35,8 @@ function PinField({ id, label, value, onChange }: {
   );
 }
 
-export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, legacyCode, createPin, unlockPin, unlockLegacy, retry }:
-  ReturnType<typeof useMessageEncryption>
+export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, legacyCode, createPin, unlockPin, unlockLegacy, retry, onBack, managePin }:
+  ReturnType<typeof useMessageEncryption> & { onBack?: () => void; managePin?: boolean }
 ) {
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -44,8 +44,8 @@ export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, l
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const creating = status === "needs-setup";
-  const entering = status === "needs-pin";
+  const creating = status === "standard" || status === "legacy-ready";
+  const entering = status === "needs-pin" && !managePin;
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -68,20 +68,25 @@ export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, l
     setConfirmPin("");
   };
 
+  const setupText = {
+    title: "Set up PIN encryption",
+    description: "Use a 4-digit PIN and a passkey to open your messages. New texts are end-to-end encrypted when both people have enabled encryption. Photos and earlier standard texts keep their original protection.",
+  };
   const text = {
     loading: { title: "Checking message access", description: "Checking whether this device can open your conversations." },
-    ready: { title: "", description: "" },
-    "needs-setup": {
-      title: "Protect your messages",
-      description: "Create a 4-digit PIN and pair it with a passkey. Ten wrong PINs permanently disable recovery of this encrypted history.",
+    ready: {
+      title: "PIN encryption is on",
+      description: "Use your PIN and passkey to open conversations. New texts are end-to-end encrypted when both people have enabled encryption.",
     },
+    standard: setupText,
+    "legacy-ready": setupText,
     "needs-pin": {
       title: "Unlock your messages",
       description: "Enter your 4-digit PIN, then unlock with your passkey.",
     },
     "needs-legacy-key": {
-      title: "Move your encryption key",
-      description: "Use your existing passkey or recovery code once to move your encrypted history to the new PIN.",
+      title: "Restore your message key",
+      description: "Use your existing passkey or recovery code to open your encrypted history on this device. You can then add a PIN if you choose.",
     },
     locked: {
       title: "Message PIN locked",
@@ -89,7 +94,7 @@ export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, l
     },
     "key-unavailable": {
       title: "Encryption key unavailable",
-      description: "Open NCSM on the device that already holds your current key to move your encrypted history to the new PIN.",
+      description: "Open NCSM on the device that holds your message key to read your encrypted history or set up a PIN.",
     },
     error: {
       title: "Couldn’t check message access",
@@ -99,13 +104,19 @@ export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, l
       title: "Sign in to read messages",
       description: "Use your NCSM account to open your conversations.",
     },
-  }[status];
+  }[managePin && status === "needs-pin" ? "ready" : status];
 
   return (
     <div className="mx-auto w-full max-w-lg py-4 sm:py-8">
-      <Link href="/messages" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-text-secondary hover:text-text-primary">
-        <ArrowLeft className="size-4" aria-hidden="true" /> Back to messages
-      </Link>
+      {onBack ? (
+        <button type="button" disabled={busy} onClick={onBack} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-text-secondary hover:text-text-primary">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Back to conversation
+        </button>
+      ) : (
+        <Link href="/messages" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-text-secondary hover:text-text-primary">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Back to messages
+        </Link>
+      )}
       <section className="mt-3 rounded-xl border border-border bg-surface p-5 sm:p-7" aria-labelledby="message-access-heading" aria-busy={busy}>
         <LockKeyhole className="mb-4 size-6 text-primary" aria-hidden="true" />
         <h1 id="message-access-heading" className="display-heading text-4xl sm:text-5xl">{text.title}</h1>
@@ -123,6 +134,7 @@ export function MessageAccessPanel({ status, attemptsRemaining, legacyPasskey, l
             {creating && pinPattern.test(confirmPin) && pin !== confirmPin && (
               <p className="text-sm text-danger">Enter the same PIN in both fields.</p>
             )}
+            {creating && <p className="text-sm text-text-secondary">Ten incorrect PINs in a row permanently disable recovery of your encrypted history.</p>}
             <button type="submit" disabled={busy || !pinPattern.test(pin) || (creating && pin !== confirmPin)} className="action-primary w-full px-4 text-sm">
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
               {creating ? "Create PIN and passkey" : "Unlock messages"}

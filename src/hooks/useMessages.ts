@@ -131,15 +131,26 @@ export function useDirectMessages(conversationId: string) {
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [peerPublicKey, setPeerPublicKey] = useState("");
-  const [peerId, setPeerId] = useState("");
+  const [peer, setPeer] = useState<{ scope: string; uid: string; publicKey: string } | null>(null);
   const useFirebase = isFirebaseConfigured && !isDemoMode && !!user;
   const useMockData = isDemoMode || !isFirebaseConfigured;
   const publicKeyCacheRef = useRef<Record<string, string>>({});
   const knownPeerKeysRef = useRef<Record<string, Set<string>>>({});
   const encryption = useMessageEncryption(useFirebase ? user : null, conversationId);
-  const hasLocalPrivateKey = encryption.status === "ready";
-  const e2eeEnabled = hasLocalPrivateKey && Boolean(peerPublicKey);
+  const { canOpenMessages, verifyAccess } = encryption;
+  const hasLocalPrivateKey = encryption.status === "ready" || encryption.status === "legacy-ready";
+  const hasPublishedKey = canOpenMessages && encryption.status !== "standard";
+  const scope = `${user?.uid}:${conversationId}`;
+  const currentPeer = peer?.scope === scope ? peer : null;
+  const peerId = currentPeer?.uid || "";
+  const peerPublicKey = currentPeer?.publicKey || "";
+
+  let textMode: "standard" | "encrypted" | "checking" | "needs-key" = "standard";
+  if (useFirebase && (!canOpenMessages || (hasPublishedKey && !currentPeer))) {
+    textMode = "checking";
+  } else if (hasPublishedKey && peerPublicKey) {
+    textMode = hasLocalPrivateKey ? "encrypted" : "needs-key";
+  }
 
   const rememberPeerPublicKey = useCallback((uid: string, key: string) => {
     const normalized = key.trim();
@@ -169,7 +180,7 @@ export function useDirectMessages(conversationId: string) {
   }, [rememberPeerPublicKey]);
 
   useEffect(() => {
-    if (!useFirebase || !user || !hasLocalPrivateKey) return;
+    if (!useFirebase || !user || !hasPublishedKey) return;
     let cancelled = false;
     let checking = false;
     async function loadPeer(uid: string) {
@@ -178,11 +189,11 @@ export function useDirectMessages(conversationId: string) {
       try {
         const convo = await getConversation(conversationId);
         const otherUid = convo?.participants.find((id) => id !== uid) || "";
-        const key = otherUid ? (await getUser(otherUid))?.e2eePublicKey || "" : "";
+        if (!otherUid) return;
+        const key = (await getUser(otherUid))?.e2eePublicKey || "";
         if (cancelled) return;
-        setPeerId(otherUid);
-        setPeerPublicKey(key);
-        if (key && otherUid) {
+        setPeer({ scope, uid: otherUid, publicKey: key });
+        if (key) {
           publicKeyCacheRef.current[otherUid] = key;
           rememberPeerPublicKey(otherUid, key);
         }
@@ -197,11 +208,13 @@ export function useDirectMessages(conversationId: string) {
     };
     void loadPeer(user.uid);
     const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [useFirebase, user, conversationId, hasLocalPrivateKey, rememberPeerPublicKey]);
+  }, [useFirebase, user, conversationId, scope, hasPublishedKey, rememberPeerPublicKey]);
 
   useEffect(() => {
     if (authLoading && isFirebaseConfigured && !isDemoMode) {
@@ -217,7 +230,7 @@ export function useDirectMessages(conversationId: string) {
       return;
     }
 
-    if (!user || !hasLocalPrivateKey) {
+    if (!user || !canOpenMessages) {
       setMessages([]);
       setLoading(Boolean(user));
       return;
@@ -236,7 +249,13 @@ export function useDirectMessages(conversationId: string) {
 
       const decrypted = await Promise.all(
         incoming.map(async (msg) => {
-          if (!msg.encrypted || !msg.ciphertext || !msg.iv) return msg;
+          if (!msg.encrypted) return msg;
+          if (!hasLocalPrivateKey) {
+            return { ...msg, content: "Encrypted message · key needed on this device", decryptError: true };
+          }
+          if (!msg.ciphertext || !msg.iv) {
+            return { ...msg, content: "Unable to decrypt message", decryptError: true };
+          }
 
           const ownPublicKeyHint = msg.senderId === user.uid ? msg.senderPublicKey : msg.recipientPublicKey;
           const peerKeyCandidates = msg.senderId === user.uid
@@ -255,7 +274,7 @@ export function useDirectMessages(conversationId: string) {
           )];
 
           if (uniquePeerKeys.length === 0 && msg.senderId !== user.uid) {
-            const fetchedPeerKey = await readPublicKeyForUser(msg.senderId);
+            const fetchedPeerKey = await readPublicKeyForUser(msg.senderId).catch(() => null);
             if (fetchedPeerKey) {
               uniquePeerKeys.push(fetchedPeerKey);
             }
@@ -301,6 +320,7 @@ export function useDirectMessages(conversationId: string) {
     user,
     peerId,
     peerPublicKey,
+    canOpenMessages,
     hasLocalPrivateKey,
     getKnownPeerPublicKeys,
     rememberPeerPublicKey,
@@ -308,9 +328,9 @@ export function useDirectMessages(conversationId: string) {
   ]);
 
   useEffect(() => {
-    if (!useFirebase || !user || !hasLocalPrivateKey) return;
+    if (!useFirebase || !user || !canOpenMessages) return;
     markConversationRead(conversationId, user.uid).catch(() => {});
-  }, [useFirebase, user, conversationId, hasLocalPrivateKey, messages.length]);
+  }, [useFirebase, user, conversationId, canOpenMessages, messages.length]);
 
   const sendMsg = useCallback(
     async (input: SendMessageInput) => {
@@ -320,7 +340,7 @@ export function useDirectMessages(conversationId: string) {
       const attachmentType = payload.attachmentType;
       if (!rawContent && !attachmentUrl) return;
 
-      if (!useFirebase || !user) {
+      if (useMockData) {
         const newMsg: DirectMessage = {
           id: `local_${Date.now()}`,
           conversationId,
@@ -338,13 +358,18 @@ export function useDirectMessages(conversationId: string) {
         return;
       }
 
-      if (!hasLocalPrivateKey) throw new Error("Unlock your messages first.");
-      if (rawContent && !peerPublicKey) {
-        throw new Error("This person needs to set up encrypted messaging before you can send a message.");
-      }
+      if (!user || !canOpenMessages || !await verifyAccess()) throw new Error("Unlock your messages first.");
+      if (rawContent && textMode === "checking") throw new Error("Checking this conversation’s encryption.");
 
-      const encryptedPayload = rawContent
-        ? { ...(await encryptForPeer(user.uid, peerPublicKey, rawContent)), recipientPublicKey: peerPublicKey }
+      // A peer can enroll while a draft is open. Check before transmitting standard text.
+      let recipientKey = hasPublishedKey ? peerPublicKey : "";
+      if (rawContent && hasPublishedKey && !recipientKey) {
+        recipientKey = (await getUser(peerId))?.e2eePublicKey || "";
+        if (recipientKey) setPeer({ scope, uid: peerId, publicKey: recipientKey });
+      }
+      if (rawContent && recipientKey && !hasLocalPrivateKey) throw new Error("Restore your message key to send encrypted text.");
+      const encryptedPayload = rawContent && recipientKey
+        ? { ...(await encryptForPeer(user.uid, recipientKey, rawContent)), recipientPublicKey: recipientKey }
         : undefined;
 
       await firestoreSendMessage(conversationId, user.uid, {
@@ -355,19 +380,25 @@ export function useDirectMessages(conversationId: string) {
       });
     },
     [
-      useFirebase,
+      useMockData,
       user,
       conversationId,
       peerPublicKey,
+      canOpenMessages,
+      verifyAccess,
+      hasPublishedKey,
       hasLocalPrivateKey,
+      peerId,
+      scope,
+      textMode,
     ]
   );
 
   return {
-    messages: useFirebase && !hasLocalPrivateKey ? [] : messages,
+    messages: useFirebase && !canOpenMessages ? [] : messages,
     loading,
     sendMessage: sendMsg,
-    e2eeEnabled,
+    textMode,
     encryption,
   };
 }

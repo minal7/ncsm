@@ -148,10 +148,11 @@ export default function ConversationPage() {
     messages,
     loading: messagesLoading,
     sendMessage,
-    e2eeEnabled,
+    textMode,
     encryption,
   } = useDirectMessages(convId);
   const { upload, uploading } = useImageUpload();
+  const [pinSetupScope, setPinSetupScope] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState("");
   const [sendingImage, setSendingImage] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -494,15 +495,18 @@ export default function ConversationPage() {
     );
   }
 
-  if (!isDemoMode && encryption.status !== "ready") {
-    return <MessageAccessPanel key={encryption.status} {...encryption} />;
+  const scope = `${currentUserId}:${convId}`;
+  const settingUpPin = encryption.pinIsOptional && pinSetupScope === scope;
+  if (!isDemoMode && (!encryption.canOpenMessages || settingUpPin)) {
+    return <MessageAccessPanel key={`${scope}:${encryption.status}`} {...encryption} onBack={settingUpPin ? () => setPinSetupScope(null) : undefined} />;
   }
 
   const participantPhoto = conversation.participantPhoto ||
     `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(conversation.participantName || "Participant")}`;
 
+  const canSendText = textMode === "standard" || textMode === "encrypted";
   const handleSend = async () => {
-    if (!newMessage.trim() || sendingMessage) return;
+    if (!canSendText || !newMessage.trim() || sendingMessage) return;
     setComposerError("");
     atBottomRef.current = true;
     setSendingMessage(true);
@@ -550,7 +554,12 @@ export default function ConversationPage() {
       : "Call ended"
     : "";
 
-  const e2eeStatusText = e2eeEnabled ? "Text messages are end-to-end encrypted" : "Waiting for the other person to set up encryption";
+  const deliveryLabel = {
+    encrypted: "New texts are end-to-end encrypted",
+    standard: "Standard text (no end-to-end encryption)",
+    checking: "Checking text encryption…",
+    "needs-key": "Your key is needed to send encrypted text",
+  }[textMode];
   const openSignIn = () => router.push("/signin");
 
   return (
@@ -559,28 +568,31 @@ export default function ConversationPage() {
         <button onClick={() => router.push("/messages")} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
           <ArrowLeft className="w-5 h-5 text-text-muted" />
         </button>
-        <Link href={`/user/${conversation.participantId}`} className="flex items-center gap-3 flex-1 min-w-0 hover:opacity-80 transition-opacity">
+        <Link href={`/user/${conversation.participantId}`} className="shrink-0 hover:opacity-80 transition-opacity">
           <img src={participantPhoto} alt={conversation.participantName} className="w-10 h-10 rounded-full object-cover ring-2 ring-border" />
-          <div className="min-w-0">
-            <h2 className="font-semibold text-[13px] text-text-primary truncate">{conversation.participantName}</h2>
-            <div className="text-[11px] flex items-center gap-1 text-text-muted">
-              <Lock className="w-3 h-3" />
-              {isDemoMode ? (
-                <button
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    openSignIn();
-                  }}
-                  className="text-left hover:text-primary transition-colors"
-                  title="Sign in to enable encrypted messages"
-                >
-                  Sign in to enable encrypted messages
-                </button>
-              ) : e2eeStatusText}
-            </div>
-          </div>
         </Link>
+        <div className="flex-1 min-w-0">
+          <h2 className="font-semibold text-[13px] text-text-primary truncate">
+            <Link href={`/user/${conversation.participantId}`}>{conversation.participantName}</Link>
+          </h2>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-muted">
+            {isDemoMode ? (
+              <Link href="/signin" className="hover:text-primary">Sign in to enable encrypted messages</Link>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1">
+                  {textMode === "encrypted" && <Lock className="size-3 shrink-0" aria-hidden="true" />}
+                  {deliveryLabel}
+                </span>
+                {encryption.pinIsOptional && (
+                  <button type="button" onClick={() => setPinSetupScope(scope)} className="font-semibold text-primary hover:underline">
+                    {encryption.status === "needs-legacy-key" || encryption.status === "key-unavailable" ? "Restore message key" : "Set up PIN encryption"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
         <div className="flex items-center gap-1">
           <button
             onClick={() => isDemoMode ? openSignIn() : startCall("audio")}
@@ -699,7 +711,7 @@ export default function ConversationPage() {
                       {msg.decryptError && (
                         <div className={`flex items-center gap-1 text-[11px] mt-1 ${isOwn ? "text-white/70" : "text-danger/80"}`}>
                           <Lock className="w-3 h-3" />
-                          <span>{msg.content?.includes("Locked") ? "Unlock your keys to read" : msg.content?.includes("unavailable") ? "Key not on this device" : "Decryption failed"}</span>
+                          <span>{msg.content}</span>
                         </div>
                       )}
                     </div>
@@ -733,7 +745,7 @@ export default function ConversationPage() {
           }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             aria-label="Message" placeholder="Type a message..." className="flex-1 bg-transparent text-[13px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
-          <button onClick={handleSend} aria-label="Send message" disabled={sendingMessage || !newMessage.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
+          <button onClick={handleSend} aria-label="Send message" disabled={!canSendText || sendingMessage || !newMessage.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
             {sendingMessage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
           </button>
         </div>

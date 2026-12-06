@@ -1897,6 +1897,14 @@ async function opSendMessage(
       if (!acceptsDirectMessages(recipient.data())) {
         throw new DbApiError(403, "The recipient has turned off direct messages", "forbidden");
       }
+      // Enrollment publishes the key in a transaction. Recheck both profiles
+      // before committing standard text from a client with an older view.
+      if (plainContent && !encryptedPayload && recipient.data()?.e2eePublicKey) {
+        const sender = await tx.get(db.collection("users").doc(senderId));
+        if (sender.data()?.e2eePublicKey) {
+          throw new DbApiError(409, "Encryption is now enabled for this conversation. Try sending again.", "message_encryption_required");
+        }
+      }
     }
 
     const messageRef = convoRef.collection("messages").doc();
