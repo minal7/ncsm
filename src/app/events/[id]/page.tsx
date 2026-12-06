@@ -268,9 +268,9 @@ export default function EventDetailPage() {
       </button>
 
       <div className="relative rounded-2xl overflow-hidden mb-6">
-        {event.image ? <img src={event.image} alt={event.title} className="w-full aspect-[16/7] object-cover" /> : <div className="h-48 bg-slate-700" />}
+        {event.image ? <img src={event.image} alt={event.title} className="w-full aspect-[4/3] sm:aspect-[16/7] object-cover" /> : <div className="h-48 bg-slate-700" />}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-        {event.image && <a href={event.image} target="_blank" rel="noopener noreferrer" className="absolute top-3 right-3 rounded-lg bg-black/65 px-3 py-2 text-xs font-semibold text-white">View full image</a>}
+        {event.image && <a href={event.image} target="_blank" rel="noopener noreferrer" className="absolute top-3 right-3 z-10 rounded-lg bg-black/65 px-3 py-2 text-xs font-semibold text-white">View full image</a>}
         <div className="absolute bottom-4 left-4 right-4">
           <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 text-white glass mb-2">
             {categoryLabels[event.category] || event.category}
