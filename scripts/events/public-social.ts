@@ -1,12 +1,12 @@
 import { DomUtils, parseDocument } from "htmlparser2";
 import { canonicalTipUrl } from "../../src/lib/server/events/tips";
-import { inRegion } from "../../src/lib/event-region";
+import { inRegion, type EventRegion } from "../../src/lib/event-region";
 import { readFeed, type Harvest, type Reader } from "./feeds";
 import type { Reference } from "../../src/lib/server/events/organizer-profiles";
 
 export type FlyerPost = {
   url: string; notes: string; sourceName: string; submittedBy: string; imageUrls: string[];
-  postedAt?: Date; imageHost?: string; organizerReferences?: Reference[];
+  postedAt?: Date; imageHost?: string; creditUrl?: string; organizerReferences?: Reference[];
 };
 
 const day = 86_400_000;
@@ -98,23 +98,36 @@ export async function readInstagramGallery(source: typeof instagramGalleries[num
 }
 
 // The weekend feed links to the publisher's event pages, which credit original organizer announcements.
-export async function discoverSocialLinks(weekend: Harvest, read: Reader = readFeed) {
-  const pages = new Set<string>();
+export async function discoverSocialSources(weekend: Harvest, region: EventRegion, read: Reader = readFeed) {
+  const pages = new Map<string, Set<string>>();
   for (const listing of weekend.events) {
-    if (!inRegion("bay-area", listing.city, listing.state)) continue;
+    if (!inRegion(region, listing.city, listing.state)) continue;
     const url = new URL(listing.source.url);
-    if (url.origin === "https://www.ryvve.app" && url.pathname.startsWith("/events/")) pages.add(url.href);
+    if (url.origin !== "https://www.ryvve.app" || !url.pathname.startsWith("/events/")) continue;
+    const images = pages.get(url.href) || new Set<string>();
+    if (listing.image?.startsWith("https://firebasestorage.googleapis.com/")) images.add(listing.image);
+    pages.set(url.href, images);
   }
-  pages.add("https://cruisinnorth.com/");
+  pages.set("https://cruisinnorth.com/", new Set());
   const links = new Set<string>();
-  for (const page of pages) {
+  const flyers = new Map<string, FlyerPost | null>();
+  for (const [page, images] of pages) {
     const doc = parseDocument(await read(new URL(page)));
+    const events = new Set<string>();
     for (const anchor of DomUtils.getElementsByTagName("a", doc.children)) {
       const url = socialPermalink(anchor.attribs.href);
       if (url) links.add(url);
+      if (url?.startsWith("https://www.facebook.com/events/")) events.add(url);
+    }
+    if (events.size === 1 && images.size === 1) {
+      const [url] = events, [image] = images;
+      const old = flyers.get(url);
+      if (old === undefined) flyers.set(url, { url, notes: "", sourceName: "Ryvve", creditUrl: page,
+        submittedBy: "feed:organizer-social-links", imageHost: "firebasestorage.googleapis.com", imageUrls: [image] });
+      else if (old && old.imageUrls[0] !== image) flyers.set(url, null);
     }
   }
-  return [...links];
+  return { urls: [...links], flyers: [...flyers.values()].filter((p): p is FlyerPost => p !== null) };
 }
 
 export async function readPostPreview(url: string, read: Reader = readFeed): Promise<FlyerPost | null> {

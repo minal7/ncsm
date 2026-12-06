@@ -10,7 +10,7 @@ import clubs from "./clubs.json";
 import { readIcal, readRyvve, readSquarespace, readTribe, type Harvest } from "./feeds";
 import { metaAccounts, metaSourceId, readMeta, readSourceImage } from "./meta";
 import { peninsulaFeed, readPeninsula } from "./peninsula";
-import { atomSource, discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
+import { atomSource, discoverSocialSources, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
 import { importPublicAccounts, type Platform } from "./account-posts";
 import { reconcilePublicVenues } from "./venue-conflicts";
 import { publishReadyEvents } from "./publish";
@@ -143,13 +143,15 @@ async function main() {
     }
     const name = "organizer-social-links";
     if (selected(name)) jobs.push({ name, run: async () => {
-      const urls = await discoverSocialLinks(await california());
+      const { urls, flyers } = await discoverSocialSources(await california(), region);
+      if (flyers.length) await savePosts(name, flyers, 2);
+      const withFlyer = new Set(flyers.map(f => f.url));
       const cache = store?.collection("eventSocialPreviews");
       const refs = cache && urls.map(url => cache.doc(digest(url)));
       const cached = store && refs?.length ? await store.getAll(...refs) : [];
       const due = urls.map((url, i) => ({ url, checked: cached[i]?.get("checkedAt")?.toMillis() || 0,
         next: cached[i]?.get("tryAfter")?.toMillis() || 0 }))
-        .filter(item => item.next <= now.getTime())
+        .filter(item => !withFlyer.has(item.url) && item.next <= now.getTime())
         .sort((a, b) => a.checked - b.checked).slice(0, 4);
       const errors: string[] = [];
       for (const { url } of due) {

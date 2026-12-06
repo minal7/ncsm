@@ -183,6 +183,7 @@ export async function readSquarespace(club: Club, window: Window, read: Reader =
     const url = new URL(row.fullUrl, club.calendar);
     const endDate = Number.isFinite(row.endDate) ? new Date(Math.floor(row.endDate / 1000) * 1000).toISOString() : date;
     append(result, { feed: club.id, externalId: String(row.id), source: { name: club.name, url: url.href },
+      ...(sourceUrl(row.assetUrl) ? { image: sourceUrl(row.assetUrl) } : {}),
       priority: 20, title, date, endDate, timeZone: body.website?.timeZone || club.timeZone, timePrecision: row.structuredContent?.allDay ? "all-day" : "time",
       ...place, address: [field(venue.addressLine1), place.city, place.state].filter(Boolean).join(", "),
       organizer: club.name, category: categoryFor([title, ...(row.categories ?? [])].join(" ")), description: "",

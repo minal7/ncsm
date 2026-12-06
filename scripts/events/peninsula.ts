@@ -15,6 +15,8 @@ export async function readPeninsula(window: Window, read: Reader = readFeed) {
   const doc = parseDocument(await read(new URL(url)));
   const elements = (tag: string) => DomUtils.getElementsByTagName(tag, doc.children);
   const title = DomUtils.textContent(elements("h1")[0] || []).trim();
+  const photo = elements("img").find(el => /cars (?:and coffee|gathered)|cars, hot rods/i.test(el.attribs.alt || ""));
+  const image = photo?.attribs.src && new URL(photo.attribs.src, url);
   const script = elements("script").find(el => el.attribs.type === "application/ld+json" && DomUtils.textContent(el).includes("CafeOrCoffeeShop"));
   const venue = script && JSON.parse(DomUtils.textContent(script));
   const address = venue?.address;
@@ -38,6 +40,7 @@ export async function readPeninsula(window: Window, read: Reader = readFeed) {
       const date = localInstant(day.toString(), start, zone), endDate = localInstant(day.toString(), end, zone);
       if (Date.parse(endDate) < window.from.getTime() || Date.parse(date) > window.to.getTime()) continue;
       events.push({ feed: peninsulaFeed, externalId: day.toString(), priority: 20, source: { name: venue.name, url },
+        ...(image && image.origin === new URL(url).origin ? { image: image.href } : {}),
         title, organizer: title, address: address.streetAddress, city: address.addressLocality, state: address.addressRegion,
         category: "cars-and-coffee", date, endDate, timeZone: zone, timePrecision: "time", status: "scheduled", description: "" });
     }

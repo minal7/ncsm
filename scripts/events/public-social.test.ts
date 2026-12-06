@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accountPost, accountResults } from "./account-posts";
 import { verifiedVenueCity } from "./venue-conflicts";
-import { discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, socialPermalink } from "./public-social";
+import { discoverSocialSources, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, socialPermalink } from "./public-social";
 import type { Listing } from "../../src/lib/server/events/model";
 
 const now = new Date("2026-12-05T20:00:00Z");
@@ -40,7 +40,10 @@ describe("public organizer intake", () => {
     const event = { city:"San Jose", state:"CA", source:{url:"https://www.ryvve.app/events/local"} } as Listing;
     const read = async (url: URL) => url.hostname === "www.ryvve.app" ?
       '<a href="https://www.facebook.com/events/123">Original</a><a href="https://www.instagram.com/publisher/">Follow</a>' : "";
-    expect(await discoverSocialLinks({events:[event, {...event,city:"Los Angeles"}],skipped:0},read)).toEqual(["https://www.facebook.com/events/123"]);
+    const photo = "https://firebasestorage.googleapis.com/v0/b/calendar/o/toy-drive";
+    const found = await discoverSocialSources({ events: [{ ...event, image: photo }, { ...event, city: "Los Angeles" }], skipped: 0 }, "bay-area", read);
+    expect(found.urls).toEqual(["https://www.facebook.com/events/123"]);
+    expect(found.flyers).toMatchObject([{ url: found.urls[0], creditUrl: event.source.url, imageUrls: [photo], notes: "" }]);
   });
 
   it("rejects generic previews and links redirected to a different organizer post", async () => {

@@ -22,7 +22,7 @@ export function canonicalTipUrl(raw: unknown) {
   return url.href;
 }
 
-type TipInput = { url?: unknown; notes?: unknown; submittedBy: string; sourceName?: string; images?: Buffer[]; postedAt?: Date; originKey?: string; sourceVersion?: string; sourceRank?: number; unknownPostDate?: boolean };
+type TipInput = { url?: unknown; notes?: unknown; submittedBy: string; sourceName?: string; creditUrl?: string; images?: Buffer[]; postedAt?: Date; originKey?: string; sourceVersion?: string; sourceRank?: number; unknownPostDate?: boolean };
 
 export async function submitTip(db: Firestore, input: TipInput) {
   const url = input.url ? canonicalTipUrl(input.url) : "";
@@ -57,8 +57,10 @@ export async function submitTip(db: Firestore, input: TipInput) {
     const imageCount = images.length || (replacesMedia ? 0 : previousCount);
     tx.set(ref, { kind: "flyer", url, notes: notes || (replacesMedia ? "" : previous.get("notes")) || "", status: "pending",
       sourceName: input.sourceName || previous.get("sourceName") || (url ? new URL(url).hostname.replace(/^www\./, "") : "Community flyer"),
+      creditUrl: input.creditUrl || null,
       sourceVersion: input.sourceVersion || previous.get("sourceVersion") || "", submittedBy: previous.get("submittedBy") || input.submittedBy, createdAt: previous.get("createdAt") || now,
       postedAt: input.postedAt || previous.get("postedAt") || now, imageCount,
+      ...(images.length ? { mediaOrigin: input.submittedBy.startsWith("feed:") ? "public-feed" : "member", coverIndex: null } : {}),
       unknownPostDate: input.unknownPostDate ?? previous.get("unknownPostDate") ?? false,
       sourceRank: input.sourceRank || previous.get("sourceRank") || 0,
       parseState: "queued", parseToken: null, parseDue: now, reviewUntil: null, reason: "", listing: null }, { merge: true });
@@ -83,7 +85,7 @@ export async function processTip(db: Firestore, id: string, parser = parseFlyer)
     const due = snap.get("parseDue")?.toMillis();
     if (snap.get("status") !== "pending" || due == null || due > Date.now()) return null;
     tx.update(ref, { parseState: "processing", parseToken: token, parseDue: new Date(Date.now() + 5 * 60_000) });
-    return { id, url: snap.get("url"), sourceName: snap.get("sourceName"), notes: snap.get("notes"), postedAt: (snap.get("postedAt") || snap.get("createdAt")).toDate(), unknownPostDate: snap.get("unknownPostDate") === true,
+    return { id, url: snap.get("url"), sourceName: snap.get("sourceName"), creditUrl: snap.get("creditUrl"), notes: snap.get("notes"), postedAt: (snap.get("postedAt") || snap.get("createdAt")).toDate(), unknownPostDate: snap.get("unknownPostDate") === true,
       calendar: snap.get("kind") === "calendar" ? snap.get("listing") as Listing : null };
   });
   if (!input) return;
@@ -93,6 +95,7 @@ export async function processTip(db: Firestore, id: string, parser = parseFlyer)
     const listing = input.calendar || result.listing;
     update = { parseState: result.state, reason: result.reason, listing, revision: token, parseDue: null,
       flyerOrganizerProfiles: result.state === "ready" ? result.organizerProfiles || [] : [],
+      coverIndex: result.state === "ready" ? result.coverIndex ?? null : null,
       reviewUntil: listing && result.state !== "excluded" ? listingExpiry(listing) : null,
       status: result.state === "excluded" ? "excluded" : "pending" };
   } catch {
