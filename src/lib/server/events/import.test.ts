@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readIcal, readRyvve, readTribe, type Club } from "../../../../scripts/events/feeds";
-import { readMeta } from "../../../../scripts/events/meta";
+import { readAuthorizedPage, readMeta } from "../../../../scripts/events/meta";
 import { readPeninsula } from "../../../../scripts/events/peninsula";
 import { interpretFlyer, type FlyerInput } from "./flyers";
 import { canonicalTipUrl } from "./tips";
@@ -46,6 +46,22 @@ describe("flyer review drafts", () => {
 });
 
 describe("source connectors", () => {
+  it("imports the authorized Page and linked professional account without choosing between unrelated Pages", async () => {
+    const first = { id: "1", name: "Other page", access_token: "fixture-one" };
+    const second = { id: "2", name: "NCSM", access_token: "fixture-two", instagram_business_account: { id: "3" } };
+    const read = async (url: URL) => {
+      expect(url.hostname).toBe("graph.facebook.com");
+      return JSON.stringify(url.searchParams.has("after") ? { data: [second] } : { data: [first], paging: { next: "more", cursors: { after: "next-page" } } });
+    };
+    expect(await readAuthorizedPage("fixture", "2", read)).toEqual(second);
+    await expect(readAuthorizedPage("fixture", undefined, read)).rejects.toThrow("Select the NCSM Facebook Page");
+    await expect(readAuthorizedPage("fixture", "4", read)).rejects.toThrow("Authorize the NCSM Facebook Page");
+    await readMeta({ platform: "instagram", id: "3", name: "NCSM", token: "fixture", facebookLogin: true }, window.from, async url => {
+      expect(url.hostname).toBe("graph.facebook.com");
+      expect(url.pathname).toMatch(/\/3\/media$/);
+      return JSON.stringify({ data: [] });
+    });
+  });
   it("uses only dates printed by the Peninsula host for the matching calendar year", async () => {
     const html = '<script type="application/ld+json">{"@type":"CafeOrCoffeeShop","name":"Breakers Cafe","address":{"addressCountry":"US","addressLocality":"Redwood City","addressRegion":"CA","streetAddress":"270 Woodside Rd"}}</script>' +
       "<h1>Cars &amp; Coffee Peninsula</h1><p>Every 2nd Sunday · 7:00 AM – 10:00 AM</p><div>November 8</div><div>December 13</div>";

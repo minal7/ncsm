@@ -2,7 +2,7 @@ import { canonicalTipUrl } from "../../src/lib/server/events/tips";
 import { prepareFlyer } from "../../src/lib/server/events/flyers";
 import { readFeed, type Reader } from "./feeds";
 
-type Account = { platform: "instagram" | "facebook"; id: string; name: string; token: string; username?: string; hashtag?: string; tagged?: boolean };
+type Account = { platform: "instagram" | "facebook"; id: string; name: string; token: string; username?: string; hashtag?: string; tagged?: boolean; facebookLogin?: boolean };
 const bayHashtags = ["bayareacarmeets", "bayareacarmeet", "sanjosecarmeets", "norcalcarmeets", "bayareacarsandcoffee", "bayarealowriders"];
 
 export function metaSourceId(account: Account) {
@@ -16,7 +16,42 @@ export const bayOrganizers = [
   ["southbayvisions", "South Bay Visions"], ["dave.carmeets", "Dave Car Meets"],
 ];
 
-export function metaAccounts(raw?: string): Account[] {
+function graphVersion() {
+  const version = process.env.EVENT_META_VERSION || "v27.0";
+  if (!/^v\d+\.\d+$/.test(version)) throw new Error("Invalid Meta Graph API version");
+  return version;
+}
+
+type AuthorizedPage = { id: string; name: string; access_token: string; instagram_business_account?: { id: string; username?: string } };
+
+// Use the Page selected during Facebook Login. If more than one was authorized, require an explicit choice.
+export async function readAuthorizedPage(token: string, selected?: string, read: Reader = readFeed): Promise<AuthorizedPage> {
+  if (selected && !/^\d+$/.test(selected)) throw new Error("Invalid selected Facebook Page ID");
+  const url = new URL("https://graph.facebook.com/" + graphVersion() + "/me/accounts");
+  url.search = new URLSearchParams({ fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100" }).toString();
+  let result: AuthorizedPage | undefined;
+  const cursors = new Set<string>();
+  for (let page = 0; page < 100; page++) {
+    const body = JSON.parse(await read(url, { Authorization: "Bearer " + token }));
+    if (!Array.isArray(body.data)) throw new Error("Could not read the Facebook Pages authorized for NCSM");
+    for (const account of body.data) {
+      if (!/^\d+$/.test(account.id) || typeof account.name !== "string" || typeof account.access_token !== "string" || !account.access_token) continue;
+      if (selected === account.id) return account;
+      if (selected || result?.id === account.id) continue;
+      if (result) throw new Error("Select the NCSM Facebook Page using EVENT_META_PAGE_ID");
+      result = account;
+    }
+    if (!body.paging?.next) break;
+    const after = body.paging.cursors?.after;
+    if (typeof after !== "string" || !after || cursors.has(after) || page === 99) throw new Error("Could not finish reading the authorized Facebook Pages");
+    cursors.add(after);
+    url.searchParams.set("after", after);
+  }
+  if (!result) throw new Error("Authorize the NCSM Facebook Page with pages_show_list and pages_read_engagement");
+  return result;
+}
+
+export async function metaAccounts(raw?: string, read: Reader = readFeed): Promise<Account[]> {
   let data: Account[] = [];
   try { if (raw) data = JSON.parse(raw); } catch { throw new Error("EVENT_META_ACCOUNTS must be a JSON array."); }
   if (!Array.isArray(data) || data.some(a => !a || !["instagram", "facebook"].includes(a.platform)
@@ -24,7 +59,17 @@ export function metaAccounts(raw?: string): Account[] {
     typeof a.token !== "string" || !a.token.trim() || (a.username && !/^[\w.]{1,30}$/.test(a.username)))) {
     throw new Error("Invalid account in EVENT_META_ACCOUNTS.");
   }
-  const token = process.env.EVENT_IG_DISCOVERY_TOKEN, id = process.env.EVENT_IG_DISCOVERY_USER_ID;
+  let token = process.env.EVENT_IG_DISCOVERY_TOKEN, id = process.env.EVENT_IG_DISCOVERY_USER_ID;
+  const userToken = process.env.EVENT_META_USER_TOKEN;
+  if (userToken) {
+    const page = await readAuthorizedPage(userToken, process.env.EVENT_META_PAGE_ID || undefined, read);
+    data.push({ platform: "facebook", name: page.name, id: page.id, token: page.access_token });
+    const account = page.instagram_business_account;
+    if (account && /^\d+$/.test(account.id)) {
+      data.push({ platform: "instagram", facebookLogin: true, id: account.id, name: account.username ? "Instagram @" + account.username : page.name, token: userToken });
+      if (!token && !id) { token = userToken; id = account.id; }
+    }
+  }
   const hashtagSearch = process.env.EVENT_IG_HASHTAG_SEARCH === "true";
   const taggedMedia = process.env.EVENT_IG_TAGGED_MEDIA === "true";
   if (token || id || hashtagSearch || taggedMedia) {
@@ -33,7 +78,7 @@ export function metaAccounts(raw?: string): Account[] {
     if (hashtagSearch) data.push(...bayHashtags.map(hashtag => ({ platform: "instagram" as const, hashtag, name: "Instagram #" + hashtag, id, token })));
     if (taggedMedia) data.push({ platform: "instagram", tagged: true, name: "Tagged on Instagram", id, token });
   }
-  return data;
+  return [...new Map(data.map(account => [metaSourceId(account), account])).values()];
 }
 
 type Media = { media_type?: string; media_url?: string; thumbnail_url?: string; media?: { image?: { src?: string } } };
@@ -43,9 +88,8 @@ type Page = { data: SocialPost[]; paging?: { next?: string; cursors?: { after?: 
 
 export async function readMeta(account: Account, now: Date, read: Reader = readFeed) {
   const ig = account.platform === "instagram", discovery = Boolean(account.username);
-  const version = process.env.EVENT_META_VERSION || "v27.0";
-  if (!/^v\d+\.\d+$/.test(version)) throw new Error("Invalid Meta Graph API version");
-  const host = ig && !discovery && !account.hashtag && !account.tagged ? "graph.instagram.com" : "graph.facebook.com";
+  const version = graphVersion();
+  const host = ig && !account.facebookLogin && !discovery && !account.hashtag && !account.tagged ? "graph.instagram.com" : "graph.facebook.com";
   const base = "https://" + host + "/" + version + "/";
   const headers = { Authorization: "Bearer " + account.token };
   let path = account.id + (discovery ? "" : account.tagged ? "/tags" : ig ? "/media" : "/posts");

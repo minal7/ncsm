@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
-import { applicationDefault, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { Firestore } from "firebase-admin/firestore";
 import { states } from "../../src/lib/event-directory";
 import { digest } from "../../src/lib/server/events/model";
 import { withdrawMissing, stageListing } from "../../src/lib/server/events/stage";
@@ -29,14 +28,15 @@ async function main() {
     const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT ||
       (process.env.FIRESTORE_EMULATOR_HOST ? "ncsm-dev" : "");
     if (!projectId) throw new Error("Set GOOGLE_CLOUD_PROJECT or FIRESTORE_EMULATOR_HOST before writing.");
-    const app = initializeApp(process.env.FIRESTORE_EMULATOR_HOST ? { projectId } : { projectId, credential: applicationDefault() });
-    db = getFirestore(app);
+    // The Firestore client accepts the external-account credentials issued to GitHub Actions.
+    db = new Firestore({ projectId });
   }
   const store = db;
   console.log(values.write ? "Writing to " + (process.env.FIRESTORE_EMULATOR_HOST || "Firestore") : "Preview only. No database writes.");
   let queued = 0, inactive = 0, unchanged = 0, withdrawn = 0, tips = 0, skipped = 0, failed = 0, fetched = 0;
   const places = new Set<string>();
   const jobs: { name: string; run: () => Promise<void> }[] = [];
+  let metaSources = 0;
   function add(name: string, fetchSource: () => Promise<Harvest>, fullSnapshot: boolean) {
     jobs.push({ name, run: async () => {
       const harvest = await fetchSource();
@@ -92,8 +92,12 @@ async function main() {
     add(peninsulaFeed, () => readPeninsula(window), true);
   }
   if ((!group || group === "meta") && !state) {
-    let accounts: ReturnType<typeof metaAccounts> = [];
-    try { accounts = metaAccounts(process.env.EVENT_META_ACCOUNTS); }
+    let accounts: Awaited<ReturnType<typeof metaAccounts>> = [];
+    try {
+      accounts = await metaAccounts(process.env.EVENT_META_ACCOUNTS);
+      metaSources = accounts.length;
+      if (!metaSources) console.log("Meta imports are waiting for an authorized account.");
+    }
     catch (error) { jobs.push({ name: "meta-configuration", run: async () => { throw error; } }); }
     for (const account of accounts) {
       jobs.push({ name: metaSourceId(account), run: async () => {
@@ -142,7 +146,7 @@ async function main() {
     }
   }
   const expired = store ? await expireTips(store, now) : 0;
-  const summary = { parsed, parserRetries, expired, region, sources: jobs.length, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
+  const summary = { parsed, parserRetries, expired, region, sources: jobs.length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
     unchanged, withdrawn, tips, skipped };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });
