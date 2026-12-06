@@ -563,7 +563,7 @@ export default function ConversationPage() {
   const openSignIn = () => router.push("/signin");
 
   return (
-    <div className="relative mx-auto mb-[-6rem] flex h-[calc(100dvh-140px)] max-w-2xl flex-col min-h-0 md:mb-0 md:h-[calc(100dvh-120px)]">
+    <div className="conversation-view relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col md:h-[calc(100dvh-120px)]">
       <div className="flex items-center gap-3 pb-4 border-b border-border/50 shrink-0">
         <button onClick={() => router.push("/messages")} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
           <ArrowLeft className="w-5 h-5 text-text-muted" />

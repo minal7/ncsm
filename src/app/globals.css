@@ -155,6 +155,31 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+@media (width < 48rem) {
+  .app-shell:has(.conversation-view) {
+    display: grid;
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+
+    & > main {
+      display: flex;
+      min-height: 0;
+      overflow-y: auto;
+      padding-bottom: 0;
+    }
+
+    & > main > div {
+      display: flex;
+      width: 100%;
+      flex-direction: column;
+    }
+
+    & > nav {
+      position: static;
+    }
+  }
+}
+
 .theme-sun,
 .dark .theme-moon {
   display: none;
