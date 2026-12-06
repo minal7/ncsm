@@ -1,7 +1,7 @@
 "use client";
 
 import { Avatar } from "@/components/layout/Avatar";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,8 +13,8 @@ import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
 import { DEMO_USER_ID, readDemoIds, writeDemoId } from "@/lib/demo-state";
 import { EditCarModal, type EditCarData } from "@/components/garage/EditCarModal";
-import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
-import type { Car as CarType, Comment } from "@/types";
+import { CommentThread } from "@/components/comments/CommentThread";
+import type { Car as CarType } from "@/types";
 import {
   ArrowLeft,
   Heart,
@@ -26,186 +26,13 @@ import {
   Calendar,
   Palette,
   Car,
-  Send,
   UserPlus,
   MapPin,
   Trash2,
-  Tag,
   Loader2,
   SquarePen,
 } from "lucide-react";
-import { format, formatDistanceToNow } from "date-fns";
-
-const MAX_INLINE_DEPTH = 3;
-
-function CarCommentLikeButton({
-  carId,
-  commentId,
-  count,
-  targetAuthor,
-}: {
-  carId: string;
-  commentId: string;
-  count: number;
-  targetAuthor: { id: string; name: string; photo: string };
-}) {
-  const { user, isDemoMode } = useAuth();
-  const fbActive = isConfigured && !isDemoMode && !!user;
-  const [liked, setLiked] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [displayCount, setDisplayCount] = useState(count);
-
-  useEffect(() => {
-    if (fbActive && user) {
-      checkLiked(`cars/${carId}/comments`, commentId, user.uid).then(setLiked).catch(() => {});
-    }
-  }, [fbActive, user, carId, commentId]);
-
-  useEffect(() => {
-    setDisplayCount(count);
-  }, [count, commentId]);
-
-  return (
-    <button
-      onClick={async () => {
-        if (busy) return;
-        setBusy(true);
-        try {
-          if (fbActive && user) {
-            const nowLiked = await toggleLike(`cars/${carId}/comments`, commentId, user.uid, {
-              userName: user.displayName || "User",
-              userPhoto: user.photoURL || "",
-            });
-            const delta = nowLiked === liked ? 0 : nowLiked ? 1 : -1;
-            setLiked(nowLiked);
-            if (delta !== 0) {
-              setDisplayCount((value) => Math.max(0, value + delta));
-            }
-            if (nowLiked && targetAuthor.id !== user.uid) {
-              createNotification({
-                userId: targetAuthor.id,
-                type: "like",
-                actorId: user.uid,
-                actorName: user.displayName || "User",
-                actorPhoto: user.photoURL || "",
-                message: "liked your car comment",
-                targetUrl: `/garage/${carId}/thread/${commentId}`,
-              }).catch(() => {});
-            }
-          } else {
-            setLiked((prev) => {
-              const next = !prev;
-              setDisplayCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
-              return next;
-            });
-          }
-        } finally {
-          setBusy(false);
-        }
-      }}
-      disabled={busy}
-      className={`flex items-center gap-1 text-[11px] transition-colors ${liked ? "text-danger" : "text-text-muted hover:text-danger"}`}
-    >
-      <Heart className={`w-3 h-3 ${liked ? "fill-danger" : ""}`} />
-      {displayCount > 0 ? displayCount : "Like"}
-    </button>
-  );
-}
-
-function CommentFlairTag({ comment }: { comment: Comment }) {
-  if (!comment.authorCarTag) return null;
-  return (
-    <Link
-      href={
-        comment.authorCarTag.carId
-          ? `/garage/${comment.authorCarTag.carId}`
-          : `/garage?car=${encodeURIComponent(
-              `${comment.authorCarTag.year} ${comment.authorCarTag.make} ${comment.authorCarTag.model}`
-            )}`
-      }
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-full text-[10px] font-medium hover:bg-primary/20"
-    >
-      <Tag className="w-2.5 h-2.5" />
-      {comment.authorCarTag.year} {comment.authorCarTag.make} {comment.authorCarTag.model}
-    </Link>
-  );
-}
-
-function CarCommentThreadNode({
-  comment,
-  carId,
-  byParent,
-  depth,
-  onReply,
-}: {
-  comment: Comment;
-  carId: string;
-  byParent: Map<string, Comment[]>;
-  depth: number;
-  onReply: (id: string, name: string) => void;
-}) {
-  const replies = byParent.get(comment.id) ?? [];
-  const hideDeeper = depth >= MAX_INLINE_DEPTH;
-  const remainingCount = hideDeeper ? countDescendants(comment.id, byParent) : 0;
-  const replyContainerClass =
-    depth >= 2 ? "space-y-3 mt-2" : "ml-8 pl-4 border-l-2 border-border space-y-3";
-  return (
-    <div className="space-y-3">
-      <div className="flex gap-3">
-        <Link href={`/user/${comment.authorId}`}>
-          <Avatar src={comment.authorPhoto} name={comment.authorName}
-            className={`${depth === 0 ? "w-8 h-8" : "w-7 h-7"} rounded-full object-cover shrink-0`}
-          />
-        </Link>
-        <div className="flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Link href={`/user/${comment.authorId}`} className="text-[13px] font-medium text-text-primary hover:underline">
-              {comment.authorName}
-            </Link>
-            <CommentFlairTag comment={comment} />
-            <span className="text-[11px] text-text-muted">{formatDistanceToNow(comment.createdAt, { addSuffix: true })}</span>
-          </div>
-          <p className="text-[13px] text-text-secondary mt-0.5">{comment.content}</p>
-          <div className="flex items-center gap-3 mt-1">
-            <CarCommentLikeButton
-              carId={carId}
-              commentId={comment.id}
-              count={comment.likes}
-              targetAuthor={{ id: comment.authorId, name: comment.authorName, photo: comment.authorPhoto }}
-            />
-            <button
-              onClick={() => onReply(comment.id, comment.authorName)}
-              className="text-[11px] text-text-muted hover:text-text-secondary transition-colors"
-            >
-              Reply
-            </button>
-          </div>
-        </div>
-      </div>
-      {replies.length > 0 && !hideDeeper && (
-        <div className={replyContainerClass}>
-          {replies.map((reply) => (
-            <CarCommentThreadNode
-              key={reply.id}
-              comment={reply}
-              carId={carId}
-              byParent={byParent}
-              depth={depth + 1}
-              onReply={onReply}
-            />
-          ))}
-        </div>
-      )}
-      {hideDeeper && remainingCount > 0 && (
-        <div className="ml-8">
-          <Link href={`/garage/${carId}/thread/${comment.id}`} className="text-[11px] font-medium text-primary hover:underline">
-            View {remainingCount} more repl{remainingCount === 1 ? "y" : "ies"} in thread
-          </Link>
-        </div>
-      )}
-    </div>
-  );
-}
+import { format } from "date-fns";
 
 export default function CarDetailPage() {
   const params = useParams();
@@ -239,10 +66,6 @@ export default function CarDetailPage() {
   const [actionError, setActionError] = useState("");
   const [showShareToast, setShowShareToast] = useState(false);
   const [shareError, setShareError] = useState("");
-  const [commentText, setCommentText] = useState("");
-  const [sendingComment, setSendingComment] = useState(false);
-  const [commentError, setCommentError] = useState("");
-  const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -273,11 +96,6 @@ export default function CarDetailPage() {
       isActive = false;
     };
   }, [isDemoMode, useFirebase, userId, car?.id]);
-
-  const { roots: rootComments, byParent: repliesByParent } = useMemo(
-    () => buildCommentIndex(comments),
-    [comments]
-  );
 
   if (carsLoading) {
     return (
@@ -355,21 +173,6 @@ export default function CarDetailPage() {
       setTimeout(() => setShowShareToast(false), 2000);
     } catch {
       setShareError(`Could not copy the link. Share this URL instead: ${window.location.href}`);
-    }
-  };
-
-  const handleComment = async () => {
-    if (!commentText.trim() || sendingComment) return;
-    setSendingComment(true);
-    setCommentError("");
-    try {
-      await postComment(commentText.trim(), replyingTo?.id, replyingTo?.name);
-      setCommentText("");
-      setReplyingTo(null);
-    } catch (error) {
-      setCommentError(error instanceof Error ? error.message : "Could not send your comment.");
-    } finally {
-      setSendingComment(false);
     }
   };
 
@@ -538,58 +341,8 @@ export default function CarDetailPage() {
               Comments ({commentsLoading ? "..." : comments.length})
             </h2>
 
-            <div className="mb-6">
-              {replyingTo && (
-                <div className="flex flex-wrap items-center gap-2 mb-2 px-3 py-1.5 bg-primary/5 border border-primary/10 rounded-lg text-[11px] text-text-muted">
-                  <span>Replying to</span>
-                  <span className="font-medium text-primary">{replyingTo.name}</span>
-                  <button onClick={() => { setReplyingTo(null); setCommentText(""); }} className="ml-auto p-0.5 hover:bg-surface-hover rounded">
-                    <span className="text-text-muted text-[11px]">✕</span>
-                  </button>
-                </div>
-              )}
-              <div className="flex gap-3">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0 overflow-hidden">
-                  {user?.photoURL ? (
-                    <img src={user.photoURL} alt="You" className="w-8 h-8 rounded-full object-cover" />
-                  ) : (
-                    <span className="text-white text-[11px] font-bold">U</span>
-                  )}
-                </div>
-                <div className="flex-1 flex gap-2">
-                  <input type="text" value={commentText} disabled={sendingComment} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleComment()} placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : "Add a comment..."} className="flex-1 bg-surface-hover border-none shadow-subtle rounded-xl px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                  <button onClick={handleComment} disabled={!commentText.trim() || sendingComment} aria-label="Send car comment" className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all">
-                    <Send className="w-4 h-4" />
-                  </button>
-                </div>
-                {commentError && <p role="alert" className="mt-2 text-xs text-danger">{commentError}</p>}
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              {commentsLoading ? (
-                <div className="flex justify-center py-4">
-                  <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
-                </div>
-              ) : (
-                rootComments.map((comment) => (
-                  <CarCommentThreadNode
-                    key={comment.id}
-                    comment={comment}
-                    carId={car.id}
-                    byParent={repliesByParent}
-                    depth={0}
-                    onReply={(id, name) => {
-                      setReplyingTo({ id, name });
-                      setCommentText("");
-                    }}
-                  />
-                ))
-              )}
-              {!commentsLoading && rootComments.length === 0 && (
-                <p className="text-[13px] text-text-muted text-center py-4">No comments yet. Be the first!</p>
-              )}
-            </div>
+            <CommentThread section="garage" itemId={car.id} comments={comments}
+              loading={commentsLoading} postComment={postComment} />
           </div>
         </div>
 

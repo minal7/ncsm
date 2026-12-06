@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
+import { addDemoComment, readDemoComments } from "@/lib/demo-state";
 import {
   subscribeCarComments,
   addCarComment,
@@ -72,13 +73,19 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
   }, [comments, cars, profilesById]);
 
   useEffect(() => {
-    if (!useFirebase) return;
+    if (!useFirebase) {
+      const timer = setTimeout(() => {
+        setComments(isDemoMode ? readDemoComments("cars", carId) : []);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
     const unsub = subscribeCarComments(carId, (newComments) => {
       setComments(newComments);
       setLoading(false);
     });
     return () => unsub();
-  }, [useFirebase, carId]);
+  }, [useFirebase, isDemoMode, carId]);
 
   const postComment = useCallback(
     async (content: string, replyTo?: string, replyToName?: string) => {
@@ -94,19 +101,16 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
 
       if (!useFirebase || !user) {
         if (!isDemoMode) throw new Error("Sign in to comment.");
-        const newComment: Comment = {
-          id: `local_${Date.now()}`,
+        const newComment = addDemoComment("cars", {
           postId: carId,
           authorId: user?.uid || "1",
           authorName: user?.displayName || "You",
           authorPhoto: user?.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           content,
-          likes: 0,
           replyTo,
           replyToName,
           authorCarTag,
-          createdAt: new Date(),
-        };
+        });
         setComments((prev) => [...prev, newComment]);
         return;
       }
@@ -154,5 +158,5 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
     [useFirebase, isDemoMode, user, carId, comments, carOwner]
   );
 
-  return { comments: enrichedComments, loading: useFirebase ? loading : false, postComment };
+  return { comments: enrichedComments, loading, postComment };
 }

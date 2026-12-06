@@ -17,7 +17,7 @@ import {
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Tag, Trash2, Flag, Link2, ExternalLink } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { CommentSection } from "./CommentSection";
-import { DEMO_USER_ID, readDemoIds, writeDemoId } from "@/lib/demo-state";
+import { DEMO_USER_ID, readDemoComments, readDemoIds, writeDemoId } from "@/lib/demo-state";
 
 interface PostCardProps {
   post: Post;
@@ -94,8 +94,8 @@ export function PostCard({
   }, [isDemoMode, post.id, post.likes]);
 
   useEffect(() => {
-    setDisplayCommentCount(post.comments);
-  }, [post.id, post.comments]);
+    setDisplayCommentCount(post.comments + (isDemoMode ? readDemoComments("posts", post.id).length : 0));
+  }, [isDemoMode, post.id, post.comments]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
