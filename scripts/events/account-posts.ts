@@ -70,6 +70,12 @@ export function accountPost(platform: Platform, item: ProviderPost, now: Date): 
     sourceName: (ig ? "Instagram" : "Facebook") + (name ? (ig ? " @" : " · ") + name.slice(0, 100) : " organizer post") };
 }
 
+function matchesAccount(platform: Platform, row: ProviderPost, handle: string) {
+  const identities = [linkedProfile(row.inputUrl), linkedProfile(row.facebookUrl), linkedProfile(row.url, true),
+    profile(platform, platform === "instagram" ? row.ownerUsername : row.pageName)];
+  return identities.some(identity => identity?.platform === platform && identity.handle === handle.toLowerCase());
+}
+
 export function accountResults(platform: Platform, rows: ProviderPost[], now: Date, accounts: string[] = seedAccounts(platform)) {
   const posts: FlyerPost[] = [];
   const accountsWithoutPublicPosts = new Set<string>();
@@ -85,6 +91,8 @@ export function accountResults(platform: Platform, rows: ProviderPost[], now: Da
         const name = accounts.find(account => account.toLowerCase() === handle);
         if (name && url.hostname.replace(/^www\./, "") === platform + ".com") accountsWithoutPublicPosts.add(name);
       }
+    } else if (platform === "facebook" && row.error === "not_available" && accounts.some(handle => matchesAccount(platform, row, handle))) {
+      continue;
     } else if (row.error || row.errorDescription) {
       failedResults++;
     } else {
@@ -106,6 +114,28 @@ async function request(path: string, token: string, init?: RequestInit) {
 }
 
 type ScanPlan = { accounts: string[]; hashtags: string[]; input: Record<string, unknown>; maxItems: number; maxChargeUsd: number };
+
+type ChargeReceipt = { status?: string; finishedAt?: string; usageTotalUsd?: number; chargedEventCounts?: Record<string, number>;
+  pricingInfo?: { pricingPerEvent?: { actorChargeEvents?: Record<string, { eventPriceUsd: number }> } } };
+export function receiptCharges(run: ChargeReceipt, cap: number, now: Date) {
+  const actualChargeUsd = run.usageTotalUsd;
+  if (run.status !== "SUCCEEDED" || typeof actualChargeUsd !== "number" || !Number.isFinite(actualChargeUsd) || actualChargeUsd < 0) return {};
+  const finished = Date.parse(run.finishedAt || "");
+  const charges = Object.entries(run.chargedEventCounts || {});
+  const prices = run.pricingInfo?.pricingPerEvent?.actorChargeEvents;
+  // The first terminal response can still show a partially accounted charge. Reserve the full
+  // run allowance until a later receipt has both the charge counts and their published unit prices.
+  if (!Number.isFinite(finished) || +now - finished < 15 * 60_000 || !charges.length || !prices) return { actualChargeUsd };
+  let requestedCost = 0;
+  for (const [name, count] of charges) {
+    const price = prices[name]?.eventPriceUsd;
+    if (!Number.isInteger(count) || count < 0 || typeof price !== "number" || !Number.isFinite(price) || price < 0) return { actualChargeUsd };
+    requestedCost += count * price;
+  }
+  if (!requestedCost || !actualChargeUsd) return { actualChargeUsd };
+  const budgetChargeUsd = Math.max(actualChargeUsd, Math.min(cap, Math.ceil(requestedCost * 1e6 - 1e-7) / 1e6));
+  return { actualChargeUsd, budgetChargeUsd };
+}
 export function scanPlan(channel: Channel, accounts: string[], hashtags: string[], now: Date, legacy = false): ScanPlan {
   const since = new Date(now.getTime() - 14 * day).toISOString().slice(0, 10);
   const limit = legacy || ((channel === "instagram" || channel === "facebook") && accounts.length <= seedAccounts(channel).length) ? 3 : 2;
@@ -127,9 +157,9 @@ async function planForDay(db: Firestore, channel: Channel, now: Date, tags: stri
   if (channel === "facebook-discovery") {
     const date = now.toISOString().slice(0, 10);
     const daily = await db.getAll(...["facebook", "instagram", "instagram-discovery"].map(c => db.collection("eventSocialRuns").doc(date + "-" + c)));
-    if (daily.some(d => !d.get("complete") || !Number.isFinite(d.get("actualChargeUsd")) || d.get("actualChargeUsd") < 0)) return;
+    if (daily.some(d => !d.get("complete") || !Number.isFinite(d.get("budgetChargeUsd")) || d.get("budgetChargeUsd") < 0)) return;
     // Spend only settled, unused credit from all three completed runs, once per UTC date.
-    const available = Math.floor((0.14 - daily.reduce((total, d) => total + d.get("actualChargeUsd"), 0) + 1e-9) * 1000) / 1000;
+    const available = Math.floor((0.14 - daily.reduce((total, d) => total + d.get("budgetChargeUsd"), 0) + 1e-9) * 1000) / 1000;
     if (available < 0.015) return;
     const accounts = await candidateHandles(db, "facebook", now, 2, daily[0].get("plan.accounts") || seedAccounts("facebook"), true);
     if (!accounts.length) return;
@@ -141,7 +171,7 @@ async function planForDay(db: Firestore, channel: Channel, now: Date, tags: stri
     // Existing pilot reservations predate the split budget. Only use the remaining allowance
     // after the provider returns a final charge for a completed legacy run.
     const mainPlan = main.get("plan") as ScanPlan | undefined;
-    const cost = main.get("actualChargeUsd");
+    const cost = main.get("budgetChargeUsd");
     if (!main.exists || (!mainPlan && !(main.get("complete") && typeof cost === "number" && cost >= 0 && cost <= caps.instagram))) return;
     const accounts = await candidateHandles(db, "instagram", now, 2, mainPlan?.accounts || seedAccounts("instagram"));
     return scanPlan(channel, accounts, rotatingHashtags(now, tags), now);
@@ -161,7 +191,14 @@ export async function importPublicAccounts(db: Firestore, channel: Channel, toke
   const date = now.toISOString().slice(0, 10);
   const ref = db.collection("eventSocialRuns").doc(date + "-" + channel);
   const prior = await ref.get();
-  if (prior.get("complete") && prior.get("discoveryMetadata") === 1) return;
+  if (prior.get("complete") && prior.get("discoveryMetadata") === 1) {
+    if (prior.get("budgetChargeUsd") == null && validId(prior.get("runId"))) {
+      const { data } = await request("actor-runs/" + prior.get("runId"), token);
+      const costs = receiptCharges(data, prior.get("plan.maxChargeUsd") ?? 0.07, new Date());
+      if (costs.actualChargeUsd != null) await ref.set(costs, { merge: true });
+    }
+    return;
+  }
   const proposed = prior.exists ? undefined : await planForDay(db, channel, now, tags);
   const claim = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
@@ -207,11 +244,15 @@ export async function importPublicAccounts(db: Firestore, channel: Channel, toke
     const { posts, emptyResults, failedResults, accountsWithoutPublicPosts } = accountResults(platform, rows, now, plan.accounts);
     await save(posts);
     const accountOutcomes = plan.accounts.map(handle => {
-      const records = (rows as ProviderPost[]).filter(row => [linkedProfile(row.inputUrl), linkedProfile(row.facebookUrl), linkedProfile(row.url, true),
-        platform === "instagram" ? profile("instagram", row.ownerUsername) : profile("facebook", row.pageName)].some(p => p?.handle === handle.toLowerCase()));
+      const records = (rows as ProviderPost[]).filter(row => matchesAccount(platform, row, handle));
       const recentPosts = records.filter(row => !row.error && !row.errorDescription && !!accountPost(platform, row, now)).length;
-      const status = !records.length ? "unreported" : records.some(r => r.error && r.error !== "no_items" || !r.error && r.errorDescription) ? "error" :
-        records.every(r => r.error === "no_items") ? "empty" : recentPosts ? "posts" : "no-recent-posts";
+      let status = "empty";
+      if (!records.length) status = "unreported";
+      else if (records.some(r => (r.error || r.errorDescription) && r.error !== "no_items" &&
+        !(platform === "facebook" && r.error === "not_available"))) status = "error";
+      else if (recentPosts) status = "posts";
+      else if (records.some(r => !r.error && !r.errorDescription)) status = "no-recent-posts";
+      else if (records.some(r => r.error === "not_available")) status = "unavailable";
       return { handle, status, rows: records.length, recentPosts };
     });
     const unreported = channel === "facebook-discovery" ? accountOutcomes.filter(r => r.status === "unreported").length : 0;
@@ -219,12 +260,13 @@ export async function importPublicAccounts(db: Firestore, channel: Channel, toke
     for (const { handle, status, recentPosts } of accountOutcomes.filter(r => !seedAccounts(platform).some(seed => seed.toLowerCase() === r.handle.toLowerCase()))) {
       const attempt = new Date(claim.reservedAt);
       batch.set(db.collection("eventOrganizerAccounts").doc(platform + "-" + handle), { lastAttemptAt: attempt,
-        lastResult: status, recentPosts, ...(!["error", "unreported"].includes(status) && { lastCheckedAt: attempt }) }, { merge: true });
+        lastResult: status, recentPosts, ...(!["error", "unreported", "unavailable"].includes(status) && { lastCheckedAt: attempt }) }, { merge: true });
     }
     batch.set(ref, { posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts, accountOutcomes, discoveryMetadata: 1,
-      ...(typeof run.usageTotalUsd === "number" && { actualChargeUsd: run.usageTotalUsd }),
+      ...receiptCharges(run, plan.maxChargeUsd, new Date()),
       complete: !failedResults && !unreported, ...(!failedResults && !unreported && { completedAt: new Date() }) }, { merge: true });
     await batch.commit();
+    for (const row of accountOutcomes.filter(o => o.status === "unavailable")) console.warn(platform + "/" + row.handle + " has no publicly available Page at this URL");
     if (emptyResults) console.log(channel + ": " + emptyResults + " inputs returned no public posts in the scan window");
     if (failedResults) throw new Error(failedResults + " account results failed on " + platform);
     if (unreported) throw new Error(unreported + " requested Facebook Pages have no identifiable provider response");

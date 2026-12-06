@@ -63,7 +63,11 @@ The importer follows host credits, public account tags, coauthors and repost sou
 
 Instagram discovery checks two rotating regional hashtags and up to two additional credited accounts per day. The account readers reserve up to four additional Instagram profiles and two additional Facebook Pages. They rotate candidates based on past checks and reserve room for accounts already seen posting local events. Evidence ages out after 60 days.
 
-Each daily `eventSocialRuns` record stores the requested accounts and a separate outcome per account. An empty response, posts outside the date window, an error and a missing provider response are recorded separately. Once all three primary reader charges have settled, a supplementary Facebook run can check two unscanned accounts using the remainder of the same $0.14 daily budget. A quiet or private profile is checked again on the next daily scan. When two pending posts from the same organizer agree on title, start time and street address but give different cities, the worker checks both addresses. If both resolve to the same street position and municipality, the approval queue groups the reports and retains both original posts. [U.S. Census Geocoder](https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html)
+Each daily `eventSocialRuns` record stores the requested accounts and a separate outcome per account. If Facebook identifies a requested Page as unavailable, the importer records the attempt and continues processing the other Pages. Discovered Pages become eligible for another attempt after seven days. An empty result, older posts, a provider error and a missing response each have their own status.
+
+Once all three primary readers have finished, the worker checks their receipts against the provider's billable counts and prices. The initial charge can lag behind the results. A supplementary Facebook scan can check two previously unscanned accounts with the confirmed remainder of the same $0.14 daily budget.
+
+When two pending posts from the same organizer agree on title, start time and street address but give different cities, the worker checks both addresses. If both resolve to the same street position and municipality, the approval queue groups the reports and retains both original posts. [U.S. Census Geocoder](https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html)
 
 The following Meta Graph options are additional sources for accounts that authorize the app.
 

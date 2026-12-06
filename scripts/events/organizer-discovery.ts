@@ -177,7 +177,9 @@ export function rotateAccounts(candidates: Candidate[], limit: number, omit: str
 
 export async function candidateHandles(db: Firestore, platform: Platform, now: Date, limit: number, omit: string[] = [], unscannedOnly = false) {
   const docs = await db.collection("eventOrganizerAccounts").where("platform", "==", platform).where("eligible", "==", true).get();
-  const candidates = docs.docs.filter(d => d.get("lastEvidenceAt")?.toMillis() >= now.getTime() - age && (!unscannedOnly || !d.get("lastAttemptAt"))).map(d => d.data() as Candidate);
+  const candidates = docs.docs.filter(d => d.get("lastEvidenceAt")?.toMillis() >= now.getTime() - age &&
+    (d.get("lastResult") !== "unavailable" || (d.get("lastAttemptAt")?.toMillis() || 0) < +now - 7 * day) &&
+    (!unscannedOnly || !d.get("lastAttemptAt"))).map(d => d.data() as Candidate);
   return rotateAccounts(candidates, limit, omit);
 }
 

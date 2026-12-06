@@ -2,10 +2,18 @@ import { randomUUID } from "node:crypto";
 import { Firestore } from "firebase-admin/firestore";
 import { expect, it, vi } from "vitest";
 import type { Listing } from "../../src/lib/server/events/model";
-import { importPublicAccounts } from "./account-posts";
-import { refreshOrganizers } from "./organizer-discovery";
+import { importPublicAccounts, receiptCharges } from "./account-posts";
+import { candidateHandles, refreshOrganizers } from "./organizer-discovery";
 import { publishReadyEvents } from "./publish";
 import clubs from "./clubs.json";
+
+it("waits for billing to settle and reserves the upper bound when early accounting omits billable results", () => {
+  const end = new Date("2026-12-06T06:00:00Z");
+  const receipt = { status: "SUCCEEDED", finishedAt: end.toISOString(), usageTotalUsd: 0.0108, chargedEventCounts: { result: 6 },
+    pricingInfo: { pricingPerEvent: { actorChargeEvents: { result: { eventPriceUsd: 0.0027 } } } } };
+  expect(receiptCharges(receipt, 0.02, end)).toEqual({ actualChargeUsd: 0.0108 });
+  expect(receiptCharges(receipt, 0.02, new Date(+end + 3600_000))).toEqual({ actualChargeUsd: 0.0108, budgetChargeUsd: 0.0162 });
+});
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("checks new Facebook Pages separately using only confirmed unused daily credit", async () => {
   const db = new Firestore({ projectId: "demo-fb-" + randomUUID().slice(0, 8) });
@@ -14,7 +22,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("checks new Facebook Pages separ
     for (const h of ["carclub", "quietclub"]) await db.collection("eventOrganizerAccounts").doc("facebook-" + h).set({
       handle: h, platform: "facebook", eligible: true, lastEvidenceAt: now, reason: "host", occurrences: 1 });
     await Promise.all([["facebook", 0.069], ["instagram", 0.0306], ["instagram-discovery", 0.0108]].map(([c, cost]) =>
-      runs.doc(date + "-" + c).set({ complete: true, actualChargeUsd: cost })));
+      runs.doc(date + "-" + c).set({ complete: true, actualChargeUsd: cost, budgetChargeUsd: cost })));
     let starts = 0;
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
       const url = new URL(input);
@@ -25,7 +33,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("checks new Facebook Pages separ
         return Response.json({ data: { id: "facebookDiscovery01" } });
       }
       if (url.pathname.includes("actor-runs/")) return Response.json({ data: { status: "SUCCEEDED", defaultDatasetId: "exampleDataset123", usageTotalUsd: 0.012 } });
-      return Response.json([{ inputUrl: "https://www.facebook.com/quietclub/", error: "no_items" },
+      return Response.json([{ url: "https://www.facebook.com/quietclub/", error: "not_available", errorDescription: "This content isn't available." },
         { facebookUrl: "https://www.facebook.com/carclub/", url: "https://www.facebook.com/carclub/posts/123", time: now.toISOString(), text: "Meet on Sunday" }]);
     });
     await importPublicAccounts(db, "facebook-discovery", "test", now, async posts => { expect(posts).toHaveLength(1); });
@@ -33,7 +41,10 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("checks new Facebook Pages separ
     expect(starts).toBe(1);
     const receipt = await runs.doc(date + "-facebook-discovery").get();
     expect(receipt.get("complete")).toBe(true);
-    expect(receipt.get("accountOutcomes")).toMatchObject([{ handle: "carclub", status: "posts", recentPosts: 1 }, { handle: "quietclub", status: "empty", recentPosts: 0 }]);
+    expect(receipt.get("accountOutcomes")).toMatchObject([{ handle: "carclub", status: "posts", recentPosts: 1 }, { handle: "quietclub", status: "unavailable", recentPosts: 0 }]);
+    expect((await db.collection("eventOrganizerAccounts").doc("facebook-quietclub").get()).get("lastCheckedAt")).toBeUndefined();
+    expect(await candidateHandles(db, "facebook", now, 2)).toEqual(["carclub"]);
+    expect(await candidateHandles(db, "facebook", new Date(+now + 8 * 86_400_000), 2)).toContain("quietclub");
   } finally { vi.unstubAllGlobals(); await db.terminate(); }
 });
 
@@ -62,7 +73,8 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("discovers local hosts, resumes 
         expect(JSON.parse(String(init.body)).directUrls).toContain("https://www.instagram.com/eastbaymeetclub/");
         return Response.json({ data: { id: "newDiscoveryRun01" } });
       }
-      if (url.pathname.includes("/actor-runs/")) return Response.json({ data: { status: "SUCCEEDED", defaultDatasetId: "datasetExample01", usageTotalUsd: 0.03 } });
+      if (url.pathname.includes("/actor-runs/")) return Response.json({ data: { status: "SUCCEEDED", defaultDatasetId: "datasetExample01", usageTotalUsd: 0.03,
+        finishedAt: new Date(+now - 3600_000).toISOString(), chargedEventCounts: { post: 3 }, pricingInfo: { pricingPerEvent: { actorChargeEvents: { post: { eventPriceUsd: 0.01 } } } } } });
       if (url.pathname.includes("/datasets/")) return Response.json([]);
       throw new Error("Unexpected provider call");
     });
