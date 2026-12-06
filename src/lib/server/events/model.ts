@@ -5,7 +5,7 @@ import type { EventCategory } from "@/types";
 
 export type Listing = {
   feed: string; externalId: string; source: EventSourceLink; priority: number;
-  title: string; image?: string; date: string; endDate: string; timeZone: string;
+  title: string; image?: string; imageSource?: EventSourceLink; date: string; endDate: string; timeZone: string;
   timePrecision: "time" | "all-day" | "day"; city: string; state: string; address: string;
   organizer: string; category: EventCategory; description: string;
   status: "scheduled" | "cancelled" | "withdrawn";

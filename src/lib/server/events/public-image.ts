@@ -16,6 +16,7 @@ function calendarImage(listing: Listing) {
   if (url.protocol !== "https:" || url.username || url.password || url.port) return;
   if (listing.feed === "golden-gate-bmw" && url.hostname === "images.squarespace-cdn.com") return url;
   if (listing.feed === "cars-coffee-peninsula" && url.origin === "https://breakerscaferedwoodcity.com" && url.pathname.startsWith("/_studio/")) return url;
+  if (listing.imageSource?.url === "https://edens.com/property/strawberry-village/" && url.origin === "https://edens.com" && url.pathname.startsWith("/wp-content/uploads/")) return url;
   if (listing.feed.startsWith("ryvve-") && url.hostname === "firebasestorage.googleapis.com") return url;
 }
 

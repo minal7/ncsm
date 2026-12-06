@@ -3,7 +3,7 @@ import { Firestore } from "firebase-admin/firestore";
 import { states } from "../../src/lib/event-directory";
 import { digest } from "../../src/lib/server/events/model";
 import { withdrawMissing, stageListing } from "../../src/lib/server/events/stage";
-import { expireTips, processTip, submitTip } from "../../src/lib/server/events/tips";
+import { expireTips, processTip, revisitOutsideRegion, submitTip } from "../../src/lib/server/events/tips";
 import { eventRegion, eventRegions, inRegion } from "../../src/lib/event-region";
 import { findFlyers, flyerPages, readOrganizerPdf } from "./flyer-pages";
 import clubs from "./clubs.json";
@@ -15,6 +15,7 @@ import { importPublicAccounts, type Platform } from "./account-posts";
 import { reconcilePublicVenues } from "./venue-conflicts";
 import { publishReadyEvents } from "./publish";
 import { refreshOrganizers } from "./organizer-discovery";
+import { addVenueImages } from "./venue-images";
 import type { Reference } from "../../src/lib/server/events/organizer-profiles";
 
 async function main() {
@@ -44,7 +45,7 @@ async function main() {
   const jobs: { name: string; run: () => Promise<void> }[] = [];
   const socialPosts: Record<string, { checked: number; created: number }> = {};
   let caWeekend: Promise<Harvest> | undefined;
-  const california = () => caWeekend ??= readRyvve("CA", window);
+  const california = () => caWeekend ??= readRyvve("CA", window).then(harvest => addVenueImages(harvest));
   let metaSources = 0;
   async function savePosts(name: string, leads: FlyerPost[], sourceRank: number) {
     const counts = socialPosts[name] ??= { checked: 0, created: 0 };
@@ -222,6 +223,7 @@ async function main() {
     await runJob({ name: fb, run: () => importPublicAccounts(store, "facebook-discovery", socialToken, now, posts => savePosts(fb, posts, 3)) });
   }
   let parsed = 0, parserRetries = 0;
+  const reconsidered = store ? await revisitOutsideRegion(store, region, now) : 0;
   if (store) {
     // Bound each run. Oldest due work comes first, including expired leases from interrupted jobs.
     const due = await store.collection("eventTips").where("parseDue", ">", new Date(0)).where("parseDue", "<=", new Date()).orderBy("parseDue").limit(100).get();
@@ -244,7 +246,7 @@ async function main() {
   const publication = store && (process.env.EVENT_PUBLISH_READY === "true" || dueToPublish) ? await publishReadyEvents(store, region) : null;
   failed += publication?.failures || 0;
   if (dueToPublish && scheduled && publication && !failed && !parserRetries) await scheduled.set({ completedAt: new Date(), publication, region });
-  const summary = { buildId: process.env.EVENT_BUILD_ID || null, scheduledDay: scheduled ? slot : null, parsed, parserRetries, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
+  const summary = { buildId: process.env.EVENT_BUILD_ID || null, scheduledDay: scheduled ? slot : null, parsed, parserRetries, reconsidered, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
     unchanged, withdrawn, tips, skipped, socialPosts };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });

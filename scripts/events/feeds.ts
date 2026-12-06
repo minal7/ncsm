@@ -4,7 +4,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { sourceUrl, stateCode, states } from "../../src/lib/event-directory";
 import { categoryFor, listingExpiry, localInstant, nextMidnight, usPlace, validListing, type Listing } from "../../src/lib/server/events/model";
 
-export type Club = { id: string; name: string; kind: string; url: string; calendar: string; timeZone?: string };
+export type Club = { id: string; name: string; kind: string; url: string; calendar: string; timeZone?: string; automotiveOnly?: boolean };
 export type Window = { from: Date; to: Date };
 export type Harvest = { events: Listing[]; skipped: number };
 export type Reader = (url: URL, headers?: Record<string, string>) => Promise<string>;
@@ -121,6 +121,8 @@ export async function readIcal(club: Club, window: Window, read: Reader = readFe
       const title = calendarValue(instance.summary);
       const location = calendarValue(item.location ?? event.location);
       const place = usPlace(location);
+      if (club.automotiveOnly && (!/cars?\s*(?:and|&|\+)\s*coffee|car (?:show|meet|cruise)|autocross|auto[- ]?x|track day|driver education|concours|driving tour|scenic drive|rally|morning shift|motorsport|swap meet/i.test(title) ||
+        /\b(?:registration (?:opens?|deadline)|register for|sign[ -]?ups? open|members?[- ]only)\b/i.test(title + " " + calendarValue(item.description ?? event.description).slice(0, 160)))) { result.skipped++; continue; }
       if (!place || outsideClubDirectory(title, calendarValue(item.description ?? event.description)) || (item.class && item.class !== "PUBLIC")) { result.skipped++; continue; }
       const zone = item.start?.tz && item.start.tz !== "Etc/UTC" && item.start.tz !== "UTC" ? item.start.tz : club.timeZone || "UTC";
       const instant = (value: Date) => instance.isFullDay ? localInstant(calendarDay(value), "00:00", zone) : value.toISOString();

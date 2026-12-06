@@ -7,7 +7,8 @@ import { writeListing } from "./store";
 export function listingSignature(listing: Listing) {
   return digest(...[listing.feed, listing.externalId, listing.title, listing.date, listing.endDate, listing.timeZone,
     listing.timePrecision, listing.city, listing.state, listing.address, listing.organizer, listing.category,
-    listing.description, listing.status, listing.source.name, listing.source.url, listing.source.creditUrl || "", listing.image || ""]);
+    listing.description, listing.status, listing.source.name, listing.source.url, listing.source.creditUrl || "", listing.image || "",
+    ...(listing.imageSource ? [listing.imageSource.name, listing.imageSource.url] : [])]);
 }
 
 export async function stageListing(db: Firestore, listing: Listing, now: Date) {

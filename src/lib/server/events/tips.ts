@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { sourceUrl } from "../../event-directory";
+import { eventRegion, eventRegions, type EventRegion } from "../../event-region";
 import { digest, listingExpiry, matchKey, type Listing } from "./model";
 import { maxFlyerBytes, parseFlyer, checkPublisherFlyer, type FlyerInput } from "./flyers";
 import { writeListing } from "./store";
@@ -93,7 +94,7 @@ export async function processTip(db: Firestore, id: string, parser = parseFlyer)
   try {
     const result = input.calendar ? await checkPublisherFlyer(input.calendar) : await parser({ ...input, images: await getFlyerImages(db, id) } as FlyerInput);
     const listing = input.calendar || result.listing;
-    update = { parseState: result.state, reason: result.reason, listing, revision: token, parseDue: null,
+    update = { parseState: result.state, reason: result.reason, listing, revision: token, parseDue: null, assessedRegion: eventRegion(process.env.NCSM_EVENT_REGION),
       flyerOrganizerProfiles: result.state === "ready" ? result.organizerProfiles || [] : [],
       coverIndex: result.state === "ready" ? result.coverIndex ?? null : null,
       reviewUntil: listing && result.state !== "excluded" ? listingExpiry(listing) : null,
@@ -150,5 +151,22 @@ export async function expireTips(db: Firestore, now: Date) {
     const expired = current.filter(doc => doc.get("status") === "pending" && doc.get("reviewUntil")?.toDate() < now);
     for (const doc of expired) tx.update(doc.ref, { status: "expired", reason: "The announced event has ended.", reviewUntil: null, parseDue: null });
     return expired.length;
+  });
+}
+
+export async function revisitOutsideRegion(db: Firestore, region: EventRegion, now: Date) {
+  if (region === "bay-area") return 0;
+  const reports = await db.collection("eventTips").where("reason", "==", "Outside the active collection area.")
+    .select("assessedRegion", "status", "sourceRank", "submittedBy", "postedAt").get();
+  const limit = eventRegions.indexOf(region);
+  const eligible = (doc: DocumentSnapshot) => doc.get("status") === "excluded" &&
+    (doc.get("sourceRank") > 0 || String(doc.get("submittedBy") || "").startsWith("feed:")) &&
+    doc.get("postedAt")?.toMillis() >= now.getTime() - 60 * 86400_000 && eventRegions.indexOf(eventRegion(doc.get("assessedRegion"))) < limit;
+  const due = reports.docs.filter(eligible).slice(0, 100);
+  if (!due.length) return 0;
+  return db.runTransaction(async tx => {
+    const current = (await tx.getAll(...due.map(d => d.ref))).filter(d => d.exists && d.get("reason") === "Outside the active collection area." && eligible(d));
+    for (const doc of current) tx.update(doc.ref, { status: "pending", parseState: "queued", parseDue: now, reason: "" });
+    return current.length;
   });
 }

@@ -4,7 +4,24 @@ import { getFirestore } from "firebase-admin/firestore";
 import { expect, it } from "vitest";
 import { digest, type Listing } from "./model";
 import { stageListing, listingSignature, withdrawMissing } from "./stage";
+import { writeListing } from "./store";
 import { expireTips, reviewTip } from "./tips";
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("matches the verified Facebook flyer to the same publisher occurrence across title variations", async () => {
+  const app = initializeApp({ projectId: "demo-ncsm-events-test" }, randomUUID());
+  try {
+    const db = getFirestore(app), key = randomUUID();
+    const page = "https://www.ryvve.app/events/santacruz/" + key;
+    const syndicated: Listing = { feed: "ryvve-ca", externalId: key, priority: 10, source: { name: "Ryvve", url: page }, title: "Santa Cruz Coffee Meet",
+      date: "2098-07-05T16:00:00.000Z", endDate: "2098-07-05T18:00:00.000Z", timePrecision: "time", timeZone: "America/Los_Angeles",
+      city: "Santa Cruz", state: "CA", address: "", organizer: "", category: "cars-and-coffee", description: "", status: "scheduled" };
+    const flyer: Listing = { ...syndicated, feed: "reviewed", externalId: "fb-" + key, priority: 30, source: { name: "Ryvve", url: "https://www.facebook.com/events/12345", creditUrl: page }, title: "Sunday Cars & Coffee" };
+    const save = (item: Listing) => db.runTransaction(tx => writeListing(db, tx, item, new Date()));
+    const first = await save(syndicated);
+    expect((await save(flyer)).eventId).toBe(first.eventId);
+    expect((await save({ ...syndicated, externalId: key + "/next", date: "2098-07-12T16:00:00.000Z", endDate: "2098-07-12T18:00:00.000Z" })).eventId).not.toBe(first.eventId);
+  } finally { await deleteApp(app); }
+});
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("keeps approval, stable occurrence IDs and RSVPs consistent across retries and source changes", async () => {
   const app = initializeApp({ projectId: "demo-ncsm-events-test" }, randomUUID());

@@ -27,6 +27,26 @@
     "region": "bay-area"
   },
   {
+    "id": "los-angeles-pca",
+    "name": "Porsche Club of America, Los Angeles",
+    "kind": "ical",
+    "url": "https://calendar.google.com/calendar/ical/c_8a6e532f323fc83dad2a359cd03723137f80e04ca058316adefd360f9204f94e%40group.calendar.google.com/public/basic.ics",
+    "calendar": "https://www.pcalosangeles.org/events",
+    "timeZone": "America/Los_Angeles",
+    "automotiveOnly": true,
+    "region": "california"
+  },
+  {
+    "id": "sacramento-valley-pca",
+    "name": "Porsche Club of America, Sacramento Valley",
+    "kind": "ical",
+    "url": "https://calendar.google.com/calendar/ical/c_e0ff2e8dde0cf350520ee04a0e80494857e7e451c7a78a00680c625aa47e4787%40group.calendar.google.com/public/basic.ics",
+    "calendar": "https://svr-pcaor.org/wp/calendar/",
+    "timeZone": "America/Los_Angeles",
+    "automotiveOnly": true,
+    "region": "california"
+  },
+  {
     "id": "aaca",
     "name": "Antique Automobile Club of America",
     "kind": "tribe",

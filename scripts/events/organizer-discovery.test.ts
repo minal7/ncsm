@@ -67,4 +67,14 @@ describe("automatic Bay Area organizer discovery", () => {
     expect(officialProfiles('<a aria-label="Facebook" href="https://facebook.com/localclub"></a><a class="social" href="https://facebook.com/groups/fans"></a>'))
       .toEqual([{ platform: "facebook", handle: "localclub" }]);
   });
+  it("admits Fresno flyers and rotates regional accounts and hashtags when California is enabled", () => {
+    const flyer = { ...source, listing: { ...source.listing, city: "Fresno" }, notes: "Hosted by @fresnocrew #fresnocarmeets" };
+    expect(eventEvidence(flyer, now, "bay-area").sightings).toEqual([]);
+    expect(eventEvidence(flyer, now, "california")).toMatchObject({ tags: ["fresnocarmeets"], sightings: [{ handle: "fresnocrew", outsideBay: true }] });
+    const root = { platform: "instagram" as const, reason: "club", occurrences: 1 };
+    expect(rotateAccounts([{ ...root, handle: "a" }, { ...root, handle: "b" }, { ...root, handle: "fresnocrew", outsideBay: true }], 2, [], "california")).toContain("fresnocrew");
+    const tags = new Set(Array.from({ length: 6 }, (_, n) => rotatingHashtags(new Date(+now + n * 86400_000), [], "california")).flat());
+    expect(tags).toContain("sacramentocarmeets");
+    expect(tags).toContain("sandiegocarmeets");
+  });
 });
