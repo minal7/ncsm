@@ -14,6 +14,8 @@ import { atomSource, discoverSocialLinks, instagramGalleries, readDaveFlyers, re
 import { importPublicAccounts, type Platform } from "./account-posts";
 import { reconcilePublicVenues } from "./venue-conflicts";
 import { publishReadyEvents } from "./publish";
+import { refreshOrganizers } from "./organizer-discovery";
+import type { Reference } from "../../src/lib/server/events/organizer-profiles";
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -53,7 +55,17 @@ async function main() {
       const ref = store.collection("eventTips").doc(digest(lead.url));
       const prior = await ref.get();
       const version = digest(lead.notes, ...lead.imageUrls.map(raw => new URL(raw).pathname));
-      if (prior.get("sourceRank") > sourceRank || (prior.get("sourceVersion") === version && (prior.get("sourceRank") || 0) >= sourceRank)) continue;
+      if (prior.get("sourceRank") > sourceRank) continue;
+      const same = prior.get("sourceVersion") === version;
+      async function saveReferences() {
+        if (!lead.organizerReferences) return;
+        const old = (prior.get("organizerReferences") || []) as Reference[];
+        const refs = new Map<string, Reference>();
+        for (const r of [...lead.organizerReferences, ...(same ? old : [])]) refs.set([r.platform, r.handle, r.role].join("/"), r);
+        const merged = [...refs.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 64).map(([, r]) => r);
+        if (JSON.stringify(old) !== JSON.stringify(merged)) await ref.update({ organizerReferences: merged });
+      }
+      if (same && (prior.get("sourceRank") || 0) >= sourceRank) { await saveReferences(); continue; }
       let images: Buffer[] = [];
       let sourceVersion = version;
       try { images = await Promise.all(lead.imageUrls.map(raw => readSourceImage(raw, lead.imageHost))); }
@@ -63,6 +75,7 @@ async function main() {
         sourceVersion = "caption-" + version;
       }
       const result = await submitTip(store, { ...lead, images, sourceVersion, sourceRank, unknownPostDate: !lead.postedAt });
+      await saveReferences();
       if (result.created) { tips++; counts.created++; }
     }
     console.log(name + ": " + leads.length + " public posts checked, " + counts.created + " new submissions");
@@ -178,23 +191,32 @@ async function main() {
       } });
     }
   }
-  if (!jobs.length) throw new Error("No matching source. Check the source name, state filter or Meta account configuration.");
+  const discover = (!state || state === "CA") && (!group || group === "social" || group === "public-instagram-discovery");
+  if (!jobs.length && !discover) throw new Error("No matching source. Check the source name or state filter.");
   const queue = jobs.values();
   const results: Record<string, { status: string; error?: string }> = {};
-  async function worker() {
-    for (const job of queue) {
-      try {
-        await job.run();
-        results[job.name] = { status: "ok" };
-      } catch (error) {
-        failed++;
-        const message = error instanceof Error ? error.message : "Source failed";
-        results[job.name] = { status: "failed", error: message.slice(0, 300) };
-        console.error(job.name + ": " + message);
-      }
+  async function runJob(job: typeof jobs[number]) {
+    try {
+      await job.run();
+      results[job.name] = { status: "ok" };
+    } catch (error) {
+      failed++;
+      const message = error instanceof Error ? error.message : "Source failed";
+      results[job.name] = { status: "failed", error: message.slice(0, 300) };
+      console.error(job.name + ": " + message);
     }
   }
+  async function worker() {
+    for (const job of queue) await runJob(job);
+  }
   await Promise.all(Array.from({ length: 3 }, () => worker()));
+  let discovery = store && discover ? await refreshOrganizers(store, now) : null;
+  const socialToken = process.env.EVENT_SOCIAL_APIFY_TOKEN;
+  if (store && discovery && socialToken) {
+    const tags = discovery.tags;
+    const name = "public-instagram-discovery";
+    await runJob({ name, run: () => importPublicAccounts(store, "instagram-discovery", socialToken, now, posts => savePosts(name, posts, 3), tags) });
+  }
   let parsed = 0, parserRetries = 0;
   if (store) {
     // Bound each run. Oldest due work comes first, including expired leases from interrupted jobs.
@@ -207,9 +229,14 @@ async function main() {
   }
   const expired = store ? await expireTips(store, now) : 0;
   const reconciledVenueReports = store && (!group || group === "social" || group.startsWith("public-")) ? await reconcilePublicVenues(store) : 0;
+  if (store && discovery && parsed) {
+    const addedBeforeParsing = discovery.added;
+    discovery = await refreshOrganizers(store, now);
+    discovery.added += addedBeforeParsing;
+  }
   const publication = store && process.env.EVENT_PUBLISH_READY === "true" ? await publishReadyEvents(store, region) : null;
   failed += publication?.failures || 0;
-  const summary = { parsed, parserRetries, expired, reconciledVenueReports, publication, region, sources: jobs.length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
+  const summary = { parsed, parserRetries, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
     unchanged, withdrawn, tips, skipped, socialPosts };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });

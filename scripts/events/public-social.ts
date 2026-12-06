@@ -2,10 +2,11 @@ import { DomUtils, parseDocument } from "htmlparser2";
 import { canonicalTipUrl } from "../../src/lib/server/events/tips";
 import { inRegion } from "../../src/lib/event-region";
 import { readFeed, type Harvest, type Reader } from "./feeds";
+import type { Reference } from "../../src/lib/server/events/organizer-profiles";
 
 export type FlyerPost = {
   url: string; notes: string; sourceName: string; submittedBy: string; imageUrls: string[];
-  postedAt?: Date; imageHost?: string;
+  postedAt?: Date; imageHost?: string; organizerReferences?: Reference[];
 };
 
 const day = 86_400_000;

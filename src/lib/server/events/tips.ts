@@ -92,6 +92,7 @@ export async function processTip(db: Firestore, id: string, parser = parseFlyer)
     const result = input.calendar ? await checkPublisherFlyer(input.calendar) : await parser({ ...input, images: await getFlyerImages(db, id) } as FlyerInput);
     const listing = input.calendar || result.listing;
     update = { parseState: result.state, reason: result.reason, listing, revision: token, parseDue: null,
+      flyerOrganizerProfiles: result.state === "ready" ? result.organizerProfiles || [] : [],
       reviewUntil: listing && result.state !== "excluded" ? listingExpiry(listing) : null,
       status: result.state === "excluded" ? "excluded" : "pending" };
   } catch {

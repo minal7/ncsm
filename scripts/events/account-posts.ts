@@ -1,20 +1,49 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { bayOrganizers } from "./meta";
+import { linkedProfile, profile, type Platform, type Reference } from "../../src/lib/server/events/organizer-profiles";
+import { candidateHandles, rotatingHashtags, seedAccounts } from "./organizer-discovery";
 import { socialPermalink, type FlyerPost } from "./public-social";
 
-export const facebookOrganizers = ["peninsulamustangs", "carssanmateo", "CruisinNcars707", "Himproject26"];
-export type Platform = "facebook" | "instagram";
-const actorNames = { instagram: "apify~instagram-post-scraper", facebook: "apify~facebook-posts-scraper" };
+export type { Platform } from "../../src/lib/server/events/organizer-profiles";
+export type Channel = Platform | "instagram-discovery";
+const actorNames = { instagram: "apify~instagram-post-scraper", facebook: "apify~facebook-posts-scraper", "instagram-discovery": "apify~instagram-scraper" };
+const caps = { instagram: 0.05, facebook: 0.07, "instagram-discovery": 0.02 };
 const api = "https://api.apify.com/v2/";
 const terminal = new Set(["FAILED", "TIMED-OUT", "ABORTED"]);
 const day = 86_400_000;
 
-type ProviderPost = {
+type ActorProfile = { username?: string; url?: string; profileUrl?: string; profile_url?: string; mobileUrl?: string; __typename?: string };
+export type ProviderPost = {
   url?: string; shortCode?: string; ownerUsername?: string; pageName?: string; inputUrl?: string; facebookUrl?: string;
   caption?: string; text?: string; time?: string; timestamp?: string | number; displayUrl?: string; images?: string[];
-  childPosts?: { displayUrl?: string }[]; media?: { thumbnail?: string; photo_image?: { uri?: string } }[];
+  childPosts?: { displayUrl?: string; taggedUsers?: ActorProfile[] }[]; media?: { thumbnail?: string; photo_image?: { uri?: string } }[];
+  taggedUsers?: ActorProfile[]; coauthorProducers?: ActorProfile[]; mentions?: string[]; textReferences?: ActorProfile[]; collaborators?: ActorProfile[];
+  user?: ActorProfile; sharedPost?: { url?: string; facebookUrl?: string; user?: ActorProfile }; sharedPostUrl?: string; link?: string;
   error?: string; errorDescription?: string;
 };
+
+export function providerReferences(platform: Platform, item: ProviderPost) {
+  const refs = new Map<string, Reference>();
+  function add(identity: ReturnType<typeof profile>, role: Reference["role"]) {
+    if (identity) refs.set(identity.platform + "/" + identity.handle + "/" + role, { ...identity, role });
+  }
+  if (platform === "instagram") {
+    add(profile(platform, item.ownerUsername), "author");
+    for (const coauthor of item.coauthorProducers || []) add(profile(platform, coauthor.username), "collaborator");
+    for (const tag of [...(item.taggedUsers || []), ...(item.childPosts || []).flatMap(p => p.taggedUsers || [])]) add(profile(platform, tag.username), "tag");
+    for (const handle of item.mentions || []) add(profile(platform, handle), "tag");
+  } else {
+    const author = linkedProfile(item.facebookUrl) || linkedProfile(item.inputUrl) || linkedProfile(item.url, true);
+    add(author, "author");
+    for (const page of item.collaborators || []) add(linkedProfile(page.profileUrl || page.profile_url || page.url), "collaborator");
+    for (const page of item.textReferences || []) {
+      if (page.__typename === "User") continue;
+      add(linkedProfile(page.profile_url || page.url || page.mobileUrl), "tag");
+    }
+    for (const url of [item.sharedPost?.facebookUrl, item.sharedPost?.user?.profileUrl, item.sharedPost?.url, item.sharedPostUrl]) add(linkedProfile(url, true), "repost");
+    if (item.link && /\/(?:posts|videos|p|reel)\//.test(item.link)) add(linkedProfile(item.link, true), "repost");
+  }
+  return [...refs.values()].slice(0, 45);
+}
 
 function mediaUrl(raw: unknown): raw is string {
   if (typeof raw !== "string" || !URL.canParse(raw)) return false;
@@ -28,7 +57,7 @@ export function accountPost(platform: Platform, item: ProviderPost, now: Date): 
   if (!url || new URL(url).hostname !== "www." + platform + ".com") return null;
   const stamp = item.time || item.timestamp;
   const date = new Date(typeof stamp === "number" && stamp < 1e12 ? stamp * 1000 : stamp ?? "");
-  if (!Number.isFinite(date.getTime()) || date > now || date.getTime() < now.getTime() - 30 * day) return null;
+  if (!Number.isFinite(date.getTime()) || date > now || date.getTime() < now.getTime() - 14 * day) return null;
   const notes = (ig ? item.caption : item.text) || "";
   const gallery = ig ? [...(item.images || []), ...(item.childPosts || []).map(p => p.displayUrl)] :
     (item.media || []).map(media => media.photo_image?.uri || media.thumbnail);
@@ -36,15 +65,14 @@ export function accountPost(platform: Platform, item: ProviderPost, now: Date): 
   if (ig && !imageUrls.length && mediaUrl(item.displayUrl)) imageUrls.push(item.displayUrl);
   if (!imageUrls.length && !notes.trim()) return null;
   const name = ig ? item.ownerUsername : item.pageName;
-  return { url, notes: notes.slice(0, 4000), imageUrls, postedAt: date, submittedBy: "feed:public-" + platform,
+  return { url, notes: notes.slice(0, 4000), imageUrls, postedAt: date, submittedBy: "feed:public-" + platform, organizerReferences: providerReferences(platform, item),
     sourceName: (ig ? "Instagram" : "Facebook") + (name ? (ig ? " @" : " · ") + name.slice(0, 100) : " organizer post") };
 }
 
-export function accountResults(platform: Platform, rows: ProviderPost[], now: Date) {
+export function accountResults(platform: Platform, rows: ProviderPost[], now: Date, accounts: string[] = seedAccounts(platform)) {
   const posts: FlyerPost[] = [];
   const accountsWithoutPublicPosts = new Set<string>();
   let emptyResults = 0, failedResults = 0;
-  const accounts = platform === "instagram" ? bayOrganizers.map(([name]) => name) : facebookOrganizers;
   for (const row of rows) {
     // The provider returns a placeholder row for a quiet or private profile.
     if (row.error === "no_items") {
@@ -76,36 +104,69 @@ async function request(path: string, token: string, init?: RequestInit) {
   return response.json();
 }
 
-function actorInput(platform: Platform, now: Date) {
+type ScanPlan = { accounts: string[]; hashtags: string[]; input: Record<string, unknown>; maxItems: number; maxChargeUsd: number };
+export function scanPlan(channel: Channel, accounts: string[], hashtags: string[], now: Date, legacy = false): ScanPlan {
   const since = new Date(now.getTime() - 14 * day).toISOString().slice(0, 10);
-  const common = { onlyPostsNewerThan: since, resultsLimit: 3 };
-  return platform === "instagram" ? { ...common, username: bayOrganizers.map(([name]) => name), dataDetailLevel: "basicData" } :
-    { ...common, startUrls: facebookOrganizers.map(name => ({ url: "https://www.facebook.com/" + name + "/" })) };
+  const limit = legacy || (channel !== "instagram-discovery" && accounts.length <= seedAccounts(channel).length) ? 3 : 2;
+  const common = { resultsLimit: limit, onlyPostsNewerThan: since };
+  let input: Record<string, unknown>;
+  if (channel === "instagram-discovery") {
+    input = { ...common, resultsType: "posts", directUrls: [...accounts.map(name => "https://www.instagram.com/" + name + "/"),
+      ...hashtags.map(tag => "https://www.instagram.com/explore/tags/" + tag + "/")] };
+  } else if (channel === "instagram") {
+    input = { ...common, username: accounts, dataDetailLevel: "basicData" };
+  } else {
+    // Facebook charges for this optional date filter. Current runs filter timestamps locally.
+    input = { ...(legacy ? common : { resultsLimit: limit }), startUrls: accounts.map(name => ({ url: "https://www.facebook.com/" + name + "/" })) };
+  }
+  return { accounts, hashtags, input, maxChargeUsd: legacy ? 0.07 : caps[channel], maxItems: (accounts.length + hashtags.length) * limit };
+}
+
+async function planForDay(db: Firestore, channel: Channel, now: Date, tags: string[]) {
+  if (channel === "instagram-discovery") {
+    const main = await db.collection("eventSocialRuns").doc(now.toISOString().slice(0, 10) + "-instagram").get();
+    // Existing pilot reservations predate the split budget. Only use the remaining allowance
+    // after the provider returns a final charge for a completed legacy run.
+    const mainPlan = main.get("plan") as ScanPlan | undefined;
+    const cost = main.get("actualChargeUsd");
+    if (!main.exists || (!mainPlan && !(main.get("complete") && typeof cost === "number" && cost >= 0 && cost <= caps.instagram))) return;
+    const accounts = await candidateHandles(db, "instagram", now, 2, mainPlan?.accounts || seedAccounts("instagram"));
+    return scanPlan(channel, accounts, rotatingHashtags(now, tags), now);
+  }
+  const seeds = seedAccounts(channel);
+  const extras = await candidateHandles(db, channel, now, channel === "instagram" ? 4 : 2, seeds);
+  return scanPlan(channel, [...extras, ...seeds], [], now);
 }
 
 const validId = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9]{8,40}$/.test(s);
 
 // Record the reservation before creating a billable run. Every subsequent three-hour job
 // can resume that run and its dataset, including if the import stopped while saving flyers.
-export async function importPublicAccounts(db: Firestore, platform: Platform, token: string, now: Date,
-  save: (posts: FlyerPost[]) => Promise<void>) {
+export async function importPublicAccounts(db: Firestore, channel: Channel, token: string, now: Date,
+  save: (posts: FlyerPost[]) => Promise<void>, tags: string[] = []) {
+  const platform = channel === "instagram-discovery" ? "instagram" : channel;
   const date = now.toISOString().slice(0, 10);
-  const ref = db.collection("eventSocialRuns").doc(date + "-" + platform);
-  const input = actorInput(platform, now);
+  const ref = db.collection("eventSocialRuns").doc(date + "-" + channel);
+  const prior = await ref.get();
+  if (prior.get("complete") && prior.get("discoveryMetadata") === 1) return;
+  const proposed = prior.exists ? undefined : await planForDay(db, channel, now, tags);
   const claim = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
-    if (snap.exists) return { start: false, complete: snap.get("complete") === true, runId: snap.get("runId") as string | undefined,
+    if (snap.exists) return { start: false, complete: snap.get("complete") && snap.get("discoveryMetadata") === 1,
+      plan: (snap.get("plan") as ScanPlan | undefined) || scanPlan(channel, seedAccounts(platform), [], now, true), runId: snap.get("runId") as string | undefined,
       reservedAt: snap.get("reservedAt").toMillis() as number };
-    tx.create(ref, { platform, reservedAt: now, complete: false });
-    return { start: true, complete: false, runId: undefined, reservedAt: now.getTime() };
+    if (!proposed) return;
+    tx.create(ref, { platform, channel, reservedAt: now, complete: false, plan: proposed });
+    return { start: true, complete: false, plan: proposed, runId: undefined, reservedAt: now.getTime() };
   });
+  if (!claim) { console.log(channel + ": awaiting available daily Instagram budget"); return; }
   if (claim.complete) return;
-  const actor = "acts/" + actorNames[platform] + "/runs";
+  const { plan } = claim;
+  const actor = "acts/" + actorNames[channel] + "/runs";
   let id = claim.runId;
   if (claim.start) {
-    const maxItems = 3 * (platform === "instagram" ? bayOrganizers.length : facebookOrganizers.length);
-    const run = await request(actor + "?timeout=240&maxTotalChargeUsd=0.07&maxItems=" + maxItems, token,
-      { method: "POST", body: JSON.stringify(input) });
+    const run = await request(actor + "?timeout=240&maxTotalChargeUsd=" + plan.maxChargeUsd + "&maxItems=" + plan.maxItems, token,
+      { method: "POST", body: JSON.stringify(plan.input) });
     id = run?.data?.id;
   } else if (!id) {
     // A lost start response may still have created a run. Match both its time and its saved input.
@@ -115,7 +176,7 @@ export async function importPublicAccounts(db: Firestore, platform: Platform, to
       const elapsed = Date.parse(possible.startedAt) - claim.reservedAt;
       if (elapsed < -5000 || elapsed > 120_000 || !validId(possible.defaultKeyValueStoreId) || !validId(possible.id)) continue;
       const saved = await request("key-value-stores/" + possible.defaultKeyValueStoreId + "/records/INPUT", token);
-      if (Object.entries(input).every(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))) { id = possible.id; break; }
+      if (Object.entries(plan.input).every(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))) { id = possible.id; break; }
     }
   }
   if (!validId(id)) throw new Error("Could not confirm today's provider run. No duplicate run was started.");
@@ -126,15 +187,25 @@ export async function importPublicAccounts(db: Firestore, platform: Platform, to
     if (terminal.has(run.status)) throw new Error("Public " + platform + " run " + run.status);
     if (run.status !== "SUCCEEDED") continue;
     if (!validId(run.defaultDatasetId)) throw new Error("Missing public post dataset");
-    const fields = platform === "instagram" ? "url,shortCode,caption,ownerUsername,timestamp,images,displayUrl,childPosts" :
-      "url,text,pageName,time,timestamp,media";
+    const fields = platform === "instagram" ? "url,shortCode,caption,ownerUsername,timestamp,images,displayUrl,childPosts,mentions,taggedUsers,coauthorProducers" :
+      "url,text,pageName,time,timestamp,media,facebookUrl,textReferences,collaborators,sharedPost,sharedPostUrl,link";
     const rows = await request("datasets/" + run.defaultDatasetId + "/items?limit=100&clean=true&fields=" + fields + ",inputUrl,error,errorDescription", token);
     if (!Array.isArray(rows)) throw new Error("Invalid public post dataset");
-    const { posts, emptyResults, failedResults, accountsWithoutPublicPosts } = accountResults(platform, rows, now);
+    const { posts, emptyResults, failedResults, accountsWithoutPublicPosts } = accountResults(platform, rows, now, plan.accounts);
     await save(posts);
-    await ref.set({ posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts,
+    const returned = new Set(rows.map((row: ProviderPost) => linkedProfile(row.inputUrl)?.handle || linkedProfile(row.facebookUrl)?.handle ||
+      (platform === "instagram" ? profile("instagram", row.ownerUsername)?.handle : undefined)));
+    const batch = db.batch();
+    for (const handle of plan.accounts.filter(handle => !seedAccounts(platform).some(seed => seed.toLowerCase() === handle.toLowerCase()))) {
+      const attempt = new Date(claim.reservedAt);
+      batch.set(db.collection("eventOrganizerAccounts").doc(platform + "-" + handle), { lastAttemptAt: attempt,
+        ...(returned.has(handle) && { lastCheckedAt: attempt }) }, { merge: true });
+    }
+    batch.set(ref, { posts: posts.length, emptyResults, failedResults, accountsWithoutPublicPosts, discoveryMetadata: 1,
+      ...(typeof run.usageTotalUsd === "number" && { actualChargeUsd: run.usageTotalUsd }),
       complete: !failedResults, ...(!failedResults && { completedAt: new Date() }) }, { merge: true });
-    if (emptyResults) console.log("public-" + platform + ": " + emptyResults + " profiles returned no public posts in the scan window");
+    await batch.commit();
+    if (emptyResults) console.log(channel + ": " + emptyResults + " inputs returned no public posts in the scan window");
     if (failedResults) throw new Error(failedResults + " account results failed on " + platform);
     return;
   }
