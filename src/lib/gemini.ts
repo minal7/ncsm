@@ -44,8 +44,8 @@ type GeminiContent =
         }
     >;
 
-async function generateWithModelFallback(content: GeminiContent): Promise<string> {
-  const candidates = getCandidateModels();
+export async function generateWithModelFallback(content: GeminiContent, preferredModels: string[] = []): Promise<string> {
+  const candidates = [...new Set([...preferredModels, ...getCandidateModels()])];
   let lastError: unknown = null;
 
   for (const modelName of candidates) {

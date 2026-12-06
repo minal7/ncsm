@@ -7,7 +7,8 @@ import { subscribeEvents, rsvpEvent, checkRsvp } from "@/lib/firestore";
 import { mockEvents } from "@/lib/mock-data";
 import type { CarEvent } from "@/types";
 
-export function useEvents() {
+export function useEvents(eventId?: string) {
+  const [error, setError] = useState("");
   const { user, isDemoMode, loading: authLoading, isFirebaseConfigured } = useAuth();
   const [events, setEvents] = useState<CarEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,22 +28,18 @@ export function useEvents() {
       return () => clearTimeout(timer);
     }
 
-    if (!user) {
-      const timer = setTimeout(() => {
-        setEvents([]);
-        setLoading(false);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-
     const unsub = subscribeEvents((newEvents) => {
       setEvents(newEvents);
+      setError("");
       setLoading(false);
-    });
+    }, { publicOnly: !user, eventId, onError: () => {
+      setError("Could not load the event directory. Reload to try again.");
+      setLoading(false);
+    } });
     return () => {
       unsub();
     };
-  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase]);
+  }, [authLoading, isFirebaseConfigured, isDemoMode, useMockData, user, useFirebase, eventId]);
 
   const rsvp = useCallback(
     async (
@@ -91,5 +88,5 @@ export function useEvents() {
     [useFirebase, user, events]
   );
 
-  return { events, loading, rsvp, getRsvpStatus };
+  return { events, loading, error, rsvp, getRsvpStatus };
 }

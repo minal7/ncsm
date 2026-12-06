@@ -1,3 +1,5 @@
+import { inboxOperation } from "@/lib/server/events/inbox";
+import { TipError } from "@/lib/server/events/tips";
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb, isAdminConfigured } from "@/lib/firebase-admin";
 import { DbApiError, runDbOperation } from "@/lib/server/db-service";
@@ -35,6 +37,8 @@ const READ_OPERATIONS = new Set([
   "listCars",
   "getCar",
   "listEvents",
+  "listEventTips",
+  "getEventFlyers",
   "checkRsvp",
   "listEventAttendees",
   "getUser",
@@ -98,7 +102,7 @@ function isRateLimited(request: NextRequest, uid: string, operation: string): bo
   const key = buildRateLimitKey(request, uid, operation);
   const now = Date.now();
   pruneRateLimitMap(now);
-  const maxRequests = READ_OPERATIONS.has(operation)
+  const maxRequests = operation === "submitEventTip" ? 12 : READ_OPERATIONS.has(operation)
     ? MAX_READ_REQUESTS_PER_WINDOW
     : MAX_WRITE_REQUESTS_PER_WINDOW;
 
@@ -152,7 +156,8 @@ export async function POST(request: NextRequest) {
     }
 
     const rawBody = await request.text();
-    if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
+    const bodyBytes = Buffer.byteLength(rawBody, "utf8");
+    if (bodyBytes > 760_000) {
       throw new DbApiError(413, "Request body is too large", "payload_too_large");
     }
 
@@ -181,6 +186,7 @@ export async function POST(request: NextRequest) {
       throw new DbApiError(400, "operation is too long", "invalid_payload");
     }
 
+    if (operation !== "submitEventTip" && bodyBytes > MAX_BODY_BYTES) throw new DbApiError(413, "Request body is too large", "payload_too_large");
     if (isRateLimited(request, authUid, operation)) {
       return jsonResponse(
         { error: "Too many requests. Please try again shortly." },
@@ -190,6 +196,11 @@ export async function POST(request: NextRequest) {
 
     const payload = (body as { payload?: unknown }).payload || {};
 
+    if (["submitEventTip", "listEventTips", "getEventFlyers", "reviewEventTip"].includes(operation)) {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new TipError("Invalid submission.");
+      const data = await inboxOperation(adminDb, operation, authUid, decoded.admin === true || decoded.eventAdmin === true, payload as Record<string, unknown>);
+      return jsonResponse({ ok: true, data });
+    }
     const data = await runDbOperation({
       db: adminDb,
       operation,
@@ -199,6 +210,7 @@ export async function POST(request: NextRequest) {
 
     return jsonResponse({ ok: true, data }, { status: 200 });
   } catch (error) {
+    if (error instanceof TipError) return jsonResponse({ error: error.message }, { status: error.status });
     if (error instanceof DbApiError) {
       return jsonResponse(
         { error: error.message, code: error.code },

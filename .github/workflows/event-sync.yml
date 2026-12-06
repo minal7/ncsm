@@ -1,0 +1,46 @@
+name: Import car events
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"
+
+concurrency:
+  group: ncsm-event-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: ${{ vars.EVENT_SYNC_PROJECT != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the organizer PDF renderer
+        run: command -v pdftoppm || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.EVENT_SYNC_PROJECT }}
+          workload_identity_provider: ${{ vars.EVENT_SYNC_PROVIDER }}
+          service_account: ${{ vars.EVENT_SYNC_ACCOUNT }}
+      - id: gemini
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: parser:${{ vars.EVENT_SYNC_PROJECT }}/GEMINI_API_KEY
+      - run: npm run events:sync -- --write
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.EVENT_SYNC_PROJECT }}
+          NCSM_EVENT_REGION: ${{ vars.NCSM_EVENT_REGION || 'bay-area' }}
+          GEMINI_API_KEY: ${{ steps.gemini.outputs.parser }}
+          EVENT_IG_DISCOVERY_USER_ID: ${{ vars.EVENT_IG_DISCOVERY_USER_ID }}
+          EVENT_IG_DISCOVERY_TOKEN: ${{ secrets.EVENT_IG_DISCOVERY_TOKEN }}
+          EVENT_IG_HASHTAG_SEARCH: ${{ vars.EVENT_IG_HASHTAG_SEARCH }}
+          EVENT_IG_TAGGED_MEDIA: ${{ vars.EVENT_IG_TAGGED_MEDIA }}
+          EVENT_META_ACCOUNTS: ${{ secrets.EVENT_META_ACCOUNTS }}

@@ -158,6 +158,11 @@ export interface CarEvent {
   category: EventCategory;
   tags: string[];
   isAttending?: boolean;
+  state?: string;
+  timeZone?: string;
+  timePrecision?: "time" | "day" | "all-day";
+  listingStatus?: "scheduled" | "cancelled" | "withdrawn";
+  sources?: import("@/lib/event-directory").EventSourceLink[];
 }
 
 export type EventCategory =

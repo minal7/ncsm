@@ -1,0 +1,62 @@
+[
+  {
+    "id": "golden-gate-bmw",
+    "name": "BMW CCA Golden Gate Chapter",
+    "kind": "squarespace",
+    "url": "https://www.ggcbmwcca.org/events?format=json",
+    "calendar": "https://www.ggcbmwcca.org/events/",
+    "timeZone": "America/Los_Angeles",
+    "region": "bay-area"
+  },
+  {
+    "id": "golden-gate-pca",
+    "name": "Porsche Club of America, Golden Gate Region",
+    "kind": "ical",
+    "url": "https://calendar.google.com/calendar/ical/c_e574b2ac5b5697d5ff36c5211f7824edc17136dd14dd432678948691bae7f66e%40group.calendar.google.com/public/basic.ics",
+    "calendar": "https://www.pca-ggr.org/social/",
+    "timeZone": "America/Los_Angeles",
+    "region": "bay-area"
+  },
+  {
+    "id": "silicon-valley-motor-club",
+    "name": "Silicon Valley Motor Club",
+    "kind": "ical",
+    "url": "https://calendar.google.com/calendar/ical/winston%40siliconvalleymotorclub.com/public/basic.ics",
+    "calendar": "https://www.siliconvalleymotorclub.com/calendar",
+    "timeZone": "America/Los_Angeles",
+    "region": "bay-area"
+  },
+  {
+    "id": "aaca",
+    "name": "Antique Automobile Club of America",
+    "kind": "tribe",
+    "url": "https://aaca.org/wp-json/tribe/events/v1/events",
+    "calendar": "https://aaca.org/events/",
+    "region": "us"
+  },
+  {
+    "id": "mgdc",
+    "name": "MG Car Club of Washington, D.C.",
+    "kind": "tribe",
+    "url": "https://mgcarclubdc.com/wp-json/tribe/events/v1/events",
+    "calendar": "https://mgcarclubdc.com/events/",
+    "region": "us"
+  },
+  {
+    "id": "oregon-pca",
+    "name": "Oregon Region Porsche Club of America",
+    "kind": "tribe",
+    "url": "https://www.oregonpca.org/wp-json/tribe/events/v1/events",
+    "calendar": "https://www.oregonpca.org/events/",
+    "region": "west-coast"
+  },
+  {
+    "id": "mid-atlantic-86",
+    "name": "Mid-Atlantic 86 Club",
+    "kind": "ical",
+    "url": "https://calendar.google.com/calendar/ical/ma86club%40gmail.com/public/basic.ics",
+    "calendar": "https://www.midatlantic86club.com/events",
+    "timeZone": "America/New_York",
+    "region": "us"
+  }
+]

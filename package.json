@@ -8,19 +8,25 @@
     "start": "next start",
     "prod": "next build && next start",
     "emulators": "npx --yes firebase-tools emulators:start --project ncsm-dev --only auth,firestore,storage",
-    "lint": "eslint"
+    "lint": "eslint",
+    "events:sync": "tsx scripts/events/sync.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
+    "@js-temporal/polyfill": "^0.5.1",
     "date-fns": "^4.1.0",
     "firebase": "^12.9.0",
     "firebase-admin": "^10.3.0",
     "framer-motion": "^12.34.1",
+    "html-entities": "^2.6.0",
+    "htmlparser2": "^10.1.0",
     "lucide-react": "^0.574.0",
     "next": "^16.2.6",
     "next-themes": "^0.4.6",
+    "node-ical": "^0.26.1",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -30,6 +36,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^4.1.2"
   }

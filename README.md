@@ -9,7 +9,7 @@ A modern car enthusiast social media platform built with Next.js, Firebase, and 
 - **Car Events** - Discover nearby car meets, shows, track days, and cruises
 - **AI Assistant** - Chat with a Gemini-powered car expert for advice and identification
 - **Google Auth** - Sign in securely with your Google account
-- **Secure Data API** - All database reads/writes go through authenticated server API routes
+- **Secure Data API** - Private data and writes use authenticated server routes. Approved event listings are available to visitors.
 - **Dark/Light Mode** - Beautiful UI that adapts to your preference
 - **Fully Responsive** - Works great on mobile, tablet, and desktop
 
@@ -117,10 +117,14 @@ The app includes a Demo Mode that works without Firebase configuration, using mo
 ## Security Model
 
 - Client apps never connect directly to Firestore for app data.
-- Database operations go through `/api/db` only.
+- Authenticated database operations go through `/api/db`. The read-only `/api/events` route serves approved directory listings.
 - `/api/db` verifies Firebase ID tokens with Firebase Admin SDK.
 - Server operations enforce user ownership checks (e.g. user/profile/message/write operations).
-- API requests are rate-limited and use no-store responses.
+- Authenticated database requests are rate-limited and use no-store responses.
+
+## Bay Area event intake
+
+NCSM collects organizer schedules and flyers, fills event fields with Gemini and queues drafts for one-click admin approval. See the [event intake guide](docs/event-intake.md) for source coverage, local preview commands and hosted setup.
 
 ## Deployment (Firebase App Hosting)
 

@@ -1,3 +1,4 @@
+import { directoryFields } from "../event-directory";
 import {
   FieldValue,
   Timestamp,
@@ -446,6 +447,7 @@ function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): Ca
     location: String(data.location || ""),
     address: String(data.address || ""),
     coordinates,
+    ...directoryFields(data),
     organizer: String(data.organizer || ""),
     attendees: typeof data.attendeesCount === "number" ? data.attendeesCount : 0,
     maxAttendees: typeof data.maxAttendees === "number" ? data.maxAttendees : undefined,
@@ -1161,10 +1163,21 @@ async function opGetCar(db: Firestore, payload: RecordValue): Promise<{ car: Car
   return { car: mapCar(snap) };
 }
 
-async function opListEvents(db: Firestore, payload: RecordValue): Promise<{ events: CarEvent[] }> {
-  const limitCount = clampLimit(payload.limitCount, 100);
-  const snap = await db.collection("events").orderBy("date", "asc").limit(limitCount).get();
-  return { events: snap.docs.map(mapEvent) };
+export async function readEventPage(db: Firestore, payload: RecordValue, publicOnly = false) {
+  const events = db.collection("events");
+  if (payload.eventId) {
+    const doc = await events.doc(requireDocId(payload.eventId, "eventId")).get();
+    return { events: doc.exists && (!publicOnly || doc.get("directoryPublished") === true) ? [mapEvent(doc)] : [] };
+  }
+  const limit = clampLimit(payload.limitCount, 100);
+  let query = publicOnly ? events.where("directoryPublished", "==", true).orderBy("date", "asc") : events.orderBy("date", "asc");
+  if (payload.cursor) {
+    const cursor = await events.doc(requireDocId(payload.cursor, "cursor")).get();
+    if (!cursor.exists || (publicOnly && !cursor.get("directoryPublished"))) throw new DbApiError(400, "Invalid event page.");
+    query = query.startAfter(cursor);
+  }
+  const snap = await query.limit(limit).get();
+  return { events: snap.docs.map(mapEvent), ...(snap.docs.length === limit ? { next: snap.docs[limit - 1].id } : {}) };
 }
 
 async function opRsvpEvent(
@@ -1196,6 +1209,9 @@ async function opRsvpEvent(
 
   await db.runTransaction(async (tx) => {
     const [eventSnap, existingRsvpSnap] = await Promise.all([tx.get(eventRef), tx.get(rsvpRef)]);
+    if (status !== "not-going" && ["cancelled", "withdrawn"].includes(eventSnap.data()?.listingStatus)) {
+      throw new DbApiError(409, "This event is no longer scheduled.");
+    }
     if (!eventSnap.exists) {
       throw new DbApiError(404, "Event not found", "not_found");
     }
@@ -2701,7 +2717,7 @@ export async function runDbOperation(params: {
     case "getCar":
       return opGetCar(db, payloadObj);
     case "listEvents":
-      return opListEvents(db, payloadObj);
+      return readEventPage(db, payloadObj);
     case "rsvpEvent":
       return opRsvpEvent(db, authUid, payloadObj);
     case "checkRsvp":

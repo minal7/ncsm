@@ -4,6 +4,8 @@ import { useState, useMemo } from "react";
 import Link from "next/link";
 import { EventCard } from "@/components/events/EventCard";
 import { useEvents } from "@/hooks/useEvents";
+import { AdminEventsLink } from "@/components/events/AdminEventsLink";
+import { eventDate, eventEnded } from "@/lib/event-directory";
 import { EventCategory } from "@/types";
 import {
   CalendarDays,
@@ -13,7 +15,7 @@ import {
   ChevronRight,
   Loader2,
 } from "lucide-react";
-import { format, isAfter, isBefore, addMonths } from "date-fns";
+import { isBefore, addMonths } from "date-fns";
 
 const categories: { value: EventCategory | "all"; label: string }[] = [
   { value: "all", label: "All Events" },
@@ -31,14 +33,15 @@ const categories: { value: EventCategory | "all"; label: string }[] = [
 type TimeFilter = "upcoming" | "this-week" | "this-month" | "all";
 
 export default function EventsPage() {
-  const { events: allEvents, loading } = useEvents();
+  const { events: allEvents, loading, error } = useEvents();
+  const [visibleCount, setVisibleCount] = useState(24);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("upcoming");
   const [showFilters, setShowFilters] = useState(false);
 
   const filteredEvents = useMemo(() => {
-    let events = [...allEvents];
+    let events = allEvents.filter(e => e.listingStatus !== "withdrawn" && (timeFilter === "all" || e.listingStatus !== "cancelled"));
     const now = new Date();
 
     if (searchQuery) {
@@ -58,18 +61,18 @@ export default function EventsPage() {
 
     switch (timeFilter) {
       case "upcoming":
-        events = events.filter((e) => isAfter(e.date, now));
+        events = events.filter((e) => !eventEnded(e, now));
         break;
       case "this-week":
         const nextWeek = new Date(now);
         nextWeek.setDate(nextWeek.getDate() + 7);
         events = events.filter(
-          (e) => isAfter(e.date, now) && isBefore(e.date, nextWeek)
+          (e) => !eventEnded(e, now) && isBefore(e.date, nextWeek)
         );
         break;
       case "this-month":
         events = events.filter(
-          (e) => isAfter(e.date, now) && isBefore(e.date, addMonths(now, 1))
+          (e) => !eventEnded(e, now) && isBefore(e.date, addMonths(now, 1))
         );
         break;
     }
@@ -81,7 +84,7 @@ export default function EventsPage() {
 
   const now = new Date();
   const attendingEvents = allEvents.filter(
-    (e) => e.isAttending && isAfter(e.date, now)
+    (e) => e.isAttending && !eventEnded(e, now)
   );
 
   return (
@@ -93,6 +96,10 @@ export default function EventsPage() {
         </p>
       </div>
 
+      <div className="mb-6 flex flex-wrap items-center gap-4">
+        <Link href="/events/submit" className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-white">Share a meet</Link>
+        <AdminEventsLink />
+      </div>
       {!loading && attendingEvents.length > 0 && (
         <div className="mb-8 bg-surface rounded-2xl p-5 shadow-subtle">
           <h2 className="text-[13px] font-semibold text-text-primary mb-3 flex items-center gap-2">
@@ -108,10 +115,10 @@ export default function EventsPage() {
               >
                 <div className="text-center bg-surface rounded-xl px-2.5 py-1.5 min-w-[48px] shadow-subtle">
                   <div className="text-[10px] font-bold text-primary uppercase tracking-wide">
-                    {format(event.date, "MMM")}
+                    {eventDate(event, { month: "short" })}
                   </div>
                   <div className="text-[14px] font-bold text-text-primary">
-                    {format(event.date, "dd")}
+                    {eventDate(event, { day: "2-digit" })}
                   </div>
                 </div>
                 <div className="flex-1 min-w-0">
@@ -205,15 +212,16 @@ export default function EventsPage() {
         {loading ? "Loading events..." : `${filteredEvents.length} events found`}
       </div>
 
-      {loading ? (
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : loading ? (
         <div className="flex justify-center py-16">
           <Loader2 className="w-5 h-5 text-text-muted animate-spin" />
         </div>
       ) : filteredEvents.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredEvents.map((event) => (
+          {filteredEvents.slice(0, visibleCount).map((event) => (
             <EventCard key={event.id} event={event} />
           ))}
+          {filteredEvents.length > visibleCount && <button className="text-sm text-primary p-3" onClick={() => setVisibleCount(v => v + 24)}>Show more events</button>}
         </div>
       ) : (
         <div className="text-center py-20">

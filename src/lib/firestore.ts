@@ -1,3 +1,4 @@
+import { directoryFields } from "./event-directory";
 import { auth } from "./firebase";
 import type {
   Post,
@@ -293,6 +294,7 @@ function mapEvent(value: Record<string, unknown>): CarEvent {
     location: String(value.location || ""),
     address: String(value.address || ""),
     coordinates,
+    ...directoryFields(value),
     organizer: String(value.organizer || ""),
     attendees: typeof value.attendees === "number" ? value.attendees : 0,
     maxAttendees: typeof value.maxAttendees === "number" ? value.maxAttendees : undefined,
@@ -1016,16 +1018,37 @@ export async function deleteCar(carId: string): Promise<void> {
 // ─── EVENTS ──────────────────────────────────────────────
 
 export function subscribeEvents(
-  callback: (events: CarEvent[]) => void
+  callback: (events: CarEvent[]) => void,
+  options: { publicOnly?: boolean; eventId?: string; onError?: (error: unknown) => void } = {}
 ): Unsubscribe {
+  const { publicOnly, eventId, onError } = options;
   return createPollingSubscription({
-    intervalMs: POLL_DEFAULT_MS,
-    cacheKey: "events:list",
+    cacheKey: (eventId ? "events:detail:" + eventId : "events:list") + (publicOnly ? ":public" : ""),
     loader: async () => {
-      const result = await callDb<{ events: Record<string, unknown>[] }>("listEvents");
-      return result.events.map(mapEvent);
+      const events = new Map<string, CarEvent>();
+      let cursor: string | undefined;
+      do {
+        let result: { events: Record<string, unknown>[]; next?: string };
+        if (publicOnly) {
+          const params = new URLSearchParams();
+          if (cursor) params.set("cursor", cursor);
+          if (eventId) params.set("id", eventId);
+          const response = await fetch("/api/events?" + params);
+          if (!response.ok) throw new Error("Could not load the event directory.");
+          result = await response.json();
+        } else {
+          result = await callDb("listEvents", { cursor, eventId });
+        }
+        for (const item of result.events) {
+          const event = mapEvent(item);
+          events.set(event.id, event);
+        }
+        if (result.next && result.next === cursor) throw new Error("Could not load the next page of events.");
+        cursor = result.next;
+      } while (cursor && !eventId);
+      return Array.from(events.values());
     },
-    onData: callback,
+    onData: callback, onError,
   });
 }
 
@@ -1048,6 +1071,7 @@ export async function rsvpEvent(
   });
   invalidateCurrentUserCaches([
     "events:list",
+    `events:detail:${eventId}`,
     `events:attendees:${eventId}`,
     "read:checkRsvp:",
   ]);
@@ -1635,4 +1659,22 @@ export async function deletePost(postId: string): Promise<void> {
     "read:getUserLikedPostIds:",
     "bookmarks:list:",
   ]);
+}
+
+export async function shareEventTip(url: string, notes: string, flyer?: string) {
+  return callDb<{ received: boolean; needsFlyer: boolean }>("submitEventTip", { url, notes, ...(flyer ? { flyer } : {}) });
+}
+
+export function listEventTips(waiting: boolean, after?: string) {
+  return callDb<{ tips: import("./event-directory").ReviewItem[]; next: string | null }>("listEventTips", { waiting, after });
+}
+
+export function getEventFlyers(id: string) {
+  return callDb<{ images: string[] }>("getEventFlyers", { id });
+}
+
+export async function reviewEventTip(id: string, revision: string, action: "publish" | "dismiss", related: { id: string; revision: string }[] = []) {
+  const result = await callDb<{ eventId: string | null }>("reviewEventTip", { id, revision, action, related });
+  invalidateCurrentUserCaches(["events:list", "events:detail:"]);
+  return result;
 }

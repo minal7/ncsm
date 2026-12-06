@@ -23,7 +23,8 @@ import {
   X,
   Loader2,
 } from "lucide-react";
-import { format } from "date-fns";
+import { eventDate, eventDateRange, eventEnded, eventTime } from "@/lib/event-directory";
+import { EventSources } from "@/components/events/EventSources";
 
 const categoryLabels: Record<string, string> = {
   "car-show": "Car Show", "cars-and-coffee": "Cars & Coffee", "track-day": "Track Day",
@@ -36,7 +37,7 @@ export default function EventDetailPage() {
   const router = useRouter();
   const { user, isDemoMode } = useAuth();
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const { events, loading: eventsLoading, rsvp: rsvpAction } = useEvents();
+  const { events, loading: eventsLoading, rsvp: rsvpAction, error: eventsError } = useEvents(String(params.id));
   const { cars: allCars, loading: carsLoading } = useCars();
   const event = events.find((e) => e.id === params.id);
   const eventId = event?.id;
@@ -146,14 +147,15 @@ export default function EventDetailPage() {
     return (
       <div className="text-center py-20">
         <CalendarDays className="w-16 h-16 text-text-muted mx-auto mb-4 opacity-30" />
-        <h2 className="text-[20px] font-bold text-text-primary mb-2">Event Not Found</h2>
+        <h2 className="text-[20px] font-bold text-text-primary mb-2">{eventsError || "Event Not Found"}</h2>
         <p className="text-text-muted mb-4">This event doesn&apos;t exist or has been removed.</p>
         <button onClick={() => router.push("/events")} className="px-4 py-2 bg-primary text-white rounded-full text-[13px] font-medium hover:bg-primary-hover transition-colors">Back to Events</button>
       </div>
     );
   }
 
-  const isPast = new Date(event.date) < new Date();
+  const unavailable = event.listingStatus === "withdrawn" || event.listingStatus === "cancelled";
+  const isPast = eventEnded(event) || unavailable;
   const displayedAttendeeCount = useFirebase
     ? attendeesLoading
       ? event.attendees
@@ -162,6 +164,11 @@ export default function EventDetailPage() {
   const spotsLeft = event.maxAttendees ? event.maxAttendees - displayedAttendeeCount : null;
   const currentUid = user?.uid || "";
   const myCars = allCars.filter((c) => c.ownerId === currentUid);
+
+  const openRsvp = () => {
+    if (isConfigured && !user && !isDemoMode) { router.push("/signin"); return; }
+    setShowRSVP(true);
+  };
 
   const handleRSVPSubmit = async () => {
     if (submittingRsvp || !rsvpResolved) return;
@@ -188,6 +195,7 @@ export default function EventDetailPage() {
   };
 
   const handleQuickAttend = async () => {
+    if (isConfigured && !user && !isDemoMode) { router.push("/signin"); return; }
     if (!rsvpResolved || submittingRsvp) return;
     if (attending) {
       try {
@@ -226,7 +234,7 @@ export default function EventDetailPage() {
       </button>
 
       <div className="relative rounded-2xl overflow-hidden mb-6">
-        <img src={event.image} alt={event.title} className="w-full aspect-[16/7] object-cover" />
+        {event.image ? <img src={event.image} alt={event.title} className="w-full aspect-[16/7] object-cover" /> : <div className="h-48 bg-slate-700" />}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
         <div className="absolute bottom-4 left-4 right-4">
           <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 text-white glass mb-2">
@@ -235,13 +243,15 @@ export default function EventDetailPage() {
           <h1 className="text-[28px] sm:text-3xl font-bold text-white drop-shadow-lg">{event.title}</h1>
           <div className="flex items-center gap-3 mt-2 text-white/80 text-[13px]">
             <div className="flex items-center gap-1"><MapPin className="w-4 h-4" /> {event.location}</div>
-            <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {format(event.date, "MMM d, yyyy")}</div>
+            <div className="flex items-center gap-1"><CalendarDays className="w-4 h-4" /> {eventDate(event, { month: "short", day: "numeric", year: "numeric" })}</div>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          <EventSources sources={event.sources} />
+          {unavailable && <p className="text-sm text-danger">This event is no longer scheduled.</p>}
           <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={handleQuickAttend}
@@ -273,7 +283,7 @@ export default function EventDetailPage() {
               )}
             </button>
             {rsvpResolved && attending && !isPast && (
-              <button onClick={() => setShowRSVP(true)} className="px-4 py-2.5 rounded-full text-[13px] font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
+              <button onClick={openRsvp} className="px-4 py-2.5 rounded-full text-[13px] font-medium bg-surface border border-border text-text-secondary hover:bg-surface-hover transition-colors">
                 Edit RSVP
               </button>
             )}
@@ -282,16 +292,17 @@ export default function EventDetailPage() {
             </button>
           </div>
 
+
           {showShareToast && (
             <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated border border-border rounded-2xl text-[13px] text-text-primary shadow-lg z-50 animate-fade-in">
               Link copied to clipboard!
             </div>
           )}
 
-          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+          {event.description && <div className="bg-surface rounded-2xl shadow-subtle p-5">
             <h2 className="text-[17px] font-semibold text-text-primary mb-3">About This Event</h2>
             <p className="text-[13px] text-text-secondary leading-relaxed">{event.description}</p>
-          </div>
+          </div>}
 
           <div className="bg-surface rounded-2xl shadow-subtle p-5">
             <h2 className="text-[17px] font-semibold text-text-primary mb-4">Event Details</h2>
@@ -300,7 +311,7 @@ export default function EventDetailPage() {
                 <CalendarDays className="w-5 h-5 text-primary mt-0.5 shrink-0" />
                 <div>
                   <div className="text-[11px] text-text-muted">Date</div>
-                  <div className="text-[13px] font-medium text-text-primary">{format(event.date, "EEEE, MMMM d, yyyy")}</div>
+                  <div className="text-[13px] font-medium text-text-primary">{eventDateRange(event)}</div>
                 </div>
               </div>
               <div className="flex items-start gap-3 p-3 bg-surface-hover rounded-xl">
@@ -308,7 +319,7 @@ export default function EventDetailPage() {
                 <div>
                   <div className="text-[11px] text-text-muted">Time</div>
                   <div className="text-[13px] font-medium text-text-primary">
-                    {format(event.date, "h:mm a")}{event.endDate && ` – ${format(event.endDate, "h:mm a")}`}
+                    {eventTime(event)}
                   </div>
                 </div>
               </div>
@@ -316,7 +327,7 @@ export default function EventDetailPage() {
                 <MapPin className="w-5 h-5 text-danger mt-0.5 shrink-0" />
                 <div>
                   <div className="text-[11px] text-text-muted">Location</div>
-                  <div className="text-[13px] font-medium text-text-primary">{event.address}</div>
+                  <div className="text-[13px] font-medium text-text-primary">{event.address || event.location}</div>
                   {event.coordinates && (
                     <a href={`https://maps.google.com/?q=${event.coordinates.lat},${event.coordinates.lng}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-primary hover:underline mt-1">
                       Open in Maps <ExternalLink className="w-3 h-3" />
@@ -339,7 +350,7 @@ export default function EventDetailPage() {
             </div>
           </div>
 
-          <div className="bg-surface rounded-2xl shadow-subtle p-5">
+          {event.organizer && <div className="bg-surface rounded-2xl shadow-subtle p-5">
             <h2 className="text-[17px] font-semibold text-text-primary mb-3">Organized By</h2>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-gradient-to-br from-accent to-warning flex items-center justify-center">
@@ -350,7 +361,7 @@ export default function EventDetailPage() {
                 <div className="text-[11px] text-text-muted">Event Organizer</div>
               </div>
             </div>
-          </div>
+          </div>}
 
           {event.tags.length > 0 && (
             <div className="bg-surface rounded-2xl shadow-subtle p-5">
@@ -380,12 +391,12 @@ export default function EventDetailPage() {
                 </div>
                 {guestCount > 0 && <div className="text-[11px] text-text-muted">+{guestCount} guest{guestCount > 1 ? "s" : ""}</div>}
                 {selectedCars.length > 0 && <div className="text-[11px] text-text-muted">{selectedCars.length} car{selectedCars.length > 1 ? "s" : ""} registered to display</div>}
-                <button onClick={() => setShowRSVP(true)} className="w-full py-2 mt-2 bg-surface-hover border border-border rounded-full text-[11px] font-medium text-text-secondary hover:bg-border transition-colors">Edit RSVP</button>
+                <button onClick={openRsvp} className="w-full py-2 mt-2 bg-surface-hover border border-border rounded-full text-[11px] font-medium text-text-secondary hover:bg-border transition-colors">Edit RSVP</button>
               </div>
             ) : (
               <div>
                 <p className="text-[13px] text-text-muted mb-3">You haven&apos;t RSVP&apos;d yet</p>
-                <button onClick={() => setShowRSVP(true)} disabled={isPast || !rsvpResolved} className="w-full py-2.5 bg-primary text-white rounded-full text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
+                <button onClick={openRsvp} disabled={isPast || !rsvpResolved} className="w-full py-2.5 bg-primary text-white rounded-full text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
                   RSVP Now
                 </button>
               </div>

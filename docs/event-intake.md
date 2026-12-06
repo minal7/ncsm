@@ -1,0 +1,72 @@
+# Bay Area event intake
+
+The importer checks organizer calendars, venue pages, flyers and connected social accounts. A signed-in member can also open **Events → Share a meet**, choose or paste a screenshot, and tap **Send to NCSM**. The screenshot alone is enough. NCSM uses its existing Gemini service to fill the title, organizer, venue, local date and time, category and description.
+
+An event admin opens **Events → Review submissions**, compares the draft with the flyer or source, and clicks **Approve and publish**. Matching reports appear together and can be approved in one click with both sources credited. Approved events appear at `/events`, where members can RSVP and show cars from their garage. Uploaded screenshots stay in the admin inbox. The public listing links to the original announcement when available.
+
+## What gets collected
+
+| Source | How it reaches the inbox |
+| --- | --- |
+| [Ryvve](https://www.ryvve.app/events-feed#terms) | Read the California feeds for this weekend and next weekend, retain Bay Area listings, and include Ryvve’s credit and event links. Check supported publisher flyers against the listed city and date. |
+| [Golden Gate BMW](https://www.ggcbmwcca.org/events/), [Golden Gate Porsche Club](https://www.pca-ggr.org/social/) and [Silicon Valley Motor Club](https://www.siliconvalleymotorclub.com/calendar) | Read the organizers’ calendars and expand announced recurring dates over the next 180 days. |
+| [Cars & Coffee Peninsula](https://breakerscaferedwoodcity.com/events.html) | Read the dates and hours printed by the host venue in Redwood City. |
+| [San Jose Classic Chevy Club](https://www.sjclassicchevy.com/calendar) | Follow the club’s labeled PDF flyer links, render the first page and send the image through the same parser. |
+| Instagram and Facebook | Poll connected accounts and organizer Pages for flyers, including captionless photos and carousels. Instagram discovery can monitor eight Bay Area organizer handles, search six local hashtags for previously unknown hosts and pick up flyers that photo-tag NCSM. |
+| Community flyers | Accept a screenshot of an announcement members saw elsewhere. A bare social link outside the connected sources stays in the inbox until a screenshot, caption or matching connected post supplies the details. |
+
+The pilot covers the nine Bay Area counties. NCSM leaves an undisclosed meetup address blank. An unreadable date, a conflicting flyer or a missing city stays under **Awaiting details**. Source edits return to review, explicit cancellations disable RSVPs, and past or invite-only flyers are excluded. The importer keeps source identifiers across syncs and matches reposts using the title, occurrence time, city and venue. [Bay Area geography](https://census.bayareametro.gov/cities-counties)
+
+## Run locally
+
+Use Node 22 and install dependencies with `npm ci`. Preview the feeds with `npm run events:sync`. Narrow a preview to one source with `npm run events:sync -- --source cars-coffee-peninsula`.
+
+Start the existing Firebase emulators with `npm run emulators`. To populate the local review queue, run the following in a second shell with the app’s server-side `GEMINI_API_KEY` available.
+
+```sh
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_ADMIN_PROJECT_ID=ncsm-dev \
+  npm run events:sync -- --write
+```
+
+When running the worker outside GitHub, the PDF reader uses macOS `sips` or Linux `pdftoppm` from `poppler-utils`. Each write run records source outcomes, new drafts, unchanged occurrences, withdrawals and parser retries in `eventSyncRuns`. Counts describe source records and can include two reports of the same meet. Failed sources are retried on the next run. Each run also recovers up to 100 due parser jobs.
+
+## Activate the hosted pilot
+
+1. Release the app and the indexes in `firestore.indexes.json` to the intended Firebase project. The web app uses its existing App Hosting `GEMINI_API_KEY` secret. Approvals and original uploads require a Firebase ID token with the `eventAdmin` or `admin` custom claim.
+2. Put the **Import car events** workflow on the repository’s default branch. Configure GitHub Actions variables `EVENT_SYNC_PROJECT` (Firebase project ID), `EVENT_SYNC_PROVIDER` (full workload identity provider resource) and `EVENT_SYNC_ACCOUNT` (service account email). Allow the repository’s workflow to impersonate that account. It needs Firestore read/write access and Secret Manager access to the project’s existing `GEMINI_API_KEY` secret. [Google’s GitHub authentication setup](https://github.com/google-github-actions/auth), [Secret Manager action](https://github.com/google-github-actions/get-secretmanager-secrets)
+3. To enable social monitoring, configure the Meta credentials below. The club, venue and syndicated feeds work independently.
+4. Run **Actions → Import car events → Run workflow** once and open `/events/review` as the event admin. GitHub schedules subsequent imports every three hours.
+
+For a new event admin, run this once from a trusted shell with Firebase Admin credentials for the selected project. Use the administrator’s existing Firebase Auth UID. Refresh the sign-in session afterward to pick up the claim.
+
+```sh
+EVENT_ADMIN_UID='replace-with-uid' GOOGLE_CLOUD_PROJECT='replace-with-project' node --input-type=module <<'NODE'
+import { applicationDefault, initializeApp } from 'firebase-admin/app'
+import { getAuth } from 'firebase-admin/auth'
+initializeApp({ projectId: process.env.GOOGLE_CLOUD_PROJECT, credential: applicationDefault() })
+const auth = getAuth()
+const user = await auth.getUser(process.env.EVENT_ADMIN_UID)
+await auth.setCustomUserClaims(user.uid, { ...user.customClaims, eventAdmin: true })
+NODE
+```
+
+### Connect social sources
+
+For public professional Instagram accounts, configure `EVENT_IG_DISCOVERY_USER_ID` as a GitHub Actions variable and `EVENT_IG_DISCOVERY_TOKEN` as a secret. Use the Instagram professional account ID and an authorized Facebook Login token for Business Discovery. The eight initial handles are in `scripts/events/meta.ts`, including Cars & Coffee Peninsula, South Bay Visions and Dave Car Meets. The Meta app needs the access level and permissions for its chosen product and audience. A handle that Meta cannot read appears as a source failure for that organizer. [Instagram Business Discovery](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/business-discovery)
+
+To discover organizers outside that list, set `EVENT_IG_HASHTAG_SEARCH=true` after Meta approves Instagram Public Content Access and the required permission. Each run checks public posts from the past 24 hours under six terms including `#bayareacarmeets`, `#sanjosecarmeets` and `#bayarealowriders`. Set `EVENT_IG_TAGGED_MEDIA=true` when the same account has the tagged-media permissions. A host can then tag NCSM directly in the flyer photo when posting. The worker reads the image through Meta and prepares the draft without a website submission. [Hashtag search and access requirements](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/hashtag-search), [Tagged media permissions](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/tags)
+
+For accounts that authorize NCSM directly, store the JSON array below as the `EVENT_META_ACCOUNTS` GitHub Actions secret. Use an Instagram Login token for a professional Instagram account or a Facebook Page access token with access to that Page’s posts. The worker reads their last 30 days of posts. Renew the tokens when they expire. A member can share a screenshot when a public event announcement appears only in a private group, a Story or an unmonitored account. [Instagram professional account setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/get-started), [Facebook Page posts](https://developers.facebook.com/docs/graph-api/reference/page/posts/)
+
+```json
+[
+  { "platform": "instagram", "id": "123456789", "name": "Organizer name", "token": "authorized-token" },
+  { "platform": "facebook", "id": "987654321", "name": "Club page", "token": "page-token" }
+]
+```
+
+## Grow beyond the pilot
+
+Use `npm run events:sync -- --region california` to preview statewide coverage, then `--region west-coast` to include Oregon and Washington. Set `NCSM_EVENT_REGION` to the chosen value in both GitHub Actions and App Hosting when widening the live directory. The default is `bay-area`. Add club feeds in `scripts/events/clubs.json` and Instagram organizers in `scripts/events/meta.ts`.
+
+For a coverage check, compare approved distinct events for a weekend with the public announcements from a sample of local organizers. Track which organizers and counties are represented, which events surfaced only through a flyer, which sources failed and which drafts are still waiting on details. Feed volume alone cannot establish how many independent meets the directory missed.
