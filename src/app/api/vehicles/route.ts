@@ -1,312 +1,219 @@
 import { NextRequest, NextResponse } from "next/server";
+import { classicVehicleModels } from "@/lib/classic-vehicle-catalog";
 import {
   FUEL_ECONOMY_MIN_MODEL_YEAR,
   VPIC_YEAR_FILTER_MIN,
-  type VehicleCatalogOption,
+  displayMakeName,
   isUnknownModelYear,
   parseModelYear,
   popularFirst,
   sortedNames,
+  type VehicleCatalogOption,
 } from "@/lib/vehicle-catalog";
-import {
-  classicVehicleMakes,
-  classicVehicleModels,
-  classicVehicleYears,
-} from "@/lib/classic-vehicle-catalog";
 
 export const runtime = "nodejs";
 
 const VPIC_BASE = "https://vpic.nhtsa.dot.gov/api/vehicles";
-const NHTSA_PRODUCTS_BASE = "https://api.nhtsa.gov/products/vehicle";
 const FUEL_ECONOMY_BASE = "https://www.fueleconomy.gov/ws/rest/vehicle/menu";
-const REQUEST_TIMEOUT_MS = 12_000;
-const VEHICLE_TYPES = [
-  "car",
-  "truck",
-  "multipurpose%20passenger%20vehicle%20%28mpv%29",
+const NHTSA_PRODUCTS_BASE = "https://api.nhtsa.gov/products/vehicle";
+const MIN_MODEL_YEAR = 1886;
+const AUTOMOTIVE_TYPES = [
+  { id: 2, name: "car" },
+  { id: 3, name: "truck" },
+  { id: 7, name: "multipurpose passenger vehicle (mpv)" },
 ] as const;
 
-type VpicRow = {
-  MakeId?: number;
-  Make_ID?: number;
-  MakeName?: string;
-  Make_Name?: string;
-  Model_ID?: number;
-  Model_Name?: string;
-};
-
+type VpicMake = { MakeId?: number; Make_ID?: number; MakeName?: string; Make_Name?: string };
+type VpicModel = { Make_Name: string; Model_ID: number; Model_Name: string; VehicleTypeId?: number };
 type FuelMenuItem = { text?: string; value?: string };
-type NhtsaProductRow = { modelYear?: string; make?: string; model?: string };
+type RecallModel = { model?: string };
 
 function response(body: Record<string, unknown>, status = 200) {
-  const result = NextResponse.json(body, { status });
-  result.headers.set(
-    "Cache-Control",
-    status >= 400 ? "no-store" : "public, max-age=3600, stale-while-revalidate=86400"
-  );
-  result.headers.set("X-Content-Type-Options", "nosniff");
-  return result;
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      "Cache-Control": status >= 400 ? "no-store" : "public, max-age=3600, stale-while-revalidate=86400",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
-function asPositiveInt(value: string | null): number | null {
-  if (!value || !/^\d+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+function yearError(maxModelYear: number) {
+  return response({ error: `Choose a model year from ${MIN_MODEL_YEAR} through ${maxModelYear}.` }, 400);
 }
 
-async function fetchJson(url: URL, init: RequestInit = {}) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const result = await fetch(url, {
-      ...init,
-      headers: { Accept: "application/json", ...(init.headers ?? {}) },
-      signal: controller.signal,
-      next: { revalidate: 86_400 },
-    });
-    if (!result.ok) throw new Error(`Catalog returned ${result.status}.`);
-    return await result.json();
-  } finally {
-    clearTimeout(timeout);
+function optionKey(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+async function getRows<T>(url: string, key: string, allowEmptyBody = false): Promise<T[]> {
+  const result = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    next: { revalidate: 86_400 },
+  });
+  if (!result.ok) throw new Error("The vehicle catalog is unavailable.");
+  const body = (await result.json()) as Record<string, unknown> | null;
+  if (allowEmptyBody && body?.[key] == null) return [];
+  const rows = body?.[key];
+  if (!Array.isArray(rows)) throw new Error("The vehicle catalog returned an invalid list.");
+  return rows.filter((row): row is T => Boolean(row && typeof row === "object"));
+}
+
+function getVpicRows<T>(path: string) {
+  return getRows<T>(`${VPIC_BASE}/${path}?format=json`, "Results");
+}
+
+async function combineAvailable<T>(sources: Promise<T[]>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(sources);
+  const available = settled.filter((source) => source.status === "fulfilled");
+  if (!available.length) {
+    const rejected = settled.find((source) => source.status === "rejected");
+    throw rejected?.reason ?? new Error("The vehicle catalog is unavailable.");
   }
+  return available.flatMap((source) => source.value);
 }
 
-async function fetchVpic(path: string): Promise<VpicRow[]> {
-  const url = new URL(`${VPIC_BASE}/${path}`);
-  url.searchParams.set("format", "json");
-  const data = (await fetchJson(url)) as { Results?: unknown };
-  if (!Array.isArray(data.Results)) throw new Error("vPIC returned an invalid catalog.");
-  return data.Results.filter((row): row is VpicRow => Boolean(row && typeof row === "object"));
-}
-
-async function fetchFuelMenu(path: string): Promise<FuelMenuItem[]> {
-  const url = new URL(`${FUEL_ECONOMY_BASE}/${path}`);
-  const data = (await fetchJson(url)) as { menuItem?: unknown } | null;
-  if (!data || !Array.isArray(data.menuItem)) return [];
-  return data.menuItem.filter(
-    (item): item is FuelMenuItem => Boolean(item && typeof item === "object")
-  );
-}
-
-async function fetchNhtsaProducts(
-  path: string,
-  params: Record<string, string>
-): Promise<NhtsaProductRow[]> {
-  const url = new URL(`${NHTSA_PRODUCTS_BASE}/${path}`);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  const data = (await fetchJson(url)) as { results?: unknown };
-  if (!Array.isArray(data.results)) throw new Error("NHTSA returned an invalid catalog.");
-  return data.results.filter(
-    (row): row is NhtsaProductRow => Boolean(row && typeof row === "object")
-  );
-}
-
-function uniqueOptions(rows: VpicRow[], kind: "make" | "model") {
+function uniqueOptions(values: VehicleCatalogOption[]) {
   const options = new Map<string, VehicleCatalogOption>();
-  for (const row of rows) {
-    const id = kind === "make" ? row.MakeId ?? row.Make_ID : row.Model_ID;
-    const name = kind === "make" ? row.MakeName ?? row.Make_Name : row.Model_Name;
-    if (!Number.isSafeInteger(id) || !name || !name.trim()) continue;
-    const normalized = name.trim();
-    const key = normalized.toLocaleLowerCase();
-    if (!options.has(key)) options.set(key, { id: id as number, name: normalized });
+  for (const value of values) {
+    if (!Number.isSafeInteger(value.id) || !value.name) continue;
+    const key = optionKey(value.name);
+    if (!options.has(key)) options.set(key, value);
   }
   return [...options.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function yearError(maxModelYear: number) {
-  return response(
-    { error: `Year must be a four-digit year through ${maxModelYear}, or "unknown".` },
-    400
+async function getMakes() {
+  const rows = await combineAvailable(
+    AUTOMOTIVE_TYPES.map(({ name }) => getVpicRows<VpicMake>(`GetMakesForVehicleType/${encodeURIComponent(name)}`)),
+  );
+  return uniqueOptions(rows.map((row) => ({
+    id: row.MakeId ?? row.Make_ID ?? 0,
+    name: (row.MakeName ?? row.Make_Name ?? "").trim(),
+  })));
+}
+
+function getAutomotiveModels(make: { name: string } | { id: number }, year?: number) {
+  const makePath = "id" in make
+    ? `GetModelsForMakeIdYear/makeId/${make.id}`
+    : `GetModelsForMakeYear/make/${encodeURIComponent(make.name)}`;
+  const yearPath = year === undefined ? "" : `/modelyear/${year}`;
+
+  // Both vPIC year endpoints accept a vehicle type without a model year.
+  // Keeping the type filter on all-years lookups excludes motorcycles from
+  // mixed brands such as Honda and BMW.
+  return combineAvailable(
+    AUTOMOTIVE_TYPES.map(({ id, name }) =>
+      getVpicRows<VpicModel>(`${makePath}${yearPath}/vehicletype/${encodeURIComponent(name)}`)
+        .then((rows) => rows.filter((row) =>
+          (row.VehicleTypeId === undefined || row.VehicleTypeId === id) &&
+          ("id" in make || optionKey(displayMakeName(row.Make_Name || "")) === optionKey(displayMakeName(make.name))),
+        )),
+    ),
   );
 }
 
-async function yearScopedMakes(yearValue: string | null, maxModelYear: number) {
-  if (isUnknownModelYear(yearValue)) {
-    const rows = (
-      await Promise.all(
-        VEHICLE_TYPES.map((vehicleType) => fetchVpic(`GetMakesForVehicleType/${vehicleType}`))
-      )
-    ).flat();
-    return popularFirst(rows.map((row) => row.MakeName ?? row.Make_Name ?? ""));
-  }
-
-  const year = parseModelYear(yearValue);
-  if (!year || year > maxModelYear) return yearError(maxModelYear);
-  if (year >= FUEL_ECONOMY_MIN_MODEL_YEAR) {
-    const items = await fetchFuelMenu(`make?year=${year}`);
-    return popularFirst(items.map((item) => item.text ?? item.value ?? ""));
-  }
-
-  const classicMakes = classicVehicleMakes(year);
-  const [nhtsa] = await Promise.allSettled([
-    fetchNhtsaProducts("makes", { modelYear: String(year), issueType: "r" }),
-  ]);
-  if (nhtsa.status === "rejected" && classicMakes.length === 0) throw nhtsa.reason;
-  return popularFirst([
-    ...(nhtsa.status === "fulfilled" ? nhtsa.value.map((row) => row.make ?? "") : []),
-    ...classicMakes,
-  ]);
+async function getFuelEconomyModels(year: number, make: string) {
+  const query = new URLSearchParams({ year: String(year), make });
+  const rows = await getRows<FuelMenuItem>(`${FUEL_ECONOMY_BASE}/model?${query}`, "menuItem", true);
+  return rows.map((row) => row.text ?? row.value ?? "");
 }
 
-async function yearScopedModels(
-  yearValue: string | null,
-  make: string | null,
-  maxModelYear: number
-) {
-  if (!make?.trim()) return response({ error: "A make is required for year-scoped models." }, 400);
-  if (isUnknownModelYear(yearValue)) {
-    const rows = await fetchVpic(`GetModelsForMake/${encodeURIComponent(make.trim())}`);
-    const requestedMake = make.trim().toLocaleLowerCase();
-    return {
-      results: sortedNames(
-        rows
-          .filter(
-            (row) =>
-              !row.Make_Name || row.Make_Name.trim().toLocaleLowerCase() === requestedMake
-          )
-          .map((row) => row.Model_Name ?? "")
-      ),
-    };
-  }
+async function getRecallModels(year: number, make: string) {
+  const query = new URLSearchParams({ modelYear: String(year), make, issueType: "r" });
+  const rows = await getRows<RecallModel>(`${NHTSA_PRODUCTS_BASE}/models?${query}`, "results");
+  return rows.map((row) => row.model ?? "");
+}
 
-  const year = parseModelYear(yearValue);
-  if (!year || year > maxModelYear) return yearError(maxModelYear);
-  if (year >= FUEL_ECONOMY_MIN_MODEL_YEAR) {
-    const [fuel, vpic] = await Promise.allSettled([
-      fetchFuelMenu(`model?year=${year}&make=${encodeURIComponent(make.trim())}`),
-      year >= VPIC_YEAR_FILTER_MIN
-        ? fetchVpic(
-            `GetModelsForMakeYear/make/${encodeURIComponent(make.trim())}/modelyear/${year}`
-          )
-        : Promise.resolve([] as VpicRow[]),
-    ]);
-    if (fuel.status === "rejected" && (year < VPIC_YEAR_FILTER_MIN || vpic.status === "rejected")) {
-      throw fuel.reason;
-    }
-    const requestedMake = make.trim().toLocaleLowerCase();
-    return {
-      results: sortedNames([
-        ...(fuel.status === "fulfilled"
-          ? fuel.value.map((item) => item.text ?? item.value ?? "")
-          : []),
-        ...(vpic.status === "fulfilled"
-          ? vpic.value
-              .filter(
-                (row) =>
-                  !row.Make_Name || row.Make_Name.trim().toLocaleLowerCase() === requestedMake
-              )
-              .map((row) => row.Model_Name ?? "")
-          : []),
-      ]),
-    };
-  }
+function modelNames(rows: VpicModel[]) {
+  return rows.map((row) => row.Model_Name ?? "");
+}
 
-  const classicModels = classicVehicleModels(year, make);
-  const [nhtsa] = await Promise.allSettled([
-    fetchNhtsaProducts("models", {
-      modelYear: String(year),
-      make: make.trim(),
-      issueType: "r",
-    }),
+async function catalogModels(make: string, year: number | undefined) {
+  const allModels = getAutomotiveModels({ name: make }).then(modelNames);
+  if (year === undefined) return { results: sortedNames(await allModels) };
+
+  const knownModels = year >= FUEL_ECONOMY_MIN_MODEL_YEAR
+    ? getFuelEconomyModels(year, make)
+    : getRecallModels(year, make);
+  const modelsByYear = year >= VPIC_YEAR_FILTER_MIN
+    ? getAutomotiveModels({ name: make }, year).then(modelNames)
+    : Promise.resolve<string[]>([]);
+  const [broad, dated, typed] = await Promise.allSettled([allModels, knownModels, modelsByYear]);
+  const all = broad.status === "fulfilled" ? broad.value : [];
+  const catalogKeys = new Set(all.map(optionKey));
+
+  // Older recall data has no vehicle type. Use it only to establish the
+  // year of a model already confirmed to be automotive by vPIC.
+  const providerMatches = dated.status === "fulfilled"
+    ? dated.value.filter((name) => year >= FUEL_ECONOMY_MIN_MODEL_YEAR || catalogKeys.has(optionKey(name)))
+    : [];
+  const verifiedClassics = classicVehicleModels(year, make);
+  const yearMatches = sortedNames([
+    ...verifiedClassics,
+    ...(typed.status === "fulfilled" ? typed.value : []),
+    ...providerMatches,
   ]);
-  if (nhtsa.status === "rejected" && classicModels.length === 0) throw nhtsa.reason;
-  const providerModels = nhtsa.status === "fulfilled" ? nhtsa.value.map((row) => row.model ?? "") : [];
-  const providerHasSpecificModel = providerModels.some(
-    (model) => model.trim().toLocaleLowerCase() !== make.trim().toLocaleLowerCase()
-  );
+  if (broad.status === "rejected" && !yearMatches.length) throw broad.reason;
+
+  const confirmedKeys = new Set(yearMatches.map(optionKey));
   return {
-    results: sortedNames([
-      ...classicModels,
-      ...providerModels.filter(
-        (model) =>
-          !providerHasSpecificModel ||
-          model.trim().toLocaleLowerCase() !== make.trim().toLocaleLowerCase()
-      ),
-    ]),
+    results: [...yearMatches, ...sortedNames(all).filter((name) => !confirmedKeys.has(optionKey(name)))],
+    yearMatches,
   };
 }
 
 export async function GET(request: NextRequest) {
-  const kind = request.nextUrl.searchParams.get("kind");
-  const yearValue = request.nextUrl.searchParams.get("year");
-  const maxModelYear = new Date().getFullYear() + 1;
+  const params = request.nextUrl.searchParams;
+  const kind = params.get("kind");
+  const rawYear = params.get("year");
+  const max = new Date().getFullYear() + 1;
+  const year = parseModelYear(rawYear) ?? undefined;
+  if (rawYear !== null && !isUnknownModelYear(rawYear) &&
+    (year === undefined || year < MIN_MODEL_YEAR || year > max)) {
+    return yearError(max);
+  }
+
   try {
     if (kind === "years") {
-      const [fuelYears, classicYears] = await Promise.allSettled([
-        fetchFuelMenu("year"),
-        fetchNhtsaProducts("modelYears", { issueType: "r" }),
-      ]);
-      const years = [
-        ...(fuelYears.status === "fulfilled"
-          ? fuelYears.value.map((item) => Number(item.value ?? item.text))
-          : []),
-        ...(classicYears.status === "fulfilled"
-          ? classicYears.value.map((item) => Number(item.modelYear))
-          : []),
-        ...classicVehicleYears(),
-      ].filter(
-        (year): year is number =>
-          Number.isSafeInteger(year) && year >= 1900 && year <= maxModelYear
-      );
-      if (fuelYears.status === "rejected" && classicYears.status === "rejected") {
-        throw fuelYears.reason;
-      }
-      return response({ results: [...new Set(years)].sort((a, b) => b - a) });
+      return response({ results: Array.from({ length: max - MIN_MODEL_YEAR + 1 }, (_, index) => max - index) });
     }
 
     if (kind === "makes") {
-      if (yearValue !== null) {
-        const result = await yearScopedMakes(yearValue, maxModelYear);
-        if (result instanceof NextResponse) return result;
-        return response(result);
-      }
-      const rows = (
-        await Promise.all(
-          VEHICLE_TYPES.map((vehicleType) => fetchVpic(`GetMakesForVehicleType/${vehicleType}`))
-        )
-      ).flat();
-      return response({
-        source: "NHTSA vPIC",
-        coverage: "Car, truck, and multipurpose passenger vehicle makes reported to NHTSA vPIC",
-        results: uniqueOptions(rows, "make"),
-      });
+      const results = await getMakes();
+      if (rawYear !== null) return response(popularFirst(results.map(({ name }) => name)));
+      return response({ source: "NHTSA vPIC", results });
     }
 
     if (kind === "models") {
-      const make = request.nextUrl.searchParams.get("make");
-      if (make !== null && !request.nextUrl.searchParams.has("makeId")) {
-        const result = await yearScopedModels(yearValue, make, maxModelYear);
-        if (result instanceof NextResponse) return result;
-        return response(result);
+      const make = params.get("make")?.trim();
+      const rawId = params.get("makeId");
+      if (rawId === null && make) {
+        if (make.length > 80 || /[*×]/.test(make) || rawYear === null) {
+          return response({ error: "Choose a vehicle make and model year." }, 400);
+        }
+        return response(await catalogModels(make, year));
       }
 
-      const makeId = asPositiveInt(request.nextUrl.searchParams.get("makeId"));
-      if (!makeId) return response({ error: "A valid makeId is required." }, 400);
-      const year = yearValue ? asPositiveInt(yearValue) : null;
-      if (yearValue && !year && !isUnknownModelYear(yearValue)) return yearError(maxModelYear);
-      if (year && year > maxModelYear) return yearError(maxModelYear);
-      const path =
-        year && year >= VPIC_YEAR_FILTER_MIN && year <= maxModelYear
-          ? `GetModelsForMakeIdYear/makeId/${makeId}/modelyear/${year}`
-          : `GetModelsForMakeId/${makeId}`;
-      const rows = await fetchVpic(path);
-      return response({
-        source: "NHTSA vPIC",
-        coverage:
-          year && year >= VPIC_YEAR_FILTER_MIN && year <= maxModelYear
-            ? `Models reported for this make in model year ${year}`
-            : "Models reported for this make; year-specific vPIC matching starts at 1996",
-        results: uniqueOptions(rows, "model"),
-      });
+      const makeId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : 0;
+      if (!Number.isSafeInteger(makeId) || makeId <= 0) {
+        return response({ error: "A valid makeId is required." }, 400);
+      }
+      const lookupYear = year !== undefined && year >= VPIC_YEAR_FILTER_MIN ? year : undefined;
+      const rows = await getAutomotiveModels({ id: makeId }, lookupYear);
+      const results = uniqueOptions(rows.map((row) => ({
+        id: row.Model_ID,
+        name: (row.Model_Name ?? "").trim(),
+      })));
+      return response({ source: "NHTSA vPIC", results });
     }
 
     return response({ error: "Use kind=years, kind=makes, or kind=models." }, 400);
   } catch (error) {
-    const message =
-      error instanceof Error && error.name === "AbortError"
-        ? "The vehicle catalog took too long to respond."
-        : "The vehicle catalog is temporarily unavailable.";
+    const message = error instanceof Error && error.name === "TimeoutError"
+      ? "The vehicle catalog took too long to respond."
+      : "The vehicle catalog is temporarily unavailable.";
     return response({ error: message }, 503);
   }
 }

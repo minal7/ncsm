@@ -19,6 +19,7 @@ type VehiclePickerProps = {
 type CatalogOptions<T> = {
   results: T[];
   popular?: string[];
+  yearMatches?: string[];
 };
 
 type RequestState<T> =
@@ -37,7 +38,7 @@ function useCatalogOptions<T extends number | string>(params: string | null) {
 
     async function load() {
       try {
-        const response = await fetch(`/api/vehicles?${params}`, { signal: controller.signal });
+        const response = await fetch(`/api/vehicles?${params}&catalog=automotive`, { signal: controller.signal });
         const options = await response.json() as CatalogOptions<T>;
         if (!response.ok || !Array.isArray(options.results)) throw new Error("Could not load vehicle options.");
         if (!controller.signal.aborted) setRequest({ key, options });
@@ -86,7 +87,7 @@ export function VehiclePicker({
   const yearParam = year === null && allowUnknownYear ? "unknown" : supportedYear ? String(year) : "";
   const yearValue = yearParam || (keepExisting ? String(year) : "");
 
-  const makes = useCatalogOptions<string>(yearParam ? `kind=makes&year=${yearParam}` : null);
+  const makes = useCatalogOptions<string>(yearParam ? "kind=makes&year=unknown" : null);
   const catalogMake = findOption(makes.options?.results, make);
   const modelParams = catalogMake
     ? new URLSearchParams({ kind: "models", year: yearParam, make: catalogMake }).toString()
@@ -104,16 +105,25 @@ export function VehiclePicker({
     onChange(next);
   };
 
-  const makesInYear = makes.options?.results ?? [];
+  const availableMakes = makes.options?.results ?? [];
   const popular = new Set(makes.options?.popular ?? []);
-  const popularMakes = makesInYear.filter((name) => popular.has(name));
-  const otherMakes = makesInYear.filter((name) => !popular.has(name));
+  const popularMakes = availableMakes.filter((name) => popular.has(name));
+  const otherMakes = availableMakes.filter((name) => !popular.has(name));
+  const availableModels = models.options?.results ?? [];
+  const matchedModels = models.options?.yearMatches ?? [];
+  const confirmed = new Set(matchedModels);
+  const otherModelOptions = availableModels
+    .filter((name) => !confirmed.has(name))
+    .map((name) => <option key={name} value={name}>{name}</option>);
   const makesPlaceholder = !yearValue ? "Select year first" : makes.loading ? "Loading makes…" : "Select make";
   const modelsPlaceholder = !catalogMake ? "Select make first" : models.loading ? "Loading models…" : "Select model";
   const failedRequest = [years, makes, models].find((request) => request.error);
   const unavailableYear = Boolean(years.options && year !== undefined && !yearValue);
   const noMakes = makes.options?.results.length === 0;
   const noModels = models.options?.results.length === 0;
+  const unverifiedModelYear = Boolean(
+    typeof year === "number" && catalogModel && models.options?.yearMatches && !confirmed.has(catalogModel),
+  );
 
   return (
     <fieldset className="min-w-0 space-y-2">
@@ -146,7 +156,7 @@ export function VehiclePicker({
             id={`${fieldId}-make`}
             value={catalogMake ?? (keepExisting ? make : "")}
             onChange={({ target }) => update({ year, make: target.value, model: "" })}
-            disabled={!yearValue || (!makesInYear.length && !keepExisting)}
+            disabled={!yearValue || (!availableMakes.length && !keepExisting)}
             required
             className={fieldClass}
           >
@@ -171,13 +181,20 @@ export function VehiclePicker({
             id={`${fieldId}-model`}
             value={catalogModel ?? (keepExisting ? model : "")}
             onChange={({ target }) => update({ year, make: catalogMake ?? make, model: target.value })}
-            disabled={!models.options?.results.length && !keepExisting}
+            disabled={!availableModels.length && !keepExisting}
             required
             className={fieldClass}
           >
             <option value="">{modelsPlaceholder}</option>
             {keepExisting && !catalogModel && <option value={model}>{model} (saved)</option>}
-            {models.options?.results.map((name) => <option key={name} value={name}>{name}</option>)}
+            {matchedModels.length > 0 && (
+              <optgroup label={`Listed for ${year}`}>
+                {matchedModels.map((name) => <option key={name} value={name}>{name}</option>)}
+              </optgroup>
+            )}
+            {matchedModels.length > 0 && otherModelOptions.length > 0
+              ? <optgroup label="Other catalog models">{otherModelOptions}</optgroup>
+              : otherModelOptions}
           </select>
         </div>
       </div>
@@ -190,8 +207,9 @@ export function VehiclePicker({
       ) : (
         <p aria-live="polite" className="text-xs text-text-muted">
           {unavailableYear ? "That year is outside the catalog. Choose from the available years."
-            : noMakes ? "No makes found for that year."
-            : noModels ? "No models found for that make and year."
+            : noMakes ? "No makes available."
+            : noModels ? "No car or truck models found for this make."
+            : unverifiedModelYear ? "Model year is unverified for this choice."
             : null}
         </p>
       )}

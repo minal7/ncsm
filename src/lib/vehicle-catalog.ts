@@ -1,11 +1,4 @@
-/**
- * Shared catalog rules for the Garage and Spotted vehicle pickers.
- *
- * FuelEconomy.gov has confirmed vehicle menus from 1984 onward. NHTSA's
- * product menu has a useful, separate classic range (currently 1949–1968).
- * Years outside those sources must remain explicitly unconfirmed rather than
- * being presented as year-specific vPIC data.
- */
+/** Shared make ordering and year validation for the vehicle catalog. */
 export const VPIC_YEAR_FILTER_MIN = 1996;
 export const FUEL_ECONOMY_MIN_MODEL_YEAR = 1984;
 export const UNKNOWN_MODEL_YEAR = "unknown";
@@ -17,30 +10,30 @@ export type VehicleCatalogOption = {
 
 /** Keep common makes easy to find without hiding the complete alphabetic list. */
 export const POPULAR_MAKES = [
-  "Acura",
-  "Audi",
-  "BMW",
-  "Chevrolet",
-  "Buick",
-  "Cadillac",
-  "Dodge",
-  "Ford",
-  "GMC",
-  "Honda",
-  "Hyundai",
-  "Jeep",
-  "Kia",
-  "Lexus",
-  "Mazda",
-  "Mercedes-Benz",
-  "MINI",
-  "Nissan",
-  "Porsche",
-  "Ram",
-  "Subaru",
-  "Tesla",
   "Toyota",
+  "Ford",
+  "Honda",
+  "Chevrolet",
+  "Jeep",
+  "Nissan",
+  "Hyundai",
+  "Subaru",
+  "Kia",
+  "GMC",
+  "Ram",
+  "Mazda",
   "Volkswagen",
+  "Dodge",
+  "BMW",
+  "Mercedes-Benz",
+  "Audi",
+  "Lexus",
+  "Porsche",
+  "Tesla",
+  "Acura",
+  "Cadillac",
+  "Buick",
+  "MINI",
 ] as const;
 
 const makeAliases = new Map<string, string>(
