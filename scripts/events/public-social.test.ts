@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accountPost, accountResults } from "./account-posts";
+import { verifiedVenueCity } from "./venue-conflicts";
 import { discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, socialPermalink } from "./public-social";
 import type { Listing } from "../../src/lib/server/events/model";
 
@@ -72,5 +73,21 @@ describe("public organizer intake", () => {
       { ...empty, inputUrl: "https://example.org/sfrscca" }, { error: "upstream_failure" },
     ], now);
     expect(instagram).toEqual({ posts: [], emptyResults: 2, failedResults: 1, accountsWithoutPublicPosts: ["sfrscca"] });
+  });
+
+  it("resolves two mailing cities only when Census maps both addresses to the same street position and municipality", async () => {
+    const venues = ["Foster City", "San Mateo"].map(city => ({ city, state: "CA", address: "2260 Bridgepointe Pkwy" }));
+    const census = (samePoint: boolean): typeof fetch => async input => {
+      const city = new URL(String(input)).searchParams.get("city");
+      return Response.json({ result: { addressMatches: [{
+        matchedAddress: "2260 BRIDGEPOINTE PKWY", addressComponents: { state: "CA", city, streetName: "BRIDGEPOINTE" },
+        tigerLine: { tigerLineId: "192406281", side: "R" }, coordinates: { x: -122.28, y: samePoint || city === "San Mateo" ? 37.56 : 37.57 },
+        geographies: { "Incorporated Places": [{ BASENAME: "San Mateo", GEOID: "0668252" }] },
+      }] } });
+    };
+    expect(await verifiedVenueCity(venues, census(true))).toBe("San Mateo");
+    expect(await verifiedVenueCity(venues, census(false))).toBeUndefined();
+    expect(await verifiedVenueCity(venues, async () => Response.json({ result: { addressMatches: [] } }))).toBeUndefined();
+    expect(await verifiedVenueCity([venues[0]], async () => { throw new Error("Unexpected lookup"); })).toBeUndefined();
   });
 });
