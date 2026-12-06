@@ -10,6 +10,8 @@ import clubs from "./clubs.json";
 import { readIcal, readRyvve, readSquarespace, readTribe, type Harvest } from "./feeds";
 import { metaAccounts, metaSourceId, readMeta, readSourceImage } from "./meta";
 import { peninsulaFeed, readPeninsula } from "./peninsula";
+import { atomSource, discoverSocialLinks, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
+import { importPublicAccounts, type Platform } from "./account-posts";
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -36,7 +38,34 @@ async function main() {
   let queued = 0, inactive = 0, unchanged = 0, withdrawn = 0, tips = 0, skipped = 0, failed = 0, fetched = 0;
   const places = new Set<string>();
   const jobs: { name: string; run: () => Promise<void> }[] = [];
+  const socialPosts: Record<string, { checked: number; created: number }> = {};
+  let caWeekend: Promise<Harvest> | undefined;
+  const california = () => caWeekend ??= readRyvve("CA", window);
   let metaSources = 0;
+  async function savePosts(name: string, leads: FlyerPost[], sourceRank: number) {
+    const counts = socialPosts[name] ??= { checked: 0, created: 0 };
+    let failedMedia = 0;
+    counts.checked += leads.length;
+    for (const lead of leads) {
+      if (!store) { tips++; continue; }
+      const ref = store.collection("eventTips").doc(digest(lead.url));
+      const prior = await ref.get();
+      const version = digest(lead.notes, ...lead.imageUrls.map(raw => new URL(raw).pathname));
+      if (prior.get("sourceRank") > sourceRank || (prior.get("sourceVersion") === version && (prior.get("sourceRank") || 0) >= sourceRank)) continue;
+      let images: Buffer[] = [];
+      let sourceVersion = version;
+      try { images = await Promise.all(lead.imageUrls.map(raw => readSourceImage(raw, lead.imageHost))); }
+      catch {
+        failedMedia++;
+        if (prior.exists || !lead.notes) continue;
+        sourceVersion = "caption-" + version;
+      }
+      const result = await submitTip(store, { ...lead, images, sourceVersion, sourceRank, unknownPostDate: !lead.postedAt });
+      if (result.created) { tips++; counts.created++; }
+    }
+    console.log(name + ": " + leads.length + " public posts checked, " + counts.created + " new submissions");
+    if (failedMedia) throw new Error(failedMedia + " posts had unavailable media and will be retried");
+  }
   function add(name: string, fetchSource: () => Promise<Harvest>, fullSnapshot: boolean) {
     jobs.push({ name, run: async () => {
       const harvest = await fetchSource();
@@ -64,7 +93,7 @@ async function main() {
   // Ryvve publishes a statewide feed for each state and DC.
   if (!group || group === "ryvve") {
     for (const code of Object.keys(states).filter(s => !["AS", "GU", "MP", "PR", "VI"].includes(s) && (!state || s === state) && (region === "us" || (region === "west-coast" ? ["CA", "OR", "WA"].includes(s) : s === "CA")))) {
-      add("ryvve-" + code.toLowerCase(), () => readRyvve(code, window), false);
+      add("ryvve-" + code.toLowerCase(), code === "CA" ? california : () => readRyvve(code, window), false);
     }
   }
   for (const club of clubs) {
@@ -91,30 +120,59 @@ async function main() {
   if ((!state || state === "CA") && (!group || group === "clubs" || group === peninsulaFeed)) {
     add(peninsulaFeed, () => readPeninsula(window), true);
   }
+  if (!state || state === "CA") {
+    const selected = (id: string) => !group || group === "social" || group === id;
+    if (selected(atomSource)) jobs.push({ name: atomSource, run: async () => savePosts(atomSource, await readDaveFlyers(now), 2) });
+    for (const gallery of instagramGalleries) {
+      if (selected(gallery.id)) jobs.push({ name: gallery.id, run: async () => savePosts(gallery.id, await readInstagramGallery(gallery, now), 2) });
+    }
+    const name = "organizer-social-links";
+    if (selected(name)) jobs.push({ name, run: async () => {
+      const urls = await discoverSocialLinks(await california());
+      const cache = store?.collection("eventSocialPreviews");
+      const refs = cache && urls.map(url => cache.doc(digest(url)));
+      const cached = store && refs?.length ? await store.getAll(...refs) : [];
+      const due = urls.map((url, i) => ({ url, checked: cached[i]?.get("checkedAt")?.toMillis() || 0,
+        next: cached[i]?.get("tryAfter")?.toMillis() || 0 }))
+        .filter(item => item.next <= now.getTime())
+        .sort((a, b) => a.checked - b.checked).slice(0, 4);
+      const errors: string[] = [];
+      for (const { url } of due) {
+        try {
+          const post = await readPostPreview(url);
+          if (post) await savePosts(name, [post], 1);
+          if (cache) await cache.doc(digest(url)).set({ checkedAt: now, available: Boolean(post),
+            tryAfter: new Date(now.getTime() + (post ? 1 : 7) * 86400_000) });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Preview unavailable";
+          errors.push(message);
+          if (cache) await cache.doc(digest(url)).set({ checkedAt: now, available: false, tryAfter: new Date(now.getTime() + 3 * 3600_000) });
+          if (message.includes("HTTP 429")) break;
+        }
+      }
+      console.log(name + ": " + urls.length + " organizer permalinks discovered, " + due.length + " due for preview");
+      if (errors.length) throw new Error("Public post previews will retry: " + errors.join(", ").slice(0,220));
+    } });
+    for (const platform of ["instagram", "facebook"] as Platform[]) {
+      const name = "public-" + platform, token = process.env.EVENT_SOCIAL_APIFY_TOKEN;
+      if (!selected(name) || !token) continue;
+      jobs.push({ name, run: async () => {
+        if (!store) { console.log(name + ": provider runs start only in write mode"); return; }
+        await importPublicAccounts(store, platform, token, now, posts => savePosts(name, posts, 3));
+      } });
+    }
+  }
   if ((!group || group === "meta") && !state) {
     let accounts: Awaited<ReturnType<typeof metaAccounts>> = [];
     try {
       accounts = await metaAccounts(process.env.EVENT_META_ACCOUNTS);
       metaSources = accounts.length;
-      if (!metaSources) console.log("Meta imports are waiting for an authorized account.");
+      if (!metaSources) console.log("Optional Meta Graph connection is unconfigured.");
     }
     catch (error) { jobs.push({ name: "meta-configuration", run: async () => { throw error; } }); }
     for (const account of accounts) {
       jobs.push({ name: metaSourceId(account), run: async () => {
-        const leads = await readMeta(account, now);
-        let unavailable = 0;
-        for (const lead of leads) {
-          if (!store) { tips++; continue; }
-          const prior = await store.collection("eventTips").doc(digest(lead.url)).get();
-          const sourceVersion = digest(lead.notes, ...lead.imageUrls.map(raw => new URL(raw).pathname));
-          if (prior.get("sourceVersion") === sourceVersion) continue;
-          let images: Buffer[];
-          try { images = await Promise.all(lead.imageUrls.map(raw => readSourceImage(raw))); }
-          catch { unavailable++; continue; }
-          if ((await submitTip(store, { ...lead, images, sourceVersion })).created) tips++;
-        }
-        console.log(account.name + ": " + leads.length + " recent posts checked");
-        if (unavailable) throw new Error(unavailable + " posts had unavailable media and will be retried");
+        await savePosts(metaSourceId(account), await readMeta(account, now), 4);
       } });
     }
   }
@@ -147,7 +205,7 @@ async function main() {
   }
   const expired = store ? await expireTips(store, now) : 0;
   const summary = { parsed, parserRetries, expired, region, sources: jobs.length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
-    unchanged, withdrawn, tips, skipped };
+    unchanged, withdrawn, tips, skipped, socialPosts };
   console.log(JSON.stringify(summary, null, 2));
   if (store) await store.collection("eventSyncRuns").doc(now.toISOString()).set({ startedAt: now, completedAt: new Date(), ...summary, results });
   if (failed || parserRetries) process.exitCode = 1;

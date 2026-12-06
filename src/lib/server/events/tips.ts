@@ -22,7 +22,7 @@ export function canonicalTipUrl(raw: unknown) {
   return url.href;
 }
 
-type TipInput = { url?: unknown; notes?: unknown; submittedBy: string; sourceName?: string; images?: Buffer[]; postedAt?: Date; originKey?: string; sourceVersion?: string };
+type TipInput = { url?: unknown; notes?: unknown; submittedBy: string; sourceName?: string; images?: Buffer[]; postedAt?: Date; originKey?: string; sourceVersion?: string; sourceRank?: number; unknownPostDate?: boolean };
 
 export async function submitTip(db: Firestore, input: TipInput) {
   const url = input.url ? canonicalTipUrl(input.url) : "";
@@ -35,6 +35,7 @@ export async function submitTip(db: Firestore, input: TipInput) {
   const ref = db.collection("eventTips").doc(id);
   const result = await db.runTransaction(async tx => {
     const previous = await tx.get(ref);
+    if (input.sourceRank && Number(previous.get("sourceRank")) > input.sourceRank) return { id, created: false };
     // A member can share a link before the connected account supplies its caption or image.
     const enrich = previous.exists && previous.get("status") === "pending" &&
       ((!previous.get("imageCount") && images.length > 0) || (!previous.get("notes") && notes));
@@ -42,7 +43,9 @@ export async function submitTip(db: Firestore, input: TipInput) {
     const changed = Boolean(input.sourceVersion && input.sourceVersion !== oldVersion &&
       (oldVersion || ["pending", "published"].includes(previous.get("status"))));
     if (previous.exists && !enrich && !changed) {
-      if (input.sourceVersion && !oldVersion) tx.update(ref, { sourceVersion: input.sourceVersion });
+      if (input.sourceVersion && (!oldVersion || (input.sourceRank || 0) > (previous.get("sourceRank") || 0))) {
+        tx.update(ref, { sourceVersion: input.sourceVersion, sourceRank: input.sourceRank || 0 });
+      }
       return { id, created: false };
     }
     const now = new Date();
@@ -56,6 +59,8 @@ export async function submitTip(db: Firestore, input: TipInput) {
       sourceName: input.sourceName || previous.get("sourceName") || (url ? new URL(url).hostname.replace(/^www\./, "") : "Community flyer"),
       sourceVersion: input.sourceVersion || previous.get("sourceVersion") || "", submittedBy: previous.get("submittedBy") || input.submittedBy, createdAt: previous.get("createdAt") || now,
       postedAt: input.postedAt || previous.get("postedAt") || now, imageCount,
+      unknownPostDate: input.unknownPostDate ?? previous.get("unknownPostDate") ?? false,
+      sourceRank: input.sourceRank || previous.get("sourceRank") || 0,
       parseState: "queued", parseToken: null, parseDue: now, reviewUntil: null, reason: "", listing: null }, { merge: true });
     images.forEach((bytes, i) => tx.set(ref.collection("evidence").doc(String(i)), { bytes }));
     for (let i = imageCount; i < previousCount; i++) tx.delete(ref.collection("evidence").doc(String(i)));
@@ -78,7 +83,7 @@ export async function processTip(db: Firestore, id: string, parser = parseFlyer)
     const due = snap.get("parseDue")?.toMillis();
     if (snap.get("status") !== "pending" || due == null || due > Date.now()) return null;
     tx.update(ref, { parseState: "processing", parseToken: token, parseDue: new Date(Date.now() + 5 * 60_000) });
-    return { id, url: snap.get("url"), sourceName: snap.get("sourceName"), notes: snap.get("notes"), postedAt: (snap.get("postedAt") || snap.get("createdAt")).toDate(),
+    return { id, url: snap.get("url"), sourceName: snap.get("sourceName"), notes: snap.get("notes"), postedAt: (snap.get("postedAt") || snap.get("createdAt")).toDate(), unknownPostDate: snap.get("unknownPostDate") === true,
       calendar: snap.get("kind") === "calendar" ? snap.get("listing") as Listing : null };
   });
   if (!input) return;

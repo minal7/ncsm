@@ -46,3 +46,4 @@ jobs:
           EVENT_META_ACCOUNTS: ${{ secrets.EVENT_META_ACCOUNTS }}
           EVENT_META_USER_TOKEN: ${{ secrets.EVENT_META_USER_TOKEN }}
           EVENT_META_PAGE_ID: ${{ vars.EVENT_META_PAGE_ID }}
+          EVENT_SOCIAL_APIFY_TOKEN: ${{ secrets.EVENT_SOCIAL_APIFY_TOKEN }}
