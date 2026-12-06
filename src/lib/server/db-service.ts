@@ -507,8 +507,23 @@ function sanitizeUserForViewer(user: User, isOwner: boolean): User {
   if (!isOwner) {
     delete sanitized.e2eePrivateKeyBackup;
     delete sanitized.e2eePasskeyBackup;
+    const privacy = user.privacySettings;
+    if (privacy?.showEmail !== true) sanitized.email = "";
+    if (privacy?.showLocation === false) delete sanitized.location;
+    if (privacy?.profilePublic === false) {
+      sanitized.email = "";
+      delete sanitized.location;
+      delete sanitized.bio;
+      delete sanitized.bannerURL;
+      delete sanitized.displayCar;
+    }
   }
   return sanitized;
+}
+
+function acceptsDirectMessages(profile: unknown): boolean {
+  return !isRecord(profile) || !isRecord(profile.privacySettings) ||
+    profile.privacySettings.allowDMs !== false;
 }
 
 function mapFollow(doc: { id: string; data: () => DocumentData | undefined }): FollowRelation {
@@ -544,7 +559,11 @@ function mapConversation(
     participantId: otherId,
     participantName: String(names[otherId] || "Unknown"),
     participantPhoto: String(photos[otherId] || ""),
-    lastMessage: String(data.lastMessage || ""),
+    lastMessage: data.lastMessageEncrypted === true
+      ? "Encrypted message"
+      : data.lastMessageEncrypted === false
+        ? String(data.lastMessage || "")
+        : data.lastMessage ? "Message" : "",
     lastMessageTime: toDate(data.lastMessageTime),
     unread: typeof unreadCounts[userId] === "number" ? Number(unreadCounts[userId]) : 0,
   };
@@ -562,7 +581,7 @@ function mapMessage(
     senderId: String(data.senderId || ""),
     content: encrypted ? "" : String(data.content || ""),
     encrypted,
-    ciphertext: optionalString(data.ciphertext, MAX_MESSAGE_CONTENT),
+    ciphertext: optionalString(data.ciphertext, 20_000),
     iv: optionalString(data.iv, 1024),
     senderPublicKey: optionalString(data.senderPublicKey, 8192),
     recipientPublicKey: optionalString(data.recipientPublicKey, 8192),
@@ -744,6 +763,35 @@ async function opGetPost(db: Firestore, payload: RecordValue): Promise<{ post: P
     return { post: null };
   }
   return { post: mapPost(snap) };
+}
+
+async function opReportPost(
+  db: Firestore,
+  authUid: string,
+  payload: RecordValue
+): Promise<{ ok: true }> {
+  const postId = requireDocId(payload.postId, "postId");
+  const postRef = db.collection("posts").doc(postId);
+  const reportRef = db.collection("postReports").doc(`${postId}.${encodeURIComponent(authUid)}`);
+  await db.runTransaction(async (tx) => {
+    const report = await tx.get(reportRef);
+    if (report.exists) return;
+    const post = await tx.get(postRef);
+    if (!post.exists) {
+      throw new DbApiError(404, "Post not found", "not_found");
+    }
+    const postAuthorId = mapPost(post).authorId;
+    if (postAuthorId === authUid) {
+      throw new DbApiError(400, "You cannot report your own post", "invalid_payload");
+    }
+    tx.set(reportRef, {
+      postId,
+      postAuthorId,
+      reporterId: authUid,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true };
 }
 
 async function opCreatePost(
@@ -1300,10 +1348,10 @@ async function opGetUser(
 
 function mapPublicUser(doc: { id: string; data: () => DocumentData | undefined }): User {
   const user = sanitizeUserForViewer(mapUser(doc), false);
-  // Strip sensitive E2EE fields from public user listings
-  const publicFields: User = { ...user };
-  delete publicFields.e2eePublicKey;
-  return publicFields as User;
+  // A user's email opt-in applies to their profile page.
+  user.email = "";
+  delete user.e2eePublicKey;
+  return user;
 }
 
 async function opGetAllUsers(db: Firestore): Promise<{ users: User[] }> {
@@ -1326,6 +1374,10 @@ async function opCreateOrUpdateUser(
   const data = requireRecord(payload.data, "data");
   const userRef = db.collection("users").doc(uid);
   const existing = await userRef.get();
+  const writesLegacyRecoveryMaterial =
+    (hasOwnField(data, "e2eePrivateKeyBackup") && data.e2eePrivateKeyBackup != null) ||
+    (hasOwnField(data, "e2eePasskeyBackup") && data.e2eePasskeyBackup != null);
+  const writesPublicKey = typeof data.e2eePublicKey === "string";
 
   const update: RecordValue = {
     updatedAt: FieldValue.serverTimestamp(),
@@ -1438,7 +1490,43 @@ async function opCreateOrUpdateUser(
     update.followingCount = 0;
   }
 
-  await userRef.set(update, { merge: true });
+  if (writesLegacyRecoveryMaterial || writesPublicKey) {
+    // PIN enrollment/lockout owns the only server-side recovery material and
+    // the published message key. Read both documents in the same transaction
+    // as this profile write so stale tabs cannot restore legacy backups or
+    // overwrite the key after enrollment.
+    await db.runTransaction(async (tx) => {
+      const [currentUser, recovery] = await Promise.all([
+        tx.get(userRef),
+        tx.get(db.collection("messagePinEscrows").doc(uid)),
+      ]);
+      const recoveryStatus = recovery.data()?.status;
+      if (recoveryStatus === "active" || recoveryStatus === "locked") {
+        if (writesLegacyRecoveryMaterial) {
+          throw new DbApiError(
+            409,
+            "Legacy message recovery backups are unavailable after PIN escrow enrollment.",
+            "message_pin_owns_recovery"
+          );
+        }
+        const currentPublicKey = currentUser.data()?.e2eePublicKey;
+        if (
+          typeof currentPublicKey === "string" &&
+          currentPublicKey &&
+          currentPublicKey !== update.e2eePublicKey
+        ) {
+          throw new DbApiError(
+            409,
+            "The account's published message key cannot be replaced after PIN escrow enrollment.",
+            "message_pin_owns_key"
+          );
+        }
+      }
+      tx.set(userRef, update, { merge: true });
+    });
+  } else {
+    await userRef.set(update, { merge: true });
+  }
   return { ok: true };
 }
 
@@ -1783,7 +1871,9 @@ async function opSendMessage(
 
   const attachmentUrl = optionalString(data.attachmentUrl, 2048);
   const attachmentType = data.attachmentType === "image" ? "image" : undefined;
-  const previewText = optionalString(data.previewText, 500) || plainContent || (attachmentUrl ? "Sent an image" : "Encrypted message");
+  const previewText = encryptedPayload
+    ? "Encrypted message"
+    : plainContent.slice(0, 500) || "Sent an image";
 
   if (!plainContent && !encryptedPayload && !attachmentUrl) {
     throw new DbApiError(400, "Message content is required", "invalid_payload");
@@ -1805,6 +1895,14 @@ async function opSendMessage(
 
     if (!participants.includes(senderId)) {
       throw new DbApiError(403, "You are not a participant in this conversation", "forbidden");
+    }
+
+    for (const participantId of participants) {
+      if (participantId === senderId) continue;
+      const recipient = await tx.get(db.collection("users").doc(participantId));
+      if (!acceptsDirectMessages(recipient.data())) {
+        throw new DbApiError(403, "The recipient has turned off direct messages", "forbidden");
+      }
     }
 
     const messageRef = convoRef.collection("messages").doc();
@@ -1844,6 +1942,7 @@ async function opSendMessage(
 
     tx.update(convoRef, {
       lastMessage: previewText,
+      lastMessageEncrypted: Boolean(encryptedPayload),
       lastMessageTime: FieldValue.serverTimestamp(),
       unreadCounts,
     });
@@ -1941,6 +2040,11 @@ async function opGetOrCreateConversation(
       // Record in lock doc for future lookups.
       tx.set(lockRef, { conversationId: existing.id });
       return { conversationId: existing.id };
+    }
+
+    const recipient = await tx.get(db.collection("users").doc(otherId));
+    if (!acceptsDirectMessages(recipient.data())) {
+      throw new DbApiError(403, "The recipient has turned off direct messages", "forbidden");
     }
 
     const newRef = db.collection("conversations").doc();
@@ -2362,7 +2466,7 @@ async function opCreateNotification(
   db: Firestore,
   authUid: string,
   payload: RecordValue
-): Promise<{ id: string }> {
+): Promise<{ id: string | null }> {
   const notif = requireRecord(payload.notif, "notif");
 
   const userId = requireDocId(notif.userId, "notif.userId");
@@ -2378,6 +2482,13 @@ async function opCreateNotification(
   const actorPhoto = optionalString(notif.actorPhoto, 2048) || "";
   const message = requireString(notif.message, "notif.message", { min: 1, max: 500 });
   const targetUrl = requireString(notif.targetUrl, "notif.targetUrl", { min: 1, max: 1024 });
+
+  const setting = { like: "likes", comment: "comments", follow: "follows", event: "events", mention: "comments" } as const;
+  const recipient = await db.collection("users").doc(userId).get();
+  const preferences = recipient.data()?.notificationSettings;
+  if (isRecord(preferences) && preferences[setting[type as keyof typeof setting]] === false) {
+    return { id: null };
+  }
 
   const ref = await db.collection("notifications").add({
     userId,
@@ -2690,6 +2801,8 @@ export async function runDbOperation(params: {
       return opGetPost(db, payloadObj);
     case "createPost":
       return opCreatePost(db, authUid, payloadObj);
+    case "reportPost":
+      return opReportPost(db, authUid, payloadObj);
     case "toggleLike":
       return opToggleLike(db, authUid, payloadObj);
     case "checkLiked":

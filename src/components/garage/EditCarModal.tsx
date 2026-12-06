@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Car } from "@/types";
 import { X, Plus, Trash2, Loader2 } from "lucide-react";
 
@@ -52,6 +52,15 @@ export function EditCarModal({
 }: EditCarModalProps) {
   const [formData, setFormData] = useState<EditCarData>(() => toEditForm(car));
   const [newMod, setNewMod] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timeoutId = setTimeout(() => {
+      setFormData(toEditForm(car));
+      setNewMod("");
+    }, 0);
+    return () => clearTimeout(timeoutId);
+  }, [car, isOpen]);
 
   if (!isOpen) return null;
 

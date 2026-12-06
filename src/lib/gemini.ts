@@ -1,16 +1,7 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, type Part } from "@google/generative-ai";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
-const MODEL_FALLBACKS = [
-  "gemini-3-flash",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-] as const;
-
-const genAI = new GoogleGenerativeAI(
-  process.env.GEMINI_API_KEY || ""
-);
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const MODEL_FALLBACKS = ["gemini-3.5-flash"] as const;
 
 function getCandidateModels(): string[] {
   const configured = (process.env.GEMINI_MODEL || "").trim();
@@ -32,19 +23,11 @@ function isModelNotSupportedError(error: unknown): boolean {
   );
 }
 
-type GeminiContent =
-  | string
-  | Array<
-      | string
-      | {
-          inlineData: {
-            mimeType: string;
-            data: string;
-          };
-        }
-    >;
-
-export async function generateWithModelFallback(content: GeminiContent, preferredModels: string[] = []): Promise<string> {
+export async function generateWithModelFallback(
+  content: string | (string | Part)[],
+  preferredModels: string[] = [],
+): Promise<string> {
+  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
   const candidates = [...new Set([...preferredModels, ...getCandidateModels()])];
   let lastError: unknown = null;
 

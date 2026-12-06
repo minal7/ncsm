@@ -24,8 +24,7 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode;
-  const canWrite = useFirebase && !!user;
+  const useFirebase = isConfigured && !isDemoMode && !!user;
   const { cars } = useCars();
 
   useEffect(() => {
@@ -74,7 +73,6 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
 
   useEffect(() => {
     if (!useFirebase) return;
-    queueMicrotask(() => setLoading(true));
     const unsub = subscribeCarComments(carId, (newComments) => {
       setComments(newComments);
       setLoading(false);
@@ -94,7 +92,8 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
         }
       }
 
-      if (!canWrite || !user) {
+      if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in to comment.");
         const newComment: Comment = {
           id: `local_${Date.now()}`,
           postId: carId,
@@ -152,7 +151,7 @@ export function useCarComments(carId: string, carOwner?: CarOwnerMeta) {
         }).catch(() => {});
       }
     },
-    [canWrite, useFirebase, user, carId, comments, carOwner]
+    [useFirebase, isDemoMode, user, carId, comments, carOwner]
   );
 
   return { comments: enrichedComments, loading: useFirebase ? loading : false, postComment };

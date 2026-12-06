@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { createOrUpdateUser, syncUserProfileReferences } from "@/lib/firestore";
+import { writeDemoProfile } from "@/lib/demo-state";
 import { X, Camera, Loader2 } from "lucide-react";
 
 interface EditProfileModalProps {
@@ -20,7 +21,7 @@ interface EditProfileModalProps {
 }
 
 export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditProfileModalProps) {
-  const { user, refreshUserFromProfile } = useAuth();
+  const { user, isDemoMode, refreshUserFromProfile } = useAuth();
   const { upload, uploading } = useImageUpload();
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -87,6 +88,10 @@ export function EditProfileModal({ isOpen, onClose, currentData, onSave }: EditP
           displayName: updatedData.displayName,
           photoURL,
         });
+      } else if (isDemoMode) {
+        writeDemoProfile(updatedData);
+      } else {
+        throw new Error("Sign in or enter Demo mode to edit your profile.");
       }
       onSave(updatedData);
       onClose();

@@ -80,8 +80,9 @@ function mockFirestore() {
     runTransaction: async <T>(fn: (tx: unknown) => Promise<T>) => {
       const tx = {
         get: async (ref: { get: () => Promise<unknown> }) => ref.get(),
-        set: () => {},
-        update: () => {},
+        set: (ref: { path: string }, value: Record<string, unknown>) => docs.set(ref.path, value),
+        update: (ref: { path: string }, value: Record<string, unknown>) =>
+          docs.set(ref.path, { ...docs.get(ref.path), ...value }),
         delete: () => {},
       };
       return fn(tx);
@@ -107,6 +108,40 @@ describe("DbApiError", () => {
 
 describe("runDbOperation", () => {
   const db = mockFirestore();
+
+  it("stores encrypted messages without copying their plaintext into the inbox preview", async () => {
+    const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+    seededDb._docs.set("conversations/thread", { participants: ["u1", "u2"] });
+    const result = await runDbOperation({
+      db: seededDb as never,
+      operation: "sendMessage",
+      authUid: "u1",
+      payload: {
+        conversationId: "thread",
+        senderId: "u1",
+        payload: {
+          content: "Private text from an older client",
+          previewText: "Private text from an older client",
+          encryptedPayload: {
+            ciphertext: "wrapped-message",
+            iv: "message-iv",
+            senderPublicKey: "sender-key",
+            recipientPublicKey: "recipient-key",
+          },
+        },
+      },
+    }) as { id: string };
+
+    expect(seededDb._docs.get("conversations/thread")).toMatchObject({
+      lastMessage: "Encrypted message",
+      lastMessageEncrypted: true,
+    });
+    expect(seededDb._docs.get(`conversations/thread/messages/${result.id}`)).toMatchObject({
+      content: "",
+      encrypted: true,
+      ciphertext: "wrapped-message",
+    });
+  });
 
   describe("input validation", () => {
     it("rejects unsupported operations", async () => {
@@ -178,6 +213,27 @@ describe("runDbOperation", () => {
         authUid: "u1",
       });
       expect(result).toEqual({ user: null });
+    });
+
+    it("applies profile visibility without hiding the public messaging key", async () => {
+      const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+      seededDb._docs.set("users/u1", {
+        displayName: "Owner",
+        email: "owner@example.test",
+        location: "Test City",
+        bio: "My bio",
+        e2eePublicKey: "public-key",
+        privacySettings: { profilePublic: false, showLocation: true, showEmail: true },
+      });
+      const request = { db: seededDb as never, operation: "getUser", payload: { uid: "u1" } };
+
+      const peer = await runDbOperation({ ...request, authUid: "u2" }) as { user: Record<string, unknown> };
+      expect(peer.user).toMatchObject({ displayName: "Owner", email: "", e2eePublicKey: "public-key" });
+      expect(peer.user).not.toHaveProperty("location");
+      expect(peer.user).not.toHaveProperty("bio");
+
+      const owner = await runDbOperation({ ...request, authUid: "u1" });
+      expect(owner).toMatchObject({ user: { email: "owner@example.test", location: "Test City", bio: "My bio" } });
     });
 
     it("returns wrapped backups to the owner but never the legacy key secret", async () => {
@@ -289,6 +345,25 @@ describe("runDbOperation", () => {
           authUid: "u1",
         })
       ).rejects.toThrow("max length");
+    });
+  });
+
+  describe("reportPost", () => {
+    it("stores one report per post and reporter even when retried", async () => {
+      const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+      seededDb._docs.set("posts/p1", { authorId: "u1", content: "Example post" });
+      const request = {
+        db: seededDb as never,
+        operation: "reportPost",
+        payload: { postId: "p1" },
+        authUid: "u2",
+      };
+      await expect(runDbOperation(request)).resolves.toEqual({ ok: true });
+      const report = seededDb._docs.get("postReports/p1.u2");
+      expect(report).toMatchObject({ postId: "p1", postAuthorId: "u1", reporterId: "u2" });
+      await expect(runDbOperation(request)).resolves.toEqual({ ok: true });
+      expect(seededDb._docs.get("postReports/p1.u2")).toBe(report);
+      await expect(runDbOperation({ ...request, authUid: "u1" })).rejects.toThrow("your own post");
     });
   });
 
@@ -477,6 +552,38 @@ describe("runDbOperation", () => {
       });
       expect(result).toEqual({ ok: true });
     });
+
+    it.each(["active", "locked"] as const)(
+      "allows an exact published-key repeat while PIN escrow is %s",
+      async (status) => {
+        const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+        seededDb._docs.set("users/u-key", { e2eePublicKey: "published-key" });
+        seededDb._docs.set("messagePinEscrows/u-key", { status });
+
+        await expect(runDbOperation({
+          db: seededDb as never,
+          operation: "createOrUpdateUser",
+          payload: { uid: "u-key", data: { e2eePublicKey: "published-key", displayName: "Same key" } },
+          authUid: "u-key",
+        })).resolves.toEqual({ ok: true });
+      }
+    );
+
+    it.each(["active", "locked"] as const)(
+      "rejects a different published-key write while PIN escrow is %s",
+      async (status) => {
+        const seededDb = mockFirestore() as { _docs: Map<string, Record<string, unknown>> };
+        seededDb._docs.set("users/u-key", { e2eePublicKey: "published-key" });
+        seededDb._docs.set("messagePinEscrows/u-key", { status });
+
+        await expect(runDbOperation({
+          db: seededDb as never,
+          operation: "createOrUpdateUser",
+          payload: { uid: "u-key", data: { e2eePublicKey: "stale-key" } },
+          authUid: "u-key",
+        })).rejects.toMatchObject({ status: 409, code: "message_pin_owns_key" });
+      }
+    );
 
     it("still rejects the legacy server-stored key secret", async () => {
       await expect(

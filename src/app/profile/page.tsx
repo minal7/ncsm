@@ -8,6 +8,7 @@ import { getUser, subscribeFollowers, subscribeFollowing } from "@/lib/firestore
 import { useCars } from "@/hooks/useCars";
 import { usePosts } from "@/hooks/usePosts";
 import { mockUsers } from "@/lib/mock-data";
+import { readDemoProfile } from "@/lib/demo-state";
 import { PostCard } from "@/components/feed/PostCard";
 import { CarCard } from "@/components/garage/CarCard";
 import { EditProfileModal } from "@/components/profile/EditProfileModal";
@@ -47,7 +48,7 @@ export default function ProfilePage() {
     }
     if (!useFirebase || !user) {
       queueMicrotask(() => {
-        setProfile(mockUsers[0]);
+        setProfile(readDemoProfile(mockUsers[0]!));
         setLoadingProfile(false);
       });
       return;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/layout/Avatar";
 import { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -10,6 +11,7 @@ import { useCars } from "@/hooks/useCars";
 import { useCarComments } from "@/hooks/useCarComments";
 import { useConversations } from "@/hooks/useMessages";
 import { useUserProfile } from "@/hooks/useUser";
+import { DEMO_USER_ID, readDemoIds, writeDemoId } from "@/lib/demo-state";
 import { EditCarModal, type EditCarData } from "@/components/garage/EditCarModal";
 import { buildCommentIndex, countDescendants } from "@/lib/commentThreads";
 import type { Car as CarType, Comment } from "@/types";
@@ -151,9 +153,7 @@ function CarCommentThreadNode({
     <div className="space-y-3">
       <div className="flex gap-3">
         <Link href={`/user/${comment.authorId}`}>
-          <img
-            src={comment.authorPhoto}
-            alt={comment.authorName}
+          <Avatar src={comment.authorPhoto} name={comment.authorName}
             className={`${depth === 0 ? "w-8 h-8" : "w-7 h-7"} rounded-full object-cover shrink-0`}
           />
         </Link>
@@ -236,24 +236,28 @@ export default function CarDetailPage() {
   const [liked, setLiked] = useState(false);
   const [likeBusy, setLikeBusy] = useState(false);
   const [displayLikeCount, setDisplayLikeCount] = useState(car?.likes || 0);
+  const [actionError, setActionError] = useState("");
   const [showShareToast, setShowShareToast] = useState(false);
+  const [shareError, setShareError] = useState("");
   const [commentText, setCommentText] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
+  const [commentError, setCommentError] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     if (car) {
-      setDisplayLikeCount(car.likes);
+      setDisplayLikeCount(car.likes + (isDemoMode && readDemoIds("likedCars").has(car.id) ? 1 : 0));
     }
-  }, [car]);
+  }, [car, isDemoMode]);
 
   useEffect(() => {
     const activeCarId = car?.id;
     if (!activeCarId) return;
 
     if (!useFirebase || !userId) {
-      setLiked(false);
+      setLiked(isDemoMode ? readDemoIds("likedCars").has(activeCarId) : false);
       return;
     }
 
@@ -268,7 +272,7 @@ export default function CarDetailPage() {
     return () => {
       isActive = false;
     };
-  }, [useFirebase, userId, car?.id]);
+  }, [isDemoMode, useFirebase, userId, car?.id]);
 
   const { roots: rootComments, byParent: repliesByParent } = useMemo(
     () => buildCommentIndex(comments),
@@ -299,7 +303,7 @@ export default function CarDetailPage() {
   const ownerCars = cars.filter((c) => c.ownerId === car.ownerId && c.id !== car.id);
   const ownerCarsCount = cars.filter((c) => c.ownerId === car.ownerId).length;
   const ownerFollowersCount = ownerProfile.followersCount;
-  const isOwner = user?.uid === car.ownerId;
+  const isOwner = (user?.uid || (isDemoMode ? DEMO_USER_ID : "")) === car.ownerId;
 
   const handleLike = async () => {
     if (likeBusy) return;
@@ -327,9 +331,14 @@ export default function CarDetailPage() {
           }).catch(() => {});
         }
       } else {
+        if (!isDemoMode) {
+          setActionError("Sign in or enter Demo mode to like cars.");
+          return;
+        }
         setLiked((prev) => {
           const next = !prev;
           setDisplayLikeCount((value) => (next ? value + 1 : Math.max(0, value - 1)));
+          writeDemoId("likedCars", car.id, next);
           return next;
         });
       }
@@ -338,17 +347,30 @@ export default function CarDetailPage() {
     }
   };
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
-    setShowShareToast(true);
-    setTimeout(() => setShowShareToast(false), 2000);
+  const handleShare = async () => {
+    setShareError("");
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setShowShareToast(true);
+      setTimeout(() => setShowShareToast(false), 2000);
+    } catch {
+      setShareError(`Could not copy the link. Share this URL instead: ${window.location.href}`);
+    }
   };
 
   const handleComment = async () => {
-    if (!commentText.trim()) return;
-    await postComment(commentText.trim(), replyingTo?.id, replyingTo?.name);
-    setCommentText("");
-    setReplyingTo(null);
+    if (!commentText.trim() || sendingComment) return;
+    setSendingComment(true);
+    setCommentError("");
+    try {
+      await postComment(commentText.trim(), replyingTo?.id, replyingTo?.name);
+      setCommentText("");
+      setReplyingTo(null);
+    } catch (error) {
+      setCommentError(error instanceof Error ? error.message : "Could not send your comment.");
+    } finally {
+      setSendingComment(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -448,11 +470,14 @@ export default function CarDetailPage() {
             )}
           </div>
 
+          {actionError && <p role="alert" className="text-xs text-danger">{actionError}</p>}
+
           {showShareToast && (
             <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated rounded-2xl text-[13px] text-text-primary shadow-lg z-50 animate-fade-in">
               Link copied to clipboard!
             </div>
           )}
+          {shareError && <p role="alert" className="mt-2 break-words text-xs text-danger">{shareError}</p>}
 
           <div className="bg-surface rounded-2xl shadow-subtle p-5">
             <h2 className="text-[17px] font-semibold text-text-primary mb-3">About This Car</h2>
@@ -532,11 +557,12 @@ export default function CarDetailPage() {
                   )}
                 </div>
                 <div className="flex-1 flex gap-2">
-                  <input type="text" value={commentText} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleComment()} placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : "Add a comment..."} className="flex-1 bg-surface-hover border-none shadow-subtle rounded-xl px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
-                  <button onClick={handleComment} disabled={!commentText.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all">
+                  <input type="text" value={commentText} disabled={sendingComment} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleComment()} placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : "Add a comment..."} className="flex-1 bg-surface-hover border-none shadow-subtle rounded-xl px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                  <button onClick={handleComment} disabled={!commentText.trim() || sendingComment} aria-label="Send car comment" className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all">
                     <Send className="w-4 h-4" />
                   </button>
                 </div>
+                {commentError && <p role="alert" className="mt-2 text-xs text-danger">{commentError}</p>}
               </div>
             </div>
 
@@ -597,7 +623,7 @@ export default function CarDetailPage() {
             <div className="bg-surface rounded-2xl shadow-subtle p-5">
               <h3 className="text-[13px] font-semibold text-text-muted uppercase tracking-wider mb-3">Owner</h3>
               <Link href={`/user/${owner.uid}`} className="flex items-center gap-3 mb-3 hover:opacity-80 transition-opacity">
-                <img src={owner.photoURL} alt={owner.displayName} className="w-12 h-12 rounded-full object-cover ring-2 ring-border" />
+                <Avatar src={owner.photoURL} name={owner.displayName} className="w-12 h-12 rounded-full object-cover ring-2 ring-border" />
                 <div>
                   <div className="font-semibold text-[13px] text-text-primary">{owner.displayName}</div>
                   {owner.location && (

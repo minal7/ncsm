@@ -17,6 +17,7 @@ type UseNotificationsOptions = {
 };
 
 const NOTIFICATION_CACHE_PREFIX = "ncsm:notifs:v1:";
+const DEMO_NOTIFICATION_CACHE_UID = "demo";
 const DEFAULT_CACHE_LIMIT = 200;
 
 type CachedNotificationRow = Omit<Notification, "createdAt"> & {
@@ -135,10 +136,12 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
 
   const persistNotifications = useCallback(
     (rows: Notification[]) => {
-      if (!cacheHistory || !userId) return;
-      writeNotificationCache(userId, rows, cacheLimit);
+      if (!cacheHistory) return;
+      const cacheUid = userId || (useMockData ? DEMO_NOTIFICATION_CACHE_UID : "");
+      if (!cacheUid) return;
+      writeNotificationCache(cacheUid, rows, cacheLimit);
     },
-    [cacheHistory, userId, cacheLimit]
+    [cacheHistory, userId, useMockData, cacheLimit]
   );
 
   const setNotificationsAndPersist = useCallback(
@@ -164,7 +167,11 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
 
     if (useMockData) {
       return defer(() => {
-        setNotifications(mockNotifications);
+        const cached = cacheHistory
+          ? readNotificationCache(DEMO_NOTIFICATION_CACHE_UID, cacheLimit)
+          : [];
+        const cachedById = new Map(cached.map((notification) => [notification.id, notification]));
+        setNotifications(mockNotifications.map((notification) => cachedById.get(notification.id) || notification));
         setLoading(false);
       });
     }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { generateWithModelFallback } from "@/lib/gemini";
 import { adminAuth, isAdminConfigured } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -7,13 +7,6 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 8_000_000;
 const MAX_IMAGE_BYTES = 6_000_000;
-const DEFAULT_GEMINI_MODEL = "gemini-3.0-flash";
-const MODEL_FALLBACKS = [
-  "gemini-3-flash",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-] as const;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -30,26 +23,6 @@ function jsonResponse(
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("X-Content-Type-Options", "nosniff");
   return response;
-}
-
-function getCandidateModels(): string[] {
-  const configured = (process.env.GEMINI_MODEL || "").trim();
-  return Array.from(
-    new Set(
-      [configured, DEFAULT_GEMINI_MODEL, ...MODEL_FALLBACKS].filter(
-        (value): value is string => Boolean(value)
-      )
-    )
-  );
-}
-
-function isModelNotSupportedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error || "");
-  return (
-    message.includes("[404 Not Found]") ||
-    message.includes("is not found for API version") ||
-    message.includes("is not supported for generateContent")
-  );
 }
 
 async function requireAuth(request: NextRequest): Promise<NextResponse | null> {
@@ -120,8 +93,7 @@ function extractJson(text: string): IdentifyResult | null {
   }
 }
 
-async function identifyWithFallback(
-  genAI: GoogleGenerativeAI,
+async function identifyFromImage(
   imageBase64: string,
   mimeType: string
 ): Promise<string> {
@@ -130,27 +102,10 @@ Respond ONLY with a single JSON object on one line, no prose, no markdown fences
 {"make":"<make>","model":"<model>","year":<year or null>,"color":"<color>","notes":"<short notes about trim/generation>","confidence":<0-1>}
 If you cannot identify a vehicle, use {"make":"Unknown","model":"Unknown","confidence":0}.`;
 
-  const candidates = getCandidateModels();
-  let lastError: unknown = null;
-
-  for (const modelName of candidates) {
-    try {
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const result = await model.generateContent([
-        { inlineData: { data: imageBase64, mimeType } },
-        { text: prompt },
-      ]);
-      return result.response.text();
-    } catch (error) {
-      lastError = error;
-      if (isModelNotSupportedError(error)) {
-        continue;
-      }
-      throw error;
-    }
-  }
-
-  throw lastError || new Error("No Gemini model available for car identification.");
+  return generateWithModelFallback([
+    { inlineData: { data: imageBase64, mimeType } },
+    { text: prompt },
+  ]);
 }
 
 export async function POST(request: NextRequest) {
@@ -222,8 +177,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const text = await identifyWithFallback(genAI, normalizedImageBase64, inferredMime);
+    const text = await identifyFromImage(normalizedImageBase64, inferredMime);
     const result = extractJson(text);
 
     if (!result) {

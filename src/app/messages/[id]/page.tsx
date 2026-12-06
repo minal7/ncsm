@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConversations, useDirectMessages } from "@/hooks/useMessages";
-import { E2EESetupModal } from "@/components/messages/E2EESetupModal";
+import { MessageAccessPanel } from "@/components/messages/MessageAccessPanel";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import {
   addCallCandidate,
@@ -91,14 +91,10 @@ function waitForIceGatheringComplete(pc: RTCPeerConnection, timeoutMs = 4000): P
 }
 
 function getCallErrorMessage(err: unknown, mode: "start" | "answer"): string {
-  if (err instanceof Error) {
-    const message = err.message || "";
-    if (/insufficient permissions|permission-denied/i.test(message)) {
-      return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: call signaling is not permitted. Deploy Firestore rules and try again.`;
-    }
-  }
+  // DOMException is not consistently an Error across browsers. Check its
+  // stable name first so permission/device errors remain actionable.
   if (err instanceof DOMException) {
-    if (err.name === "NotAllowedError") {
+    if (err.name === "NotAllowedError" || err.name === "SecurityError") {
       return "Microphone/camera access is blocked. Allow permissions in your browser settings and try again.";
     }
     if (err.name === "NotFoundError") {
@@ -108,6 +104,12 @@ function getCallErrorMessage(err: unknown, mode: "start" | "answer"): string {
       return "Microphone/camera is already in use by another app.";
     }
     return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: ${err.message}`;
+  }
+  if (err instanceof Error) {
+    const message = err.message || "";
+    if (/insufficient permissions|permission-denied/i.test(message)) {
+      return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: call signaling is not permitted. Deploy Firestore rules and try again.`;
+    }
   }
   if (err instanceof Error && err.message) {
     return `${mode === "start" ? "Unable to start" : "Unable to answer"} call: ${err.message}`;
@@ -138,7 +140,7 @@ async function attachStreamToElement(
 export default function ConversationPage() {
   const params = useParams();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isDemoMode } = useAuth();
   const convId = params.id as string;
   const { conversations, loading: conversationsLoading } = useConversations({ intervalMs: 2500 });
   const conversation = conversations.find((c) => c.id === convId);
@@ -146,17 +148,13 @@ export default function ConversationPage() {
     messages,
     loading: messagesLoading,
     sendMessage,
-    e2eeReady,
     e2eeEnabled,
-    e2eeStatus,
-    passkeyAvailable,
-    setupKeys,
-    unlockWithPasskey,
-    unlockWithRecoveryCode,
+    encryption,
   } = useDirectMessages(convId);
   const { upload, uploading } = useImageUpload();
   const [newMessage, setNewMessage] = useState("");
   const [sendingImage, setSendingImage] = useState(false);
+  const [sendingMessage, setSendingMessage] = useState(false);
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [callError, setCallError] = useState<string>("");
@@ -332,10 +330,13 @@ export default function ConversationPage() {
 
   const startCall = useCallback(
     async (type: "audio" | "video") => {
-      if (!user || !conversation || isCallConnecting) return;
+      if (!user || !conversation || isCallConnecting || activeCall || incomingCall) return;
       setCallError("");
       setIsCallConnecting(true);
       try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("Camera and microphone calls require a secure browser context (HTTPS).");
+        }
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
           video: type === "video",
@@ -399,15 +400,18 @@ export default function ConversationPage() {
         setIsCallConnecting(false);
       }
     },
-    [user, conversation, isCallConnecting, convId, createPeerConnection, watchCall, cleanupCall]
+    [user, conversation, isCallConnecting, activeCall, incomingCall, convId, createPeerConnection, watchCall, cleanupCall]
   );
 
   const acceptIncomingCall = useCallback(async () => {
-    if (!incomingCall || !user) return;
+    if (!incomingCall || !user || isCallConnecting || activeCall) return;
     if (!incomingCall.offer) return;
     setCallError("");
     setIsCallConnecting(true);
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera and microphone calls require a secure browser context (HTTPS).");
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: incomingCall.type === "video",
@@ -440,7 +444,7 @@ export default function ConversationPage() {
     } finally {
       setIsCallConnecting(false);
     }
-  }, [incomingCall, user, createPeerConnection, watchCall, cleanupCall]);
+  }, [incomingCall, user, isCallConnecting, activeCall, createPeerConnection, watchCall, cleanupCall]);
 
   const declineIncomingCall = useCallback(async () => {
     if (!incomingCall || !user) return;
@@ -490,16 +494,26 @@ export default function ConversationPage() {
     );
   }
 
+  if (!isDemoMode && encryption.status !== "ready") {
+    return <MessageAccessPanel key={encryption.status} {...encryption} />;
+  }
+
+  const participantPhoto = conversation.participantPhoto ||
+    `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(conversation.participantName || "Participant")}`;
+
   const handleSend = async () => {
-    if (!newMessage.trim()) return;
+    if (!newMessage.trim() || sendingMessage) return;
     setComposerError("");
     atBottomRef.current = true;
+    setSendingMessage(true);
     try {
       await sendMessage(newMessage.trim());
       setNewMessage("");
       scrollToBottom(true);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : "Unable to send message.");
+    } finally {
+      setSendingMessage(false);
     }
   };
 
@@ -536,53 +550,53 @@ export default function ConversationPage() {
       : "Call ended"
     : "";
 
-  const e2eeStatusText = !e2eeReady
-    ? "Initializing encryption..."
-    : e2eeStatus === "needs-setup"
-    ? "Set up encryption"
-    : e2eeStatus === "needs-unlock"
-    ? "Locked on this device"
-    : e2eeEnabled
-    ? "End-to-end encrypted"
-    : "Encryption unavailable";
+  const e2eeStatusText = e2eeEnabled ? "Text messages are end-to-end encrypted" : "Waiting for the other person to set up encryption";
+  const openSignIn = () => router.push("/signin");
 
   return (
     <div className="relative mx-auto mb-[-6rem] flex h-[calc(100dvh-140px)] max-w-2xl flex-col min-h-0 md:mb-0 md:h-[calc(100dvh-120px)]">
-      <E2EESetupModal
-        status={e2eeStatus}
-        passkeyAvailable={passkeyAvailable}
-        onSetup={setupKeys}
-        onUnlockPasskey={unlockWithPasskey}
-        onUnlockRecovery={unlockWithRecoveryCode}
-      />
       <div className="flex items-center gap-3 pb-4 border-b border-border/50 shrink-0">
         <button onClick={() => router.push("/messages")} className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors">
           <ArrowLeft className="w-5 h-5 text-text-muted" />
         </button>
         <Link href={`/user/${conversation.participantId}`} className="flex items-center gap-3 flex-1 min-w-0 hover:opacity-80 transition-opacity">
-          <img src={conversation.participantPhoto} alt={conversation.participantName} className="w-10 h-10 rounded-full object-cover ring-2 ring-border" />
+          <img src={participantPhoto} alt={conversation.participantName} className="w-10 h-10 rounded-full object-cover ring-2 ring-border" />
           <div className="min-w-0">
             <h2 className="font-semibold text-[13px] text-text-primary truncate">{conversation.participantName}</h2>
             <div className="text-[11px] flex items-center gap-1 text-text-muted">
               <Lock className="w-3 h-3" />
-              {e2eeStatusText}
+              {isDemoMode ? (
+                <button
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openSignIn();
+                  }}
+                  className="text-left hover:text-primary transition-colors"
+                  title="Sign in to enable encrypted messages"
+                >
+                  Sign in to enable encrypted messages
+                </button>
+              ) : e2eeStatusText}
             </div>
           </div>
         </Link>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => startCall("audio")}
-            disabled={isCallConnecting || !!activeCall}
+            onClick={() => isDemoMode ? openSignIn() : startCall("audio")}
+            disabled={!isDemoMode && (isCallConnecting || !!activeCall || !!incomingCall)}
             className="p-2 rounded-lg hover:bg-surface-hover disabled:opacity-50 transition-colors"
-            title="Start voice call"
+            title={isDemoMode ? "Sign in to start voice call" : "Start voice call"}
+            aria-label={isDemoMode ? "Sign in to start voice call" : "Start voice call"}
           >
             <Phone className="w-4 h-4 text-text-muted" />
           </button>
           <button
-            onClick={() => startCall("video")}
-            disabled={isCallConnecting || !!activeCall}
+            onClick={() => isDemoMode ? openSignIn() : startCall("video")}
+            disabled={!isDemoMode && (isCallConnecting || !!activeCall || !!incomingCall)}
             className="p-2 rounded-lg hover:bg-surface-hover disabled:opacity-50 transition-colors"
-            title="Start video call"
+            title={isDemoMode ? "Sign in to start video call" : "Start video call"}
+            aria-label={isDemoMode ? "Sign in to start video call" : "Start video call"}
           >
             <Video className="w-4 h-4 text-text-muted" />
           </button>
@@ -595,11 +609,11 @@ export default function ConversationPage() {
             Incoming {incomingCall.type === "video" ? "video" : "voice"} call from {conversation.participantName}
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={declineIncomingCall} className="px-3 py-1.5 text-[11px] rounded-full bg-surface-hover shadow-subtle text-text-secondary">
+            <button onClick={declineIncomingCall} disabled={isCallConnecting} className="px-3 py-1.5 text-[11px] rounded-full bg-surface-hover shadow-subtle text-text-secondary disabled:opacity-50">
               Decline
             </button>
-            <button onClick={acceptIncomingCall} className="px-3 py-1.5 text-[11px] rounded-full bg-primary text-white">
-              Accept
+            <button onClick={acceptIncomingCall} disabled={isCallConnecting} className="px-3 py-1.5 text-[11px] rounded-full bg-primary text-white disabled:opacity-50">
+              {isCallConnecting ? "Connecting…" : "Accept"}
             </button>
           </div>
         </div>
@@ -625,7 +639,7 @@ export default function ConversationPage() {
           ) : (
             <div className="rounded-xl shadow-subtle bg-surface-hover px-4 py-8 text-center">
               <img
-                src={conversation.participantPhoto || "https://api.dicebear.com/9.x/avataaars/svg?seed=Caller"}
+                src={participantPhoto}
                 alt={conversation.participantName}
                 className="w-16 h-16 rounded-full object-cover mx-auto mb-3 ring-2 ring-border"
               />
@@ -704,9 +718,10 @@ export default function ConversationPage() {
 
       <div className="shrink-0 pt-3 border-t border-border/50">
         <div className="flex items-end gap-2 bg-surface shadow-subtle rounded-2xl p-2">
-          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={handleImageSelect} />
           <button
             onClick={() => fileInputRef.current?.click()}
+            aria-label="Send an image"
             disabled={uploading || sendingImage}
             className="p-2 rounded-full hover:bg-surface-hover disabled:opacity-50 text-text-muted hover:text-primary transition-colors shrink-0"
           >
@@ -717,9 +732,9 @@ export default function ConversationPage() {
             if (composerError) setComposerError("");
           }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-            placeholder="Type a message..." className="flex-1 bg-transparent text-[13px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
-          <button onClick={handleSend} disabled={!newMessage.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
-            <Send className="w-4 h-4" />
+            aria-label="Message" placeholder="Type a message..." className="flex-1 bg-transparent text-[13px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[24px] max-h-[100px]" rows={1} />
+          <button onClick={handleSend} aria-label="Send message" disabled={sendingMessage || !newMessage.trim()} className="p-2 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all shrink-0">
+            {sendingMessage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
           </button>
         </div>
         {composerError && (

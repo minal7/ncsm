@@ -38,6 +38,37 @@ export interface E2EEPasskeyBackup {
   updatedAt?: Date;
 }
 
+/**
+ * Passkey-wrapped message key material released by the server's PIN escrow
+ * after the account owner has authenticated the PIN. The server-share itself
+ * is deliberately not part of this persisted blob.
+ */
+export interface MessagePinBackup {
+  version: number;
+  credentialId: string;
+  prfSalt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export type MessagePinStatus =
+  | { status: "none"; attemptsRemaining?: number }
+  | { status: "active"; attemptsRemaining: number }
+  | { status: "locked"; attemptsRemaining: 0 };
+
+export type MessagePinUnlockResult =
+  | {
+      status: "unlocked";
+      publicKey: string;
+      backup: MessagePinBackup;
+      /** URL-safe base64 encoded, 32-byte escrow share. */
+      serverShare: string;
+      attemptsRemaining: number;
+    }
+  | { status: "invalid"; attemptsRemaining: number }
+  | { status: "locked"; attemptsRemaining: 0 }
+  | { status: "none" };
+
 export interface User {
   uid: string;
   displayName: string;

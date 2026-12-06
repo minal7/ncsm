@@ -8,6 +8,10 @@ import {
   restoreLocalE2EEKeyPairFromBackup,
   wrapLocalKeyWithSecret,
   restoreLocalKeyWithSecret,
+  clearMessagePinKeys,
+  hasMessagePinKeys,
+  prepareMessagePinBackup,
+  restoreMessagePinBackup,
   generateRecoveryCode,
   normalizeRecoveryCode,
 } from "@/lib/e2ee";
@@ -25,6 +29,7 @@ const localStorageMock = {
 
 beforeEach(() => {
   store.clear();
+  for (const uid of ["A", "B", "C", "PIN", "FRESH"]) clearMessagePinKeys(uid);
   vi.stubGlobal("window", {
     crypto: globalThis.crypto,
     localStorage: localStorageMock,
@@ -87,6 +92,20 @@ describe("recovery-code backup", () => {
       restoreLocalE2EEKeyPairFromBackup("B", backup, "WRONGCODEWRONGCODE")
     ).rejects.toThrow();
   });
+
+  it("does not install a stale recovery-code key when the published key differs", async () => {
+    await regenerateLocalE2EEKeyPair("B");
+    const code = normalizeRecoveryCode(generateRecoveryCode());
+    const { backup, publicKey } = await createEncryptedPrivateKeyBackup("B", code);
+    clearUser("B");
+    await expect(
+      restoreLocalE2EEKeyPairFromBackup("B", backup, code, {
+        expectedPublicKey: `${publicKey}-rotated`,
+      })
+    ).rejects.toThrow("This backup uses a different key");
+    expect(store.get("ncsm_e2ee_private_B")).toBeUndefined();
+    expect(store.get("ncsm_e2ee_public_B")).toBeUndefined();
+  });
 });
 
 describe("secret-wrapped (passkey) backup", () => {
@@ -125,6 +144,28 @@ describe("secret-wrapped (passkey) backup", () => {
     const wrong = globalThis.crypto.getRandomValues(new Uint8Array(32));
     await expect(restoreLocalKeyWithSecret("C", backup, wrong)).rejects.toThrow();
   });
+
+  it("does not install a stale passkey key when the published key differs", async () => {
+    const c = await regenerateLocalE2EEKeyPair("C");
+    const secret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const { iv, ciphertext } = await wrapLocalKeyWithSecret("C", secret);
+    const backup: E2EEPasskeyBackup = {
+      version: 1,
+      algorithm: "AES-GCM",
+      credentialId: "cred",
+      prfSalt: "salt",
+      iv,
+      ciphertext,
+    };
+    clearUser("C");
+    await expect(
+      restoreLocalKeyWithSecret("C", backup, secret, {
+        expectedPublicKey: `${c.publicKey}-rotated`,
+      })
+    ).rejects.toThrow("This backup uses a different key");
+    expect(store.get("ncsm_e2ee_private_C")).toBeUndefined();
+    expect(store.get("ncsm_e2ee_public_C")).toBeUndefined();
+  });
 });
 
 describe("generateRecoveryCode", () => {
@@ -132,5 +173,76 @@ describe("generateRecoveryCode", () => {
     const code = generateRecoveryCode();
     expect(code).toMatch(/^[0-9A-HJ-NP-TV-Z]{5}(-[0-9A-HJ-NP-TV-Z]{5}){3}$/);
     expect(normalizeRecoveryCode(code)).toHaveLength(20);
+  });
+});
+
+describe("message PIN escrow backup", () => {
+  it("round-trips current and historical keys without leaving plaintext storage", async () => {
+    const a = await ensureLocalE2EEKeyPair("A");
+    const first = await ensureLocalE2EEKeyPair("PIN");
+    const firstPrivate = store.get("ncsm_e2ee_private_PIN");
+    expect(firstPrivate).toBeTruthy();
+
+    const current = await regenerateLocalE2EEKeyPair("PIN");
+    const currentPrivate = store.get("ncsm_e2ee_private_PIN");
+    store.set(
+      "ncsm_e2ee_keyring_PIN",
+      JSON.stringify([
+        { publicKey: current.publicKey, privateJwk: JSON.parse(currentPrivate!), createdAt: Date.now() },
+        { publicKey: first!.publicKey, privateJwk: JSON.parse(firstPrivate!), createdAt: Date.now() },
+      ])
+    );
+
+    const secret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const prepared = await prepareMessagePinBackup(
+      "PIN",
+      { credentialId: "credential", prfSalt: "prf-salt", secret },
+      current.publicKey
+    );
+    expect(prepared.serverShare).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(store.get("ncsm_e2ee_private_PIN")).toBeTruthy();
+
+    const restored = await restoreMessagePinBackup("PIN", prepared, secret);
+    expect(restored?.publicKey).toBe(current.publicKey);
+    expect(hasMessagePinKeys("PIN")).toBe(true);
+    expect(store.get("ncsm_e2ee_private_PIN")).toBeUndefined();
+    expect(store.get("ncsm_e2ee_keyring_PIN")).toBeUndefined();
+
+    const oldMessage = await encryptForPeer("A", first!.publicKey, "historical");
+    await expect(
+      decryptFromPeer("PIN", a!.publicKey, oldMessage.ciphertext, oldMessage.iv, first!.publicKey)
+    ).resolves.toBe("historical");
+  });
+
+  it("keeps a fresh generated key ephemeral until the server enrollment commits", async () => {
+    const secret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const prepared = await prepareMessagePinBackup(
+      "FRESH",
+      { credentialId: "credential", prfSalt: "prf-salt", secret }
+    );
+    expect(store.get("ncsm_e2ee_private_FRESH")).toBeUndefined();
+    expect(store.get("ncsm_e2ee_public_FRESH")).toBeUndefined();
+
+    await restoreMessagePinBackup("FRESH", prepared, secret);
+    expect(hasMessagePinKeys("FRESH")).toBe(true);
+    expect(store.get("ncsm_e2ee_private_FRESH")).toBeUndefined();
+    expect(store.get("ncsm_e2ee_public_FRESH")).toBeUndefined();
+  });
+
+  it("rejects a wrong PRF secret or server share without changing local keys", async () => {
+    await regenerateLocalE2EEKeyPair("PIN");
+    const secret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const prepared = await prepareMessagePinBackup(
+      "PIN",
+      { credentialId: "credential", prfSalt: "prf-salt", secret }
+    );
+    const wrongSecret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    await expect(restoreMessagePinBackup("PIN", prepared, wrongSecret)).rejects.toThrow(
+      "Could not unlock message keys."
+    );
+    const wrongShare = { ...prepared, serverShare: `${prepared.serverShare.slice(0, -1)}A` };
+    await expect(restoreMessagePinBackup("PIN", wrongShare, secret)).rejects.toThrow();
+    expect(hasMessagePinKeys("PIN")).toBe(false);
+    expect(store.get("ncsm_e2ee_private_PIN")).toBeTruthy();
   });
 });

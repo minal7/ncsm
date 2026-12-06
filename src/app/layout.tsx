@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Barlow_Condensed, Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/contexts/ThemeProvider";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { Navbar } from "@/components/layout/Navbar";
-import { MobileNav } from "@/components/layout/MobileNav";
-import { Sidebar } from "@/components/layout/Sidebar";
-import { IncomingCallBanner } from "@/components/calls/IncomingCallBanner";
+import { SiteShell } from "@/components/layout/SiteShell";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,10 +15,17 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const barlowCondensed = Barlow_Condensed({
+  variable: "--font-barlow-condensed",
+  subsets: ["latin"],
+  weight: ["700", "800"],
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "NCSM - National Car Social Media",
+  title: "NCSM — The Car Enthusiast Community",
   description:
-    "The ultimate car enthusiast social platform. Share your rides, discover car events, and connect with fellow gearheads.",
+    "Share your build, find local car meets, and meet the people behind the cars. Explore the NCSM community with a free demo.",
   keywords: ["cars", "social media", "car events", "automotive", "car community"],
 };
 
@@ -33,23 +37,11 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} antialiased`}
       >
         <ThemeProvider>
           <AuthProvider>
-            <div className="min-h-screen bg-background">
-              <Navbar />
-              <IncomingCallBanner />
-              <div className="flex">
-                <Sidebar />
-                <main className="flex-1 pb-24 md:pb-0 md:ml-[260px] min-h-[calc(100vh-56px)]">
-                  <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                    {children}
-                  </div>
-                </main>
-              </div>
-              <MobileNav />
-            </div>
+            <SiteShell>{children}</SiteShell>
           </AuthProvider>
         </ThemeProvider>
       </body>

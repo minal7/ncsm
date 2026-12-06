@@ -54,6 +54,8 @@ export function EventCard({ event }: EventCardProps) {
   const [attending, setAttending] = useState(event.isAttending || false);
   const [attendeeCount, setAttendeeCount] = useState(event.attendees);
   const [rsvpResolved, setRsvpResolved] = useState(!useFirebase || !user);
+  const [rsvpSaving, setRsvpSaving] = useState(false);
+  const [rsvpError, setRsvpError] = useState("");
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -116,36 +118,44 @@ export function EventCard({ event }: EventCardProps) {
   const handleAttend = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!rsvpResolved || isPast) return;
+    if (!rsvpResolved || rsvpSaving || isPast) return;
     if (guest) { router.push("/signin"); return; }
 
-    if (useFirebase && user) {
-      if (attending) {
-        await rsvpEvent(event.id, user.uid, {
-          status: "not-going",
-          guestCount: 0,
-          carsToDisplay: [],
-          userName: user.displayName || "User",
-          userPhoto: user.photoURL || "",
-        });
-        setAttending(false);
-        setAttendeeCount((c) => Math.max(0, c - 1));
+    setRsvpSaving(true);
+    setRsvpError("");
+    try {
+      if (useFirebase && user) {
+        if (attending) {
+          await rsvpEvent(event.id, user.uid, {
+            status: "not-going",
+            guestCount: 0,
+            carsToDisplay: [],
+            userName: user.displayName || "User",
+            userPhoto: user.photoURL || "",
+          });
+          setAttending(false);
+          setAttendeeCount((c) => Math.max(0, c - 1));
+        } else {
+          await rsvpEvent(event.id, user.uid, {
+            status: "going",
+            guestCount: 0,
+            carsToDisplay: [],
+            userName: user.displayName || "User",
+            userPhoto: user.photoURL || "",
+          });
+          setAttending(true);
+          setAttendeeCount((c) => c + 1);
+        }
       } else {
-        await rsvpEvent(event.id, user.uid, {
-          status: "going",
-          guestCount: 0,
-          carsToDisplay: [],
-          userName: user.displayName || "User",
-          userPhoto: user.photoURL || "",
+        setAttending((prev) => {
+          setAttendeeCount((count) => (prev ? Math.max(0, count - 1) : count + 1));
+          return !prev;
         });
-        setAttending(true);
-        setAttendeeCount((c) => c + 1);
       }
-    } else {
-      setAttending((prev) => {
-        setAttendeeCount((count) => (prev ? Math.max(0, count - 1) : count + 1));
-        return !prev;
-      });
+    } catch {
+      setRsvpError("Could not update your RSVP. Please try again.");
+    } finally {
+      setRsvpSaving(false);
     }
   };
 
@@ -225,11 +235,11 @@ export function EventCard({ event }: EventCardProps) {
 
           <button
             onClick={handleAttend}
-            disabled={isPast || !rsvpResolved}
+            disabled={isPast || !rsvpResolved || rsvpSaving}
             className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-300 ${
               isPast
                 ? "bg-surface-hover text-text-muted cursor-not-allowed"
-                : !rsvpResolved
+                : !rsvpResolved || rsvpSaving
                 ? "bg-surface-hover text-text-muted cursor-wait"
                 : attending
                 ? "bg-success/10 text-success hover:bg-success/15"
@@ -238,7 +248,7 @@ export function EventCard({ event }: EventCardProps) {
           >
             {isPast ? (
               unavailable ? "No longer scheduled" : "Event Ended"
-            ) : !rsvpResolved ? (
+            ) : !rsvpResolved || rsvpSaving ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Checking RSVP...
@@ -255,6 +265,11 @@ export function EventCard({ event }: EventCardProps) {
               </>
             )}
           </button>
+          {rsvpError && (
+            <p role="alert" className="text-[11px] text-danger mt-1">
+              {rsvpError}
+            </p>
+          )}
         </div>
       </article>
   );

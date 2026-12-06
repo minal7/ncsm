@@ -4,7 +4,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useCallback, useState } from "react";
 import Script from "next/script";
-import { Car, Loader2, Sparkles, AlertCircle } from "lucide-react";
+import { AccountPanel } from "@/components/layout/AccountPanel";
+import Link from "next/link";
+import { Loader2, AlertCircle } from "lucide-react";
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 const USE_EMULATOR =
@@ -35,20 +37,31 @@ function GoogleIcon({ className }: { className?: string }) {
 }
 
 export default function SignInPage() {
-  const { user, signIn, signInWithAccessToken, signingIn, isDemoMode, setDemoMode, authError } =
-    useAuth();
+  const {
+    user, signIn, signInWithAccessToken, loading, signingIn, isDemoMode,
+    setDemoMode, authError, isNewUser, isFirebaseConfigured,
+  } = useAuth();
   const router = useRouter();
   const tokenClientRef = useRef<GoogleTokenClient | null>(null);
-  const [gsiLoaded, setGsiLoaded] = useState(false);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const [popupError, setPopupError] = useState<string | null>(null);
+  const busy = loading || signingIn || popupOpen;
+  const authInitializing = loading && !signingIn && !popupOpen;
 
   useEffect(() => {
-    if (user) router.replace("/");
-    else if (isDemoMode) router.replace("/");
-  }, [user, isDemoMode, router]);
+    if (busy) return;
+    if (user) router.replace(isNewUser ? "/onboarding" : "/");
+  }, [busy, user, isNewUser, router]);
 
   const handleTokenResponse = useCallback(
     async (response: GoogleTokenResponse) => {
-      if (response.error) return;
+      setPopupOpen(false);
+      if (response.error) {
+        if (response.error !== "access_denied") {
+          setPopupError("Google sign-in failed. Please try again.");
+        }
+        return;
+      }
       if (response.access_token) {
         const result = await signInWithAccessToken(response.access_token);
         if (result.user) {
@@ -59,42 +72,43 @@ export default function SignInPage() {
     [signInWithAccessToken, router]
   );
 
-  const initializeGSI = useCallback(() => {
-    if (!window.google || !GOOGLE_CLIENT_ID) return false;
-
-    tokenClientRef.current = window.google.accounts.oauth2.initTokenClient({
+  const handleGsiReady = useCallback(() => {
+    const oauth = window.google?.accounts?.oauth2;
+    if (!oauth || !GOOGLE_CLIENT_ID) return;
+    tokenClientRef.current = oauth.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: "openid email profile",
       callback: handleTokenResponse,
+      error_callback: ({ type }) => {
+        setPopupOpen(false);
+        if (type === "popup_failed_to_open") {
+          setPopupError("Allow popups for this site and try again.");
+        } else if (type !== "popup_closed") {
+          setPopupError("Google sign-in failed. Please try again.");
+        }
+      },
     });
-    return true;
   }, [handleTokenResponse]);
 
-  const handleGsiReady = useCallback(() => {
-    if (initializeGSI()) {
-      setGsiLoaded(true);
+  const handleGoogleSignIn = async () => {
+    setPopupError(null);
+    const tokenClient = tokenClientRef.current;
+    if (tokenClient) {
+      try {
+        setPopupOpen(true);
+        tokenClient.requestAccessToken({ prompt: "consent" });
+        return;
+      } catch {
+        setPopupOpen(false);
+      }
     }
-  }, [initializeGSI]);
-
-  useEffect(() => {
-    if (window.google && GOOGLE_CLIENT_ID) {
-      const timeoutId = window.setTimeout(handleGsiReady, 0);
-      return () => window.clearTimeout(timeoutId);
-    }
-  }, [handleGsiReady]);
-
-  const handleGoogleSignIn = () => {
-    tokenClientRef.current?.requestAccessToken({ prompt: "consent" });
-  };
-
-  const handleEmulatorSignIn = async () => {
     const result = await signIn();
     if (result.user) {
       router.replace(result.isNew ? "/onboarding" : "/");
     }
   };
 
-  if (user || isDemoMode) {
+  if (user) {
     return (
       <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
@@ -105,101 +119,68 @@ export default function SignInPage() {
     );
   }
 
+  const googleButtonLabel = USE_EMULATOR ? "Sign in (Auth Emulator)" : "Continue with Google";
+
   return (
     <>
-      {!USE_EMULATOR && (
+      {!USE_EMULATOR && GOOGLE_CLIENT_ID && (
         <Script
           src="https://accounts.google.com/gsi/client"
           strategy="afterInteractive"
-          onLoad={handleGsiReady}
+          onReady={handleGsiReady}
         />
       )}
-      <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
-        <div className="w-full max-w-sm">
-          <div className="text-center animate-slide-up">
-            <div className="w-16 h-16 mx-auto rounded-[18px] bg-gradient-to-br from-primary to-accent flex items-center justify-center mb-8 shadow-elevated">
-              <Car className="w-8 h-8 text-white" />
-            </div>
+      <AccountPanel>
+        <h1 className="display-heading text-[clamp(3.2rem,6.25vw,6.5rem)] text-text-primary">
+          Find your crew.
+        </h1>
+        <p className="mt-3 max-w-md text-base leading-snug text-text-secondary sm:mt-5 lg:text-xl">
+          Join NCSM to share your garage and connect with other drivers.
+        </p>
 
-            <h1 className="text-[28px] font-bold tracking-tight text-text-primary mb-2">
-              Welcome to <span className="gradient-text">NCSM</span>
-            </h1>
-            <p className="text-[14px] text-text-muted mb-10 leading-relaxed max-w-xs mx-auto">
-              The ultimate car enthusiast community. Share your rides, discover
-              events, and connect with fellow gearheads.
-            </p>
-
-            {authError && (
-              <div className="flex items-start gap-2.5 p-3.5 mb-5 bg-danger/8 rounded-xl text-left animate-fade-in">
-                <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                <p className="text-[12px] text-danger">{authError}</p>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              {USE_EMULATOR ? (
-                <button
-                  onClick={handleEmulatorSignIn}
-                  disabled={signingIn}
-                  className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-surface border border-border rounded-xl text-[14px] font-medium text-text-primary hover:bg-surface-hover shadow-subtle hover:shadow-elevated transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  {signingIn ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      Signing in...
-                    </>
-                  ) : (
-                    <>
-                      <GoogleIcon className="w-5 h-5" />
-                      Sign in (Auth Emulator)
-                    </>
-                  )}
-                </button>
-              ) : GOOGLE_CLIENT_ID ? (
-                <button
-                  onClick={handleGoogleSignIn}
-                  disabled={signingIn || !gsiLoaded}
-                  className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-surface border border-border rounded-xl text-[14px] font-medium text-text-primary hover:bg-surface-hover shadow-subtle hover:shadow-elevated transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  {signingIn ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      Signing in...
-                    </>
-                  ) : (
-                    <>
-                      <GoogleIcon className="w-5 h-5" />
-                      Continue with Google
-                    </>
-                  )}
-                </button>
-              ) : (
-                <p className="text-[12px] text-text-muted p-3.5 bg-surface-hover rounded-xl">
-                  Google Sign-In is not configured. Set{" "}
-                  <code className="text-[11px] font-mono">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in your{" "}
-                  <code className="text-[11px] font-mono">.env.local</code> file.
-                </p>
-              )}
-
-              <button
-                onClick={() => setDemoMode(true)}
-                disabled={signingIn}
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary text-white rounded-xl text-[14px] font-medium hover:bg-primary-hover transition-all disabled:opacity-60 hover:scale-[1.01] active:scale-[0.99]"
-              >
-                <Sparkles className="w-4 h-4" />
-                Try Demo Mode
-              </button>
-            </div>
-
-            <p className="text-[11px] text-text-muted mt-8 leading-relaxed">
-              By continuing, you agree to our{" "}
-              <a href="/terms" className="text-text-secondary hover:text-primary transition-colors">Terms of Service</a>{" "}
-              and{" "}
-              <a href="/privacy" className="text-text-secondary hover:text-primary transition-colors">Privacy Policy</a>.
-            </p>
+        {(popupError || authError) && (
+          <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger/10 p-3.5 text-left">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+            <p className="text-sm text-text-primary">{popupError || authError}</p>
           </div>
+        )}
+
+        <div className="mt-6 space-y-3 sm:mt-8">
+          {isFirebaseConfigured ? (
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={busy}
+              aria-busy={busy}
+              className="flex min-h-12 w-full items-center justify-center gap-3 rounded-lg bg-[#f4f2ed] px-4 py-3 text-base font-bold text-[#171513] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-14"
+            >
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <GoogleIcon className="h-5 w-5" />}
+              {authInitializing ? "Checking session…" : busy ? "Signing in…" : googleButtonLabel}
+            </button>
+          ) : (
+            <p className="rounded-lg border border-border bg-surface p-4 text-sm text-text-secondary">
+              Google sign-in is unavailable right now. Please try again later.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setDemoMode(true);
+              router.replace("/");
+            }}
+            disabled={busy}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--engage-accent)] underline underline-offset-4 hover:text-text-primary disabled:opacity-60 sm:text-base"
+          >
+            {isDemoMode ? "Back to demo" : "Explore the demo"}
+          </button>
         </div>
-      </div>
+
+        <p className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-text-muted sm:mt-10 sm:text-sm">
+          <Link href="/terms" className="underline underline-offset-4 hover:text-text-primary">Terms of Service</Link>
+          <Link href="/privacy" className="underline underline-offset-4 hover:text-text-primary">Privacy Policy</Link>
+        </p>
+      </AccountPanel>
     </>
   );
 }

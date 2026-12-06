@@ -3,51 +3,45 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useConversations } from "@/hooks/useMessages";
-import { Home, Car, CalendarDays, MessageCircle, User, MapPin } from "lucide-react";
+import { CalendarDays, Camera, CarFront, House, Mail } from "lucide-react";
 
-const staticNavItems = [
-  { href: "/", label: "Feed", icon: Home },
-  { href: "/garage", label: "Garage", icon: Car },
-  { href: "/spotted", label: "Spotted", icon: MapPin },
+const navItems = [
+  { href: "/", label: "Feed", icon: House },
+  { href: "/garage", label: "Garage", icon: CarFront },
   { href: "/events", label: "Events", icon: CalendarDays },
-  { href: "/messages", label: "Messages", icon: MessageCircle },
-  { href: "/profile", label: "Profile", icon: User },
+  { href: "/spotted", label: "Spotted", icon: Camera },
+  { href: "/messages", label: "Messages", icon: Mail },
 ];
 
 export function MobileNav() {
   const pathname = usePathname();
-  const { conversations, loading: convLoading } = useConversations();
-  const msgUnread = convLoading ? 0 : conversations.reduce((sum, c) => sum + c.unread, 0);
-
-  const navItems = staticNavItems.map((item) => {
-    if (item.href === "/messages") return { ...item, badge: msgUnread };
-    return { ...item, badge: 0 };
-  });
+  const { conversations } = useConversations();
+  const unreadMessages = conversations.reduce((sum, item) => sum + item.unread, 0);
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 surface-glass border-t border-border safe-area-bottom">
-      <div className="flex items-center justify-around h-[52px] px-2">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href;
-          const Icon = item.icon;
-
+    <nav aria-label="Mobile navigation" className="surface-glass safe-area-bottom fixed inset-x-0 bottom-0 z-40 border-t border-border md:hidden">
+      <div className="grid min-h-14 grid-cols-5 px-1">
+        {navItems.map(({ href, label, icon: Icon }) => {
+          const isActive = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+          const badge = href === "/messages" ? unreadMessages : 0;
           return (
             <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 px-4 rounded-xl transition-all relative ${
-                isActive
-                  ? "text-primary"
-                  : "text-text-muted hover:text-text-secondary"
+              key={href}
+              href={href}
+              aria-current={isActive ? "page" : undefined}
+              className={`flex min-w-0 flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
+                isActive ? "text-[var(--engage-accent)]" : "text-text-muted hover:text-text-primary"
               }`}
             >
-              <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.5 : 1.75} />
-              <span className="text-[10px] font-medium">{item.label}</span>
-              {item.badge > 0 && (
-                <span className="absolute top-0 right-1 w-4 h-4 bg-danger text-white rounded-full text-[9px] font-semibold flex items-center justify-center">
-                  {item.badge}
-                </span>
-              )}
+              <span className="relative">
+                <Icon className="size-5" strokeWidth={isActive ? 2.15 : 1.75} aria-hidden="true" />
+                {badge > 0 && (
+                  <span className="absolute -top-1 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-0.5 text-[0.56rem] text-white" aria-label={`${badge} unread`}>
+                    {badge}
+                  </span>
+                )}
+              </span>
+              <span className="text-[0.68rem] leading-tight font-semibold">{label}</span>
             </Link>
           );
         })}

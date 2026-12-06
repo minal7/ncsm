@@ -17,6 +17,7 @@ import {
   deleteCar as deleteCarRemote,
 } from "@/lib/firestore";
 import { mockCars } from "@/lib/mock-data";
+import { DEMO_USER_ID, readDemoCars, readDemoIds, writeDemoCars, writeDemoId } from "@/lib/demo-state";
 import type { Car, User as ProfileUser } from "@/types";
 
 type CarUpdateInput = {
@@ -80,7 +81,7 @@ export function useCars() {
 
     if (useMockData) {
       const timer = setTimeout(() => {
-        setCars(mockCars);
+        setCars([...readDemoCars(), ...mockCars]);
         setLoading(false);
       }, 0);
       return () => clearTimeout(timer);
@@ -137,9 +138,10 @@ export function useCars() {
       mods?: string[];
     }) => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to add a car.");
         const newCar: Car = {
           id: `local_${Date.now()}`,
-          ownerId: "1",
+          ownerId: DEMO_USER_ID,
           ownerName: "You",
           ownerPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           ...data,
@@ -147,6 +149,7 @@ export function useCars() {
           createdAt: new Date(),
         };
         setCars((prev) => [newCar, ...prev]);
+        writeDemoCars([newCar, ...readDemoCars()]);
         return;
       }
       const createdRef = await withTimeout(
@@ -196,25 +199,28 @@ export function useCars() {
         // Flair auto-selection is best effort.
       }
     },
-    [useFirebase, user]
+    [isDemoMode, useFirebase, user]
   );
 
   const likeCar = useCallback(
     async (carId: string): Promise<boolean> => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to like cars.");
         setCars((prev) =>
           prev.map((c) =>
             c.id === carId ? { ...c, likes: c.likes + 1 } : c
           )
         );
-        return true;
+        const nextLiked = !readDemoIds("likedCars").has(carId);
+        writeDemoId("likedCars", carId, nextLiked);
+        return nextLiked;
       }
       return toggleLike("cars", carId, user.uid, {
         userName: user.displayName || "User",
         userPhoto: user.photoURL || "",
       });
     },
-    [useFirebase, user]
+    [isDemoMode, useFirebase, user]
   );
 
   const getCarById = useCallback(
@@ -230,7 +236,9 @@ export function useCars() {
   const removeCar = useCallback(
     async (carId: string) => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in to delete cars.");
         setCars((prev) => prev.filter((c) => c.id !== carId));
+        writeDemoCars(readDemoCars().filter((c) => c.id !== carId));
         return;
       }
       try {
@@ -245,7 +253,7 @@ export function useCars() {
       await deleteCarRemote(carId);
       setCars((prev) => prev.filter((c) => c.id !== carId));
     },
-    [useFirebase, user]
+    [isDemoMode, useFirebase, user]
   );
 
   const updateCar = useCallback(
@@ -255,7 +263,9 @@ export function useCars() {
       const nextCar = applyCarUpdate(currentCar, data);
 
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to edit cars.");
         setCars((prev) => prev.map((c) => (c.id === carId ? applyCarUpdate(c, data) : c)));
+        writeDemoCars(readDemoCars().map((c) => (c.id === carId ? applyCarUpdate(c, data) : c)));
         return;
       }
       await updateCarRemote(carId, {
@@ -299,7 +309,7 @@ export function useCars() {
 
       setCars((prev) => prev.map((c) => (c.id === carId ? applyCarUpdate(c, data) : c)));
     },
-    [useFirebase, user, cars]
+    [isDemoMode, useFirebase, user, cars]
   );
 
   return { cars: enrichedCars, loading, addCar, likeCar, getCarById, removeCar, updateCar };

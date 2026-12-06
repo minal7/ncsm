@@ -61,6 +61,16 @@ const AuthContext = createContext<AuthContextType>({
   refreshUserFromProfile: async () => {},
 });
 
+const DEMO_MODE_KEY = "ncsm:demo-mode";
+
+function storedDemoMode(): boolean {
+  try {
+    return window.localStorage.getItem(DEMO_MODE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function cloneUser(user: User): User {
   return Object.assign(Object.create(Object.getPrototypeOf(user)), user) as User;
 }
@@ -68,6 +78,7 @@ function cloneUser(user: User): User {
 async function syncUserProfile(firebaseUser: User): Promise<boolean> {
   try {
     const existingProfile = await getUser(firebaseUser.uid);
+    if (getCurrentAuthUser()?.uid !== firebaseUser.uid) return false;
     const profileIsNew = !existingProfile;
     const displayName = (existingProfile?.displayName ?? firebaseUser.displayName ?? "").trim() || "User";
     const photoURL = existingProfile?.photoURL ?? firebaseUser.photoURL ?? "";
@@ -93,8 +104,9 @@ async function syncUserProfile(firebaseUser: User): Promise<boolean> {
     }
 
     if (
-      (firebaseUser.displayName || "") !== displayName ||
-      (firebaseUser.photoURL || "") !== photoURL
+      getCurrentAuthUser()?.uid === firebaseUser.uid &&
+      ((firebaseUser.displayName || "") !== displayName ||
+        (firebaseUser.photoURL || "") !== photoURL)
     ) {
       await updateAuthProfile({ displayName, photoURL }).catch(() => {});
     }
@@ -110,32 +122,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(isConfigured);
   const [signingIn, setSigningIn] = useState(false);
-  const [isDemoMode, setDemoMode] = useState(!isConfigured);
+  const [isDemoMode, setDemoState] = useState(false);
   const [isNewUser, setIsNewUser] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const cacheUserRef = useRef<string | null>(null);
+  const profileSyncRef = useRef<{ uid: string; result: Promise<boolean> } | null>(null);
+
+  const setDemoMode = useCallback((enabled: boolean) => {
+    setDemoState(enabled);
+    try {
+      if (enabled) window.localStorage.setItem(DEMO_MODE_KEY, "1");
+      else window.localStorage.removeItem(DEMO_MODE_KEY);
+    } catch {
+      // The current view still works when browser storage is unavailable.
+    }
+  }, []);
+
+  const syncSignedInUser = useCallback(async (firebaseUser: User) => {
+    if (cacheUserRef.current !== firebaseUser.uid) {
+      clearFirestoreClientCache();
+      cacheUserRef.current = firebaseUser.uid;
+    }
+    if (profileSyncRef.current?.uid !== firebaseUser.uid) {
+      profileSyncRef.current = {
+        uid: firebaseUser.uid,
+        result: syncUserProfile(firebaseUser),
+      };
+    }
+    const sync = profileSyncRef.current;
+    const profileIsNew = await sync.result;
+    const latestUser = getCurrentAuthUser();
+    if (profileSyncRef.current !== sync || latestUser?.uid !== firebaseUser.uid) {
+      return { user: null, isNew: false };
+    }
+    setDemoMode(false);
+    setUser(cloneUser(latestUser));
+    return { user: latestUser, isNew: profileIsNew };
+  }, [setDemoMode]);
 
   useEffect(() => {
-    if (!isConfigured) return;
-
     const unsubscribe = onAuthChanged((firebaseUser) => {
-      const nextUid = firebaseUser?.uid || null;
-      if (cacheUserRef.current !== nextUid) {
-        clearFirestoreClientCache();
-        cacheUserRef.current = nextUid;
+      if (!firebaseUser) {
+        if (cacheUserRef.current) clearFirestoreClientCache();
+        cacheUserRef.current = null;
+        profileSyncRef.current = null;
+        setUser(null);
+        setIsNewUser(false);
+        setDemoState(storedDemoMode());
+        setLoading(false);
+        return;
       }
-      setUser(firebaseUser ? cloneUser(firebaseUser) : null);
-      setLoading(false);
-      if (!firebaseUser) return;
-      void syncUserProfile(firebaseUser)
-        .then(() => {
-          const latestUser = getCurrentAuthUser() || firebaseUser;
-          setUser(cloneUser(latestUser));
-        })
-        .catch(() => {});
+      void syncSignedInUser(firebaseUser).then((result) => {
+        if (result.user) {
+          setIsNewUser(result.isNew);
+          setLoading(false);
+        }
+      });
     });
     return () => unsubscribe();
-  }, []);
+  }, [syncSignedInUser]);
 
   const signIn = useCallback(async (): Promise<{ user: User | null; isNew: boolean }> => {
     if (!isConfigured) {
@@ -147,17 +192,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const firebaseUser = await signInWithGoogle();
       if (firebaseUser) {
-        const profileIsNew = await syncUserProfile(firebaseUser);
-        const latestUser = getCurrentAuthUser() || firebaseUser;
-        setUser(cloneUser(latestUser));
-        setIsNewUser(profileIsNew);
-        setSigningIn(false);
-        return { user: latestUser, isNew: profileIsNew };
+        const result = await syncSignedInUser(firebaseUser);
+        setIsNewUser(result.isNew);
+        return result;
       }
-      setSigningIn(false);
       return { user: null, isNew: false };
     } catch (error: unknown) {
-      setSigningIn(false);
       const err = error as { code?: string; message?: string };
       if (
         err.code === "auth/popup-closed-by-user" ||
@@ -174,8 +214,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(err.message || "Sign in failed. Please try again.");
       console.error("Sign in error:", error);
       return { user: null, isNew: false };
+    } finally {
+      setSigningIn(false);
     }
-  }, []);
+  }, [setDemoMode, syncSignedInUser]);
 
   const signInWithToken = useCallback(
     async (idToken: string): Promise<{ user: User | null; isNew: boolean }> => {
@@ -188,24 +230,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const firebaseUser = await signInWithGoogleIdToken(idToken);
         if (firebaseUser) {
-          const profileIsNew = await syncUserProfile(firebaseUser);
-          const latestUser = getCurrentAuthUser() || firebaseUser;
-          setUser(cloneUser(latestUser));
-          setIsNewUser(profileIsNew);
-          setSigningIn(false);
-          return { user: latestUser, isNew: profileIsNew };
+          const result = await syncSignedInUser(firebaseUser);
+          setIsNewUser(result.isNew);
+          return result;
         }
-        setSigningIn(false);
         return { user: null, isNew: false };
       } catch (error: unknown) {
-        setSigningIn(false);
         const err = error as { message?: string };
         setAuthError(err.message || "Sign in failed. Please try again.");
         console.error("Token sign in error:", error);
         return { user: null, isNew: false };
+      } finally {
+        setSigningIn(false);
       }
     },
-    []
+    [setDemoMode, syncSignedInUser]
   );
 
   const signInWithAccessTokenCb = useCallback(
@@ -219,40 +258,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const firebaseUser = await signInWithGoogleAccessToken(accessToken);
         if (firebaseUser) {
-          const profileIsNew = await syncUserProfile(firebaseUser);
-          const latestUser = getCurrentAuthUser() || firebaseUser;
-          setUser(cloneUser(latestUser));
-          setIsNewUser(profileIsNew);
-          setSigningIn(false);
-          return { user: latestUser, isNew: profileIsNew };
+          const result = await syncSignedInUser(firebaseUser);
+          setIsNewUser(result.isNew);
+          return result;
         }
-        setSigningIn(false);
         return { user: null, isNew: false };
       } catch (error: unknown) {
-        setSigningIn(false);
         const err = error as { message?: string };
         setAuthError(err.message || "Sign in failed. Please try again.");
         console.error("Access token sign in error:", error);
         return { user: null, isNew: false };
+      } finally {
+        setSigningIn(false);
       }
     },
-    []
+    [setDemoMode, syncSignedInUser]
   );
 
   const logOut = useCallback(async () => {
     try {
+      if (isConfigured) await signOut();
       clearFirestoreClientCache();
-      await signOut();
+      cacheUserRef.current = null;
+      profileSyncRef.current = null;
       setUser(null);
       setDemoMode(false);
       setIsNewUser(false);
       setAuthError(null);
     } catch (error) {
       console.error("Sign out error:", error);
-    } finally {
-      clearFirestoreClientCache();
+      throw error;
     }
-  }, []);
+  }, [setDemoMode]);
 
   const refreshUserFromProfile = useCallback(
     async (data: { displayName?: string; photoURL?: string }) => {

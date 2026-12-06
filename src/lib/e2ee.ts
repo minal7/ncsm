@@ -1,4 +1,9 @@
-import type { E2EEPrivateKeyBackup, E2EEPasskeyBackup } from "@/types";
+import type {
+  E2EEPrivateKeyBackup,
+  E2EEPasskeyBackup,
+  MessagePinBackup,
+  MessagePinUnlockResult,
+} from "@/types";
 
 function ensureBrowserCrypto() {
   if (typeof window === "undefined" || !window.crypto?.subtle) {
@@ -24,6 +29,36 @@ function base64ToBytes(value: string): Uint8Array {
   return bytes;
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToBytes(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new Error("Invalid server share.");
+  }
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return base64ToBytes(padded);
+}
+
+function normalizeServerShare(value: string | Uint8Array): Uint8Array {
+  const bytes = typeof value === "string" ? base64UrlToBytes(value) : new Uint8Array(value);
+  if (bytes.byteLength !== MESSAGE_PIN_SERVER_SHARE_BYTES) {
+    throw new Error("Invalid server share.");
+  }
+  return bytes;
+}
+
+/** Encode the opaque server escrow share for the authenticated DB API. */
+export function encodeMessagePinServerShare(value: Uint8Array): string {
+  return bytesToBase64Url(normalizeServerShare(value));
+}
+
+/** Decode and validate a server escrow share returned by the authenticated DB API. */
+export function decodeMessagePinServerShare(value: string): Uint8Array {
+  return normalizeServerShare(value);
+}
+
 function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(
     bytes.byteOffset,
@@ -41,6 +76,10 @@ const BACKUP_PBKDF2_ITERATIONS = 310_000;
 const BACKUP_MIN_PASSPHRASE_LENGTH = 8;
 const BACKUP_MIN_ITERATIONS = 310_000;
 const BACKUP_MAX_ITERATIONS = 1_000_000;
+const MESSAGE_PIN_BACKUP_VERSION = 1;
+const MESSAGE_PIN_SERVER_SHARE_BYTES = 32;
+const MESSAGE_PIN_KEY_HISTORY = MAX_LOCAL_KEY_HISTORY + 1;
+const MESSAGE_PIN_PROTOCOL_INFO = "NCSM message PIN escrow v1";
 
 type StoredE2EEKey = {
   publicKey: string;
@@ -56,6 +95,44 @@ type BackupCipherPayload = {
 type EnsureLocalE2EEOptions = {
   allowGenerate?: boolean;
 };
+
+type PrivateKeyPayload = {
+  privateJwk: JsonWebKey;
+  publicKey: string;
+};
+
+type InMemoryE2EEKeyMaterial = {
+  current: PrivateKeyPayload;
+  keyRing: StoredE2EEKey[];
+};
+
+type MessagePinCipherPayload = {
+  version: 1;
+  current: PrivateKeyPayload;
+  historical: StoredE2EEKey[];
+};
+
+export type MessagePinPasskey = {
+  credentialId: string;
+  prfSalt: string;
+  secret: Uint8Array;
+};
+
+export type MessagePinBundle = {
+  publicKey: string;
+  backup: MessagePinBackup;
+  /** URL-safe base64 encoded 32-byte server escrow share. */
+  serverShare: string;
+};
+
+export type E2EERestoreOptions = {
+  /** Reject a stale/rotated backup before writing any local key material. */
+  expectedPublicKey?: string;
+  /** Abort the commit when the owning UI session has ended. */
+  canCommit?: () => boolean;
+};
+
+const inMemoryE2EEKeyMaterial = new Map<string, InMemoryE2EEKeyMaterial>();
 
 function readKeyRing(uid: string): StoredE2EEKey[] {
   if (typeof window === "undefined") return [];
@@ -100,7 +177,73 @@ function writeKeyRing(uid: string, entries: StoredE2EEKey[]): void {
   );
 }
 
+function memoryKeyRingEntries(
+  current: PrivateKeyPayload,
+  entries: StoredE2EEKey[] = []
+): StoredE2EEKey[] {
+  const seen = new Set<string>();
+  const result: StoredE2EEKey[] = [];
+  for (const entry of [
+    { publicKey: current.publicKey, privateJwk: current.privateJwk, createdAt: Date.now() },
+    ...entries,
+  ]) {
+    if (seen.has(entry.publicKey)) continue;
+    seen.add(entry.publicKey);
+    result.push(entry);
+    if (result.length >= MESSAGE_PIN_KEY_HISTORY) break;
+  }
+  return result;
+}
+
+function installInMemoryKeyMaterial(
+  uid: string,
+  current: PrivateKeyPayload,
+  entries: StoredE2EEKey[] = []
+): void {
+  inMemoryE2EEKeyMaterial.set(uid, {
+    current,
+    keyRing: memoryKeyRingEntries(current, entries),
+  });
+}
+
+function removePlaintextLocalKeyMaterial(uid: string): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(privateKeyStorageKey(uid));
+  window.localStorage.removeItem(publicKeyStorageKey(uid));
+  window.localStorage.removeItem(keyRingStorageKey(uid));
+}
+
+/**
+ * Drop the in-memory PIN keyring. This does not touch legacy localStorage
+ * material; callers should use it when ending a PIN-unlocked session.
+ */
+export function clearInMemoryE2EEKeyring(uid: string): void {
+  inMemoryE2EEKeyMaterial.delete(uid);
+}
+
+/** Alias used by the message-encryption hook. */
+export function clearMessagePinKeys(uid: string): void {
+  clearInMemoryE2EEKeyring(uid);
+}
+
+export function hasMessagePinKeys(uid: string): boolean {
+  return Boolean(inMemoryE2EEKeyMaterial.get(uid)?.current);
+}
+
+function readEffectiveKeyRing(uid: string): StoredE2EEKey[] {
+  return inMemoryE2EEKeyMaterial.get(uid)?.keyRing || readKeyRing(uid);
+}
+
 function upsertKeyRingEntry(uid: string, publicKey: string, privateJwk: JsonWebKey): void {
+  const memory = inMemoryE2EEKeyMaterial.get(uid);
+  if (memory) {
+    const current = memory.current.publicKey === publicKey
+      ? memory.current
+      : { privateJwk, publicKey };
+    memory.current = current;
+    memory.keyRing = memoryKeyRingEntries(current, memory.keyRing);
+    return;
+  }
   // Re-read immediately before write to minimize the race window across tabs.
   // localStorage is synchronous and same-origin, so this read-then-write is atomic
   // within a single tab. Cross-tab races are handled by the storage event listener
@@ -265,6 +408,7 @@ async function deriveBackupAesKey(
 
 export function hasLocalE2EEKeyPair(uid: string): boolean {
   if (typeof window === "undefined") return false;
+  if (inMemoryE2EEKeyMaterial.has(uid)) return true;
   const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
   const publicRaw = window.localStorage.getItem(publicKeyStorageKey(uid));
   return Boolean(privateRaw && publicRaw);
@@ -276,6 +420,8 @@ export async function ensureLocalE2EEKeyPair(
 ): Promise<{ publicKey: string } | null> {
   ensureBrowserCrypto();
   const allowGenerate = options.allowGenerate !== false;
+  const memory = inMemoryE2EEKeyMaterial.get(uid);
+  if (memory) return { publicKey: memory.current.publicKey };
   const existingPrivate = window.localStorage.getItem(privateKeyStorageKey(uid));
   const existingPublic = window.localStorage.getItem(publicKeyStorageKey(uid));
   if (existingPrivate && existingPublic) {
@@ -377,7 +523,8 @@ export async function createEncryptedPrivateKeyBackup(
 export async function restoreLocalE2EEKeyPairFromBackup(
   uid: string,
   backup: E2EEPrivateKeyBackup,
-  passphrase: string
+  passphrase: string,
+  options: E2EERestoreOptions = {}
 ): Promise<{ publicKey: string }> {
   const crypto = ensureBrowserCrypto();
   const normalizedPassphrase = validatePassphrase(passphrase);
@@ -414,6 +561,12 @@ export async function restoreLocalE2EEKeyPairFromBackup(
   }
 
   await importPrivateJwk(backupPayload.privateJwk);
+  if (options.expectedPublicKey && backupPayload.publicKey !== options.expectedPublicKey) {
+    throw new Error("This backup uses a different key. Move your messages from the device that has your current key.");
+  }
+  if (options.canCommit && !options.canCommit()) {
+    throw new Error("Encryption session ended.");
+  }
   window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(backupPayload.privateJwk));
   window.localStorage.setItem(publicKeyStorageKey(uid), backupPayload.publicKey);
   upsertKeyRingEntry(uid, backupPayload.publicKey, backupPayload.privateJwk);
@@ -435,11 +588,6 @@ const RECOVERY_CODE_GROUPS = 4;
 const RECOVERY_CODE_GROUP_LEN = 5;
 const PASSKEY_BACKUP_VERSION = 1;
 const PASSKEY_BACKUP_ALGORITHM = "AES-GCM";
-
-type PrivateKeyPayload = {
-  privateJwk: JsonWebKey;
-  publicKey: string;
-};
 
 /** Human-savable, high-entropy recovery code (~100 bits). Groups for legibility. */
 export function generateRecoveryCode(): string {
@@ -464,6 +612,8 @@ export function normalizeRecoveryCode(value: string): string {
 
 async function readLocalPayload(uid: string): Promise<PrivateKeyPayload | null> {
   if (typeof window === "undefined") return null;
+  const memory = inMemoryE2EEKeyMaterial.get(uid);
+  if (memory) return memory.current;
   const privateRaw = window.localStorage.getItem(privateKeyStorageKey(uid));
   const publicRaw = window.localStorage.getItem(publicKeyStorageKey(uid));
   if (!privateRaw || !publicRaw) return null;
@@ -476,6 +626,10 @@ async function readLocalPayload(uid: string): Promise<PrivateKeyPayload | null> 
 
 function writeLocalPayload(uid: string, payload: PrivateKeyPayload): void {
   if (typeof window === "undefined") return;
+  if (inMemoryE2EEKeyMaterial.has(uid)) {
+    installInMemoryKeyMaterial(uid, payload, inMemoryE2EEKeyMaterial.get(uid)?.keyRing);
+    return;
+  }
   window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(payload.privateJwk));
   window.localStorage.setItem(publicKeyStorageKey(uid), payload.publicKey);
   upsertKeyRingEntry(uid, payload.publicKey, payload.privateJwk);
@@ -532,7 +686,8 @@ export async function wrapLocalKeyWithSecret(
 export async function restoreLocalKeyWithSecret(
   uid: string,
   backup: E2EEPasskeyBackup,
-  secret: Uint8Array
+  secret: Uint8Array,
+  options: E2EERestoreOptions = {}
 ): Promise<{ publicKey: string }> {
   const crypto = ensureBrowserCrypto();
   if (backup.algorithm !== PASSKEY_BACKUP_ALGORITHM || backup.version !== PASSKEY_BACKUP_VERSION) {
@@ -562,27 +717,289 @@ export async function restoreLocalKeyWithSecret(
     throw new Error("Passkey backup payload is invalid.");
   }
   await importPrivateJwk(payload.privateJwk);
+  if (options.expectedPublicKey && payload.publicKey !== options.expectedPublicKey) {
+    throw new Error("This backup uses a different key. Move your messages from the device that has your current key.");
+  }
+  if (options.canCommit && !options.canCommit()) {
+    throw new Error("Encryption session ended.");
+  }
   writeLocalPayload(uid, payload);
   return { publicKey: payload.publicKey };
+}
+
+function validateMessagePinBackup(backup: MessagePinBackup): MessagePinBackup {
+  if (
+    !backup ||
+    backup.version !== MESSAGE_PIN_BACKUP_VERSION ||
+    typeof backup.credentialId !== "string" ||
+    !backup.credentialId ||
+    typeof backup.prfSalt !== "string" ||
+    !backup.prfSalt ||
+    typeof backup.iv !== "string" ||
+    typeof backup.ciphertext !== "string" ||
+    !backup.ciphertext
+  ) {
+    throw new Error("Unsupported message PIN backup format.");
+  }
+
+  let iv: Uint8Array;
+  try {
+    iv = base64ToBytes(backup.iv);
+    base64ToBytes(backup.ciphertext);
+  } catch {
+    throw new Error("Message PIN backup is corrupted.");
+  }
+  if (iv.byteLength !== 12) throw new Error("Message PIN backup is corrupted.");
+  return backup;
+}
+
+function messagePinAdditionalData(backup: MessagePinBackup): ArrayBuffer {
+  return bytesToArrayBuffer(
+    new TextEncoder().encode(
+      `${MESSAGE_PIN_PROTOCOL_INFO}|${backup.version}|${backup.credentialId}|${backup.prfSalt}`
+    )
+  );
+}
+
+async function deriveMessagePinAesKey(
+  prfSecret: Uint8Array,
+  serverShare: Uint8Array
+): Promise<CryptoKey> {
+  const crypto = ensureBrowserCrypto();
+  if (prfSecret.byteLength < 16) throw new Error("Invalid passkey secret.");
+  const hkdfKey = await crypto.subtle.importKey(
+    "raw",
+    bytesToArrayBuffer(prfSecret),
+    "HKDF",
+    false,
+    ["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: bytesToArrayBuffer(serverShare),
+      info: bytesToArrayBuffer(new TextEncoder().encode(MESSAGE_PIN_PROTOCOL_INFO)),
+    },
+    hkdfKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+function parseMessagePinKeyEntry(value: unknown): StoredE2EEKey | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.publicKey !== "string" || !value.publicKey.trim()) return null;
+  if (!isRecord(value.privateJwk)) return null;
+  return {
+    publicKey: value.publicKey,
+    privateJwk: value.privateJwk as JsonWebKey,
+    createdAt:
+      typeof value.createdAt === "number" && Number.isFinite(value.createdAt)
+        ? value.createdAt
+        : Date.now(),
+  };
+}
+
+function parseMessagePinCipherPayload(value: unknown): MessagePinCipherPayload | null {
+  if (!isRecord(value) || value.version !== MESSAGE_PIN_BACKUP_VERSION) return null;
+  const current = parseBackupCipherPayload(value.current);
+  if (!current || !Array.isArray(value.historical)) return null;
+  const historical = value.historical
+    .map(parseMessagePinKeyEntry)
+    .filter((entry): entry is StoredE2EEKey => Boolean(entry));
+  if (
+    historical.length !== value.historical.length ||
+    historical.length > MAX_LOCAL_KEY_HISTORY
+  ) return null;
+  return {
+    version: MESSAGE_PIN_BACKUP_VERSION,
+    current,
+    historical: memoryKeyRingEntries(current, historical).slice(1),
+  };
+}
+
+async function generateEphemeralKeyPayload(): Promise<PrivateKeyPayload> {
+  const crypto = ensureBrowserCrypto();
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"]
+  );
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return { privateJwk, publicKey: bytesToBase64(publicRaw) };
+}
+
+async function readMessagePinKeyMaterial(
+  uid: string,
+  publicKeyHint?: string
+): Promise<{ current: PrivateKeyPayload; historical: StoredE2EEKey[] }> {
+  const memory = inMemoryE2EEKeyMaterial.get(uid);
+  if (memory) {
+    if (publicKeyHint && memory.current.publicKey !== publicKeyHint) {
+      throw new Error("This account's current encryption key is unavailable.");
+    }
+    return {
+      current: memory.current,
+      historical: memory.keyRing.filter((entry) => entry.publicKey !== memory.current.publicKey).slice(0, MAX_LOCAL_KEY_HISTORY),
+    };
+  }
+
+  let current = await readLocalPayload(uid);
+  if (!current) {
+    // A key-ring-only legacy account is recoverable without generating a new
+    // identity; ensureLocalE2EEKeyPair may hydrate that existing key locally.
+    await ensureLocalE2EEKeyPair(uid, { allowGenerate: false });
+    current = await readLocalPayload(uid);
+  }
+  if (!current) {
+    if (publicKeyHint) {
+      throw new Error("This account's current encryption key is unavailable.");
+    }
+    current = await generateEphemeralKeyPayload();
+    return { current, historical: [] };
+  }
+  if (publicKeyHint && current.publicKey !== publicKeyHint) {
+    throw new Error("This account's current encryption key is unavailable.");
+  }
+  await importPrivateJwk(current.privateJwk);
+  return {
+    current,
+    historical: readKeyRing(uid)
+      .filter((entry) => entry.publicKey !== current.publicKey)
+      .slice(0, MAX_LOCAL_KEY_HISTORY),
+  };
+}
+
+/**
+ * Prepare a PIN escrow backup without mutating localStorage. Fresh accounts
+ * receive an ephemeral key pair here; it becomes active only when
+ * restoreMessagePinBackup is called after the server enrollment succeeds.
+ */
+export async function prepareMessagePinBackup(
+  uid: string,
+  passkey: MessagePinPasskey,
+  publicKeyHint?: string
+): Promise<MessagePinBundle> {
+  const crypto = ensureBrowserCrypto();
+  const material = await readMessagePinKeyMaterial(uid, publicKeyHint);
+  const serverShareBytes = crypto.getRandomValues(new Uint8Array(MESSAGE_PIN_SERVER_SHARE_BYTES));
+  const serverShare = encodeMessagePinServerShare(serverShareBytes);
+  const backup: MessagePinBackup = {
+    version: MESSAGE_PIN_BACKUP_VERSION,
+    credentialId: passkey.credentialId,
+    prfSalt: passkey.prfSalt,
+    iv: "",
+    ciphertext: "",
+  };
+  const payload: MessagePinCipherPayload = {
+    version: MESSAGE_PIN_BACKUP_VERSION,
+    current: material.current,
+    historical: material.historical,
+  };
+  const key = await deriveMessagePinAesKey(passkey.secret, serverShareBytes);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv: bytesToArrayBuffer(iv),
+        additionalData: messagePinAdditionalData(backup),
+      },
+      key,
+      bytesToArrayBuffer(new TextEncoder().encode(JSON.stringify(payload)))
+    )
+  );
+  return {
+    publicKey: material.current.publicKey,
+    serverShare,
+    backup: {
+      ...backup,
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(ciphertext),
+    },
+  };
+}
+
+/**
+ * Decrypt and activate a PIN bundle after server enrollment or a successful
+ * PIN unlock. The resulting current key and historical ring live only in
+ * memory; legacy plaintext localStorage is removed after all keys validate.
+ */
+export async function restoreMessagePinBackup(
+  uid: string,
+  bundle: MessagePinBundle | Extract<MessagePinUnlockResult, { status: "unlocked" }>,
+  prfSecret: Uint8Array,
+  canCommit?: () => boolean
+): Promise<{ publicKey: string } | null> {
+  const crypto = ensureBrowserCrypto();
+  const backup = validateMessagePinBackup(bundle.backup);
+  const serverShare = normalizeServerShare(bundle.serverShare);
+  const key = await deriveMessagePinAesKey(prfSecret, serverShare);
+  let decrypted: Uint8Array;
+  try {
+    decrypted = new Uint8Array(
+      await crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: bytesToArrayBuffer(base64ToBytes(backup.iv)),
+          additionalData: messagePinAdditionalData(backup),
+        },
+        key,
+        bytesToArrayBuffer(base64ToBytes(backup.ciphertext))
+      )
+    );
+  } catch {
+    throw new Error("Could not unlock message keys.");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(decrypted)) as unknown;
+  } catch {
+    throw new Error("Message PIN backup is corrupted.");
+  }
+  const payload = parseMessagePinCipherPayload(parsed);
+  if (!payload || payload.current.publicKey !== bundle.publicKey) {
+    throw new Error("Message PIN backup is invalid.");
+  }
+
+  // Validate every historical key before changing either memory or storage.
+  await importPrivateJwk(payload.current.privateJwk);
+  for (const entry of payload.historical) await importPrivateJwk(entry.privateJwk);
+  if (canCommit && !canCommit()) return null;
+
+  installInMemoryKeyMaterial(uid, payload.current, payload.historical);
+  if (canCommit && !canCommit()) {
+    clearInMemoryE2EEKeyring(uid);
+    return null;
+  }
+  removePlaintextLocalKeyMaterial(uid);
+  return { publicKey: payload.current.publicKey };
 }
 
 async function getLocalPrivateKey(uid: string, ownPublicKeyHint?: string): Promise<CryptoKey> {
   await ensureLocalE2EEKeyPair(uid, { allowGenerate: false });
 
   if (ownPublicKeyHint) {
-    const keyRing = readKeyRing(uid);
+    const keyRing = readEffectiveKeyRing(uid);
     const matching = keyRing.find((entry) => entry.publicKey === ownPublicKeyHint);
     if (matching) {
       return importPrivateJwk(matching.privateJwk);
     }
   }
 
+  const memory = inMemoryE2EEKeyMaterial.get(uid);
+  if (memory) return importPrivateJwk(memory.current.privateJwk);
+
   const raw = window.localStorage.getItem(privateKeyStorageKey(uid));
   if (raw) {
     return importPrivateJwk(JSON.parse(raw) as JsonWebKey);
   }
 
-  const keyRing = readKeyRing(uid);
+  const keyRing = readEffectiveKeyRing(uid);
   if (keyRing.length > 0) {
     const latest = keyRing[0];
     window.localStorage.setItem(privateKeyStorageKey(uid), JSON.stringify(latest.privateJwk));

@@ -14,6 +14,9 @@ import type {
   User,
   E2EEPrivateKeyBackup,
   E2EEPasskeyBackup,
+  MessagePinBackup,
+  MessagePinStatus,
+  MessagePinUnlockResult,
   InteractionUser,
   EventAttendee,
 } from "@/types";
@@ -73,6 +76,7 @@ type SharedPoller<T> = {
   subscribers: Set<PollingSubscriber<T>>;
   timer: ReturnType<typeof setTimeout> | null;
   inFlight: boolean;
+  needsRefresh: boolean;
   stopped: boolean;
   hasLastData: boolean;
   lastData?: T;
@@ -136,24 +140,6 @@ function invalidateScopedCacheEntries(prefixes: string[]): void {
   if (prefixes.length === 0) return;
   const scopePrefix = `${getCacheScope()}::`;
 
-  for (const [key, poller] of sharedPollers.entries()) {
-    if (!key.startsWith(scopePrefix)) continue;
-    if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
-    if (poller.subscribers.size > 0) {
-      poller.hasLastData = false;
-      poller.lastData = undefined;
-      if (poller.timer) {
-        clearTimeout(poller.timer);
-        poller.timer = null;
-      }
-      if (!poller.inFlight) {
-        poller.run();
-      }
-      continue;
-    }
-    stopSharedPoller(key, poller);
-  }
-
   for (const key of readResultCache.keys()) {
     if (!key.startsWith(scopePrefix)) continue;
     if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
@@ -164,6 +150,26 @@ function invalidateScopedCacheEntries(prefixes: string[]): void {
     if (!key.startsWith(scopePrefix)) continue;
     if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
     readInFlightCache.delete(key);
+  }
+
+  for (const [key, poller] of sharedPollers.entries()) {
+    if (!key.startsWith(scopePrefix)) continue;
+    if (!matchesCachePrefixes(stripCacheScopePrefix(key), prefixes)) continue;
+    if (poller.subscribers.size > 0) {
+      poller.hasLastData = false;
+      poller.lastData = undefined;
+      if (poller.timer) {
+        clearTimeout(poller.timer);
+        poller.timer = null;
+      }
+      if (poller.inFlight) {
+        poller.needsRefresh = true;
+      } else {
+        poller.run();
+      }
+      continue;
+    }
+    stopSharedPoller(key, poller);
   }
 }
 
@@ -306,6 +312,8 @@ function mapEvent(value: Record<string, unknown>): CarEvent {
 }
 
 function mapUser(value: Record<string, unknown>): User {
+  const notifications = value.notificationSettings as User["notificationSettings"];
+  const privacy = value.privacySettings as User["privacySettings"];
   return {
     uid: String(value.uid || ""),
     displayName: String(value.displayName || ""),
@@ -322,6 +330,8 @@ function mapUser(value: Record<string, unknown>): User {
     e2eePublicKey: typeof value.e2eePublicKey === "string" ? value.e2eePublicKey : undefined,
     e2eePrivateKeyBackup: mapPrivateKeyBackup(value.e2eePrivateKeyBackup),
     e2eePasskeyBackup: mapPasskeyBackup(value.e2eePasskeyBackup),
+    notificationSettings: notifications,
+    privacySettings: privacy,
   };
 }
 
@@ -619,6 +629,7 @@ function createPollingSubscription<T>(params: PollingParams<T>): Unsubscribe {
         subscribers: new Set<PollingSubscriber<T>>(),
         timer: null,
         inFlight: false,
+        needsRefresh: false,
         stopped: false,
         hasLastData: false,
         lastData: undefined,
@@ -628,21 +639,29 @@ function createPollingSubscription<T>(params: PollingParams<T>): Unsubscribe {
       const run = async () => {
         if (created.stopped || created.inFlight) return;
         created.inFlight = true;
+        created.needsRefresh = false;
         try {
           const data = await created.loader();
+          if (created.stopped || created.needsRefresh) return;
           created.lastData = data;
           created.hasLastData = true;
           for (const subscriber of created.subscribers) {
             subscriber.onData(data);
           }
         } catch (error) {
-          for (const subscriber of created.subscribers) {
-            subscriber.onError?.(error);
+          if (!created.stopped && !created.needsRefresh) {
+            for (const subscriber of created.subscribers) {
+              subscriber.onError?.(error);
+            }
           }
         } finally {
           created.inFlight = false;
-          if (!created.stopped && created.strategy === "poll") {
-            created.timer = setTimeout(created.run, getPollingDelay(created.intervalMs));
+          if (!created.stopped) {
+            if (created.needsRefresh) {
+              created.run();
+            } else if (created.strategy === "poll") {
+              created.timer = setTimeout(created.run, getPollingDelay(created.intervalMs));
+            }
           }
         }
       };
@@ -769,6 +788,10 @@ export async function getPost(postId: string): Promise<Post | null> {
   return result.post ? mapPost(result.post) : null;
 }
 
+export async function reportPost(postId: string): Promise<void> {
+  await callDb("reportPost", { postId });
+}
+
 export async function createPost(post: {
   authorId: string;
   authorName: string;
@@ -801,10 +824,10 @@ export async function toggleLike(
     "read:checkLiked:",
   ];
   if (collectionName === "posts") {
-    prefixes.push("posts:list:", "read:getUserLikedPostIds:");
+    prefixes.push("posts:list:", "read:getPost:", "read:getUserLikedPostIds:");
   }
   if (collectionName === "cars") {
-    prefixes.push("cars:list");
+    prefixes.push("cars:list", "read:getCar:");
   }
   const postCommentsMatch = collectionName.match(/^posts\/([^/]+)\/comments$/);
   if (postCommentsMatch && postCommentsMatch[1]) {
@@ -915,6 +938,7 @@ export async function addComment(
     `comments:list:${postId}`,
     `comments:count:${postId}`,
     "posts:list:",
+    "read:getPost:",
   ]);
 }
 
@@ -1012,7 +1036,7 @@ export async function getCar(carId: string): Promise<Car | null> {
 
 export async function deleteCar(carId: string): Promise<void> {
   await callDb<{ ok: true }>("deleteCar", { carId });
-  invalidateCurrentUserCaches(["cars:list", "users:list", "read:getUser:"]);
+  invalidateCurrentUserCaches(["cars:list", "read:getCar:", "users:list", "read:getUser:"]);
 }
 
 // ─── EVENTS ──────────────────────────────────────────────
@@ -1119,7 +1143,8 @@ export function subscribeEventAttendees(
 // ─── USERS ───────────────────────────────────────────────
 
 export async function getUser(uid: string): Promise<User | null> {
-  const result = await callDbReadCached<{ user: Record<string, unknown> | null }>("getUser", { uid });
+  const readUser = uid === auth?.currentUser?.uid ? callDbReadCached : callDb;
+  const result = await readUser<{ user: Record<string, unknown> | null }>("getUser", { uid });
   return result.user ? mapUser(result.user) : null;
 }
 
@@ -1310,7 +1335,6 @@ export async function sendMessage(
     };
     attachmentUrl?: string;
     attachmentType?: "image";
-    previewText?: string;
   }
 ) {
   await callDb<{ id: string }>("sendMessage", {
@@ -1319,6 +1343,25 @@ export async function sendMessage(
     payload: payload as Record<string, unknown>,
   });
   invalidateCurrentUserCaches([`messages:list:${conversationId}`, "messages:conversations:"]);
+}
+
+export function getMessagePinStatus() {
+  return callDb<MessagePinStatus>("getMessagePinStatus");
+}
+
+export async function enrollMessagePin(payload: {
+  pin: string;
+  publicKey: string;
+  backup: MessagePinBackup;
+  serverShare: string;
+}) {
+  const result = await callDb<MessagePinStatus>("enrollMessagePin", payload);
+  invalidateCurrentUserCaches(["users:"]);
+  return result;
+}
+
+export function unlockMessagePin(pin: string) {
+  return callDb<MessagePinUnlockResult>("unlockMessagePin", { pin });
 }
 
 export async function markConversationRead(conversationId: string, userId: string) {
@@ -1513,7 +1556,7 @@ export async function createNotification(notif: {
   message: string;
   targetUrl: string;
 }) {
-  await callDb<{ id: string }>("createNotification", { notif: notif as Record<string, unknown> });
+  await callDb<{ id: string | null }>("createNotification", { notif: notif as Record<string, unknown> });
   invalidateCurrentUserCaches(["notifications:list:"]);
 }
 
@@ -1656,6 +1699,7 @@ export async function deletePost(postId: string): Promise<void> {
   await callDb<{ ok: true }>("deletePost", { postId });
   invalidateCurrentUserCaches([
     "posts:list:",
+    "read:getPost:",
     "read:getUserLikedPostIds:",
     "bookmarks:list:",
   ]);

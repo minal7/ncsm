@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
-import { subscribeFollowCounts, subscribeUsers } from "@/lib/firestore";
+import { subscribeUsers } from "@/lib/firestore";
 import { mockUsers } from "@/lib/mock-data";
 import { useCars } from "@/hooks/useCars";
 import { usePosts } from "@/hooks/usePosts";
@@ -19,49 +19,21 @@ type SearchTab = "all" | "cars" | "people" | "posts" | "events";
 
 export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) {
   const { user, isDemoMode } = useAuth();
-  const useFirebase = isConfigured && !isDemoMode && !!user;
+  const userId = isConfigured && !isDemoMode ? user?.uid : undefined;
   const [query, setQuery] = useState(initialQuery);
   const [activeTab, setActiveTab] = useState<SearchTab>("all");
-  const [allUsers, setAllUsers] = useState<User[]>([]);
-  const [followCountsByUser, setFollowCountsByUser] = useState<Record<string, { followers: number; following: number }>>({});
-  const [usersLoading, setUsersLoading] = useState(useFirebase);
-  const [followCountsLoading, setFollowCountsLoading] = useState(useFirebase);
+  const [userResults, setUserResults] = useState<{ uid: string; users: User[] } | null>(null);
   const { cars: allCars, loading: carsLoading } = useCars();
   const { posts: allPosts, loading: postsLoading, likedPostIds, bookmarkedPostIds } = usePosts();
   const { events: allEvents, loading: eventsLoading } = useEvents();
 
   useEffect(() => {
-    if (!useFirebase) {
-      queueMicrotask(() => {
-        setAllUsers([]);
-        setFollowCountsByUser({});
-        setUsersLoading(false);
-        setFollowCountsLoading(false);
-      });
-      return;
-    }
+    if (!userId) return;
+    return subscribeUsers((users) => setUserResults({ uid: userId, users }));
+  }, [userId]);
 
-    const loadingTimeoutId = setTimeout(() => {
-      setUsersLoading(true);
-      setFollowCountsLoading(true);
-    }, 0);
-
-    const unsubUsers = subscribeUsers((users) => {
-      setAllUsers(users);
-      setUsersLoading(false);
-    });
-    const unsubFollowCounts = subscribeFollowCounts((counts) => {
-      setFollowCountsByUser(counts);
-      setFollowCountsLoading(false);
-    });
-    return () => {
-      clearTimeout(loadingTimeoutId);
-      unsubUsers();
-      unsubFollowCounts();
-    };
-  }, [useFirebase]);
-
-  const searchableUsers = useFirebase ? allUsers : mockUsers;
+  const loadedUsers = userResults?.uid === userId ? userResults?.users : undefined;
+  const searchableUsers = userId ? loadedUsers : mockUsers;
   const carCountsByUser = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const car of allCars) {
@@ -74,7 +46,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
     const q = query.toLowerCase().trim();
     if (!q) return { users: [], cars: [], posts: [], events: [] };
 
-    const users = searchableUsers.filter(
+    const users = (searchableUsers ?? []).filter(
       (u) => u.displayName.toLowerCase().includes(q) || u.bio?.toLowerCase().includes(q) || u.location?.toLowerCase().includes(q)
     );
     const cars = allCars.filter(
@@ -95,7 +67,7 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
     carsLoading ||
     postsLoading ||
     eventsLoading ||
-    (useFirebase && (usersLoading || followCountsLoading));
+    Boolean(userId && !loadedUsers);
 
   const tabs: { value: SearchTab; label: string; icon: typeof Search; count: number }[] = [
     { value: "all", label: "All", icon: Search, count: totalResults },
@@ -146,8 +118,8 @@ export function SearchContent({ initialQuery = "" }: { initialQuery?: string }) 
               {activeTab === "all" && <h2 className="text-[13px] font-semibold text-text-primary mb-3 uppercase tracking-wider">People</h2>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {results.users.map((u) => {
-                  const carsCount = useFirebase ? (carCountsByUser[u.uid] || 0) : u.carsCount;
-                  const followersCount = useFirebase ? (followCountsByUser[u.uid]?.followers || 0) : u.followersCount;
+                  const carsCount = userId ? (carCountsByUser[u.uid] || 0) : u.carsCount;
+                  const followersCount = u.followersCount || 0;
                   return (
                     <Link key={u.uid} href={`/user/${u.uid}`} className="flex items-center gap-3 p-4 bg-surface shadow-subtle rounded-xl hover:bg-surface-hover transition-colors">
                       <img src={u.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=User"} alt={u.displayName} className="w-12 h-12 rounded-full object-cover" />

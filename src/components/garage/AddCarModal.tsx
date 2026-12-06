@@ -53,6 +53,21 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
     };
   }, []);
 
+  useEffect(() => {
+    if (isOpen) return;
+    imagePreviewsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    setStep(1);
+    setFormData({
+      make: "", model: "", year: "", color: "", description: "",
+      engine: "", horsepower: "", transmission: "", drivetrain: "", mileage: "",
+      mods: [], images: [],
+    });
+    setNewMod("");
+    setImageFiles([]);
+    setImagePreviews([]);
+    setSubmitError("");
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const update = (field: keyof NewCarData, value: string) =>
@@ -121,6 +136,7 @@ export function AddCarModal({ isOpen, onClose, onAdd }: AddCarModalProps) {
         );
       }
       await onAdd({ ...formData, images: imageUrls });
+      imagePreviewsRef.current.forEach((url) => URL.revokeObjectURL(url));
       setFormData({ make: "", model: "", year: "", color: "", description: "", engine: "", horsepower: "", transmission: "", drivetrain: "", mileage: "", mods: [], images: [] });
       setImageFiles([]);
       setImagePreviews([]);

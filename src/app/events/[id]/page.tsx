@@ -32,6 +32,30 @@ const categoryLabels: Record<string, string> = {
   "drag-race": "Drag Race", rally: "Rally", meetup: "Meetup",
 };
 
+async function copyLink(url: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(url);
+      return true;
+    }
+  } catch {
+    // Fall through to the legacy clipboard API for non-secure contexts.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = url;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -52,6 +76,7 @@ export default function EventDetailPage() {
   const [selectedCars, setSelectedCars] = useState<string[]>([]);
   const [rsvpNote, setRsvpNote] = useState("");
   const [showShareToast, setShowShareToast] = useState(false);
+  const [rsvpError, setRsvpError] = useState("");
   const [attendees, setAttendees] = useState<EventAttendee[]>([]);
   const [attendeesLoading, setAttendeesLoading] = useState(useFirebase);
 
@@ -167,12 +192,15 @@ export default function EventDetailPage() {
 
   const openRsvp = () => {
     if (isConfigured && !user && !isDemoMode) { router.push("/signin"); return; }
+    if (!attending) setRsvpStatus("going");
+    setRsvpError("");
     setShowRSVP(true);
   };
 
   const handleRSVPSubmit = async () => {
     if (submittingRsvp || !rsvpResolved) return;
     setSubmittingRsvp(true);
+    setRsvpError("");
     try {
       await rsvpAction(event.id, {
         status: rsvpStatus,
@@ -189,6 +217,8 @@ export default function EventDetailPage() {
         setAttending(false);
       }
       setShowRSVP(false);
+    } catch {
+      setRsvpError("Could not update your RSVP. Please try again.");
     } finally {
       setSubmittingRsvp(false);
     }
@@ -198,6 +228,8 @@ export default function EventDetailPage() {
     if (isConfigured && !user && !isDemoMode) { router.push("/signin"); return; }
     if (!rsvpResolved || submittingRsvp) return;
     if (attending) {
+      setSubmittingRsvp(true);
+      setRsvpError("");
       try {
         await rsvpAction(event.id, {
           status: "not-going",
@@ -208,17 +240,19 @@ export default function EventDetailPage() {
         if (!useFirebase) setAttendeeCount((c) => Math.max(0, c - 1));
         setRsvpStatus("not-going");
       } catch {
-        // Silently handle RSVP errors
+        setRsvpError("Could not update your RSVP. Please try again.");
+      } finally {
+        setSubmittingRsvp(false);
       }
     } else {
-      setShowRSVP(true);
+      openRsvp();
     }
   };
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
+  const handleShare = async () => {
+    if (!(await copyLink(window.location.href))) return;
     setShowShareToast(true);
-    setTimeout(() => setShowShareToast(false), 2000);
+    window.setTimeout(() => setShowShareToast(false), 2000);
   };
 
   const toggleCar = (carId: string) => {
@@ -292,6 +326,11 @@ export default function EventDetailPage() {
             </button>
           </div>
 
+          {rsvpError && (
+            <p role="alert" className="text-[12px] text-danger mt-2">
+              {rsvpError}
+            </p>
+          )}
 
           {showShareToast && (
             <div className="fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-surface-elevated border border-border rounded-2xl text-[13px] text-text-primary shadow-lg z-50 animate-fade-in">

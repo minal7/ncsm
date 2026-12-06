@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { adminDb, isAdminConfigured } from "@/lib/firebase-admin";
 import { mockUsers, mockCars, mockPosts, mockEvents, mockComments, mockConversations, mockDirectMessages, mockNotifications } from "@/lib/mock-data";
 import { Timestamp } from "firebase-admin/firestore";
@@ -7,7 +7,7 @@ function toTimestamp(date: Date): Timestamp {
   return Timestamp.fromDate(date);
 }
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   // Block in production - seed endpoint is for development only
   if (process.env.NODE_ENV === "production") {
     return NextResponse.json(

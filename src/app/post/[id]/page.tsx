@@ -11,6 +11,7 @@ import {
   checkBookmarked,
 } from "@/lib/firestore";
 import { mockPosts } from "@/lib/mock-data";
+import { readDemoPosts } from "@/lib/demo-state";
 import { PostCard } from "@/components/feed/PostCard";
 import { ArrowLeft, FileText, Loader2 } from "lucide-react";
 import type { Post } from "@/types";
@@ -33,7 +34,7 @@ export default function PostDetailPage() {
     }
 
     if (isDemoMode || !isFirebaseConfigured) {
-      const found = mockPosts.find((p) => p.id === postId) || null;
+      const found = readDemoPosts().find((p) => p.id === postId) || mockPosts.find((p) => p.id === postId) || null;
       setPost(found);
       setLoading(false);
       return;

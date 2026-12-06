@@ -1,20 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
 import { subscribeComments, addComment, createNotification, getUser, subscribeUsers } from "@/lib/firestore";
 import { mockComments } from "@/lib/mock-data";
 import type { Comment, User as ProfileUser } from "@/types";
 import { useCars } from "@/hooks/useCars";
-
-function matchPending(server: Comment, pending: Comment): boolean {
-  return (
-    server.authorId === pending.authorId &&
-    server.content === pending.content &&
-    (server.replyTo || "") === (pending.replyTo || "")
-  );
-}
 
 type PostAuthorMeta = {
   id: string;
@@ -35,10 +27,8 @@ export function useComments(
   const [comments, setComments] = useState<Comment[]>([]);
   const [profilesById, setProfilesById] = useState<Record<string, ProfileUser>>({});
   const [loading, setLoading] = useState(true);
-  const useFirebase = isConfigured && !isDemoMode;
+  const useFirebase = isConfigured && !isDemoMode && !!user;
   const enabled = options.enabled ?? true;
-  const canWrite = useFirebase && !!user;
-  const pendingRef = useRef<Comment[]>([]);
   const { cars } = useCars();
 
   useEffect(() => {
@@ -87,26 +77,18 @@ export function useComments(
   }, [comments, cars, profilesById]);
 
   useEffect(() => {
-    if (!enabled) return;
-    if (!useFirebase) {
-      const fallback = mockComments[postId] || [];
-      queueMicrotask(() => {
-        setComments(fallback);
-        setLoading(false);
-      });
-      return;
-    }
-    queueMicrotask(() => setLoading(true));
+    if (useFirebase) return;
+    const timer = setTimeout(() => {
+      setComments(isDemoMode ? mockComments[postId] || [] : []);
+      setLoading(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isDemoMode, postId, useFirebase]);
+
+  useEffect(() => {
+    if (!enabled || !useFirebase) return;
     const unsub = subscribeComments(postId, (newComments) => {
-      const stillPending = pendingRef.current.filter(
-        (p) => !newComments.some((s) => matchPending(s, p))
-      );
-      pendingRef.current = stillPending;
-      setComments([...newComments, ...stillPending].sort((a, b) => {
-        const ta = a.createdAt instanceof Date ? a.createdAt.getTime() : (a.createdAt as { seconds?: number })?.seconds ? (a.createdAt as { seconds: number }).seconds * 1000 : 0;
-        const tb = b.createdAt instanceof Date ? b.createdAt.getTime() : (b.createdAt as { seconds?: number })?.seconds ? (b.createdAt as { seconds: number }).seconds * 1000 : 0;
-        return ta - tb;
-      }));
+      setComments(newComments);
       setLoading(false);
     });
     return () => unsub();
@@ -114,55 +96,47 @@ export function useComments(
 
   const postComment = useCallback(
     async (content: string, replyTo?: string, replyToName?: string) => {
-      if (!user) return;
+      const authorId = user?.uid || "1";
+      const authorName = user?.displayName || "You";
+      const authorPhoto = user?.photoURL || "https://api.dicebear.com/9.x/avataaars/svg?seed=You";
 
-      const optimistic: Comment = {
-        id: `pending_${Date.now()}`,
-        postId,
-        authorId: user.uid,
-        authorName: user.displayName || "User",
-        authorPhoto: user.photoURL || "",
-        content,
-        likes: 0,
-        replyTo,
-        replyToName,
-        createdAt: new Date(),
-      };
-
-      if (!canWrite) {
-        optimistic.authorCarTag = undefined;
-        setComments((prev) => [...prev, optimistic]);
+      if (!useFirebase) {
+        if (!isDemoMode) throw new Error("Sign in to comment.");
+        setComments((prev) => [...prev, {
+          id: `local_${Date.now()}`,
+          postId,
+          authorId,
+          authorName,
+          authorPhoto,
+          content,
+          likes: 0,
+          replyTo,
+          replyToName,
+          createdAt: new Date(),
+        }]);
         return;
       }
 
       let authorCarTag: { make: string; model: string; year: number; carId?: string } | undefined;
       try {
-        const profile = await getUser(user.uid);
+        const profile = await getUser(authorId);
         authorCarTag = profile?.displayCar;
       } catch {
         // keep authorCarTag undefined
       }
-      optimistic.authorCarTag = authorCarTag;
-      pendingRef.current = [...pendingRef.current, optimistic];
-      setComments((prev) => [...prev, optimistic].sort((a, b) => {
-        const ta = a.createdAt instanceof Date ? a.createdAt.getTime() : 0;
-        const tb = b.createdAt instanceof Date ? b.createdAt.getTime() : 0;
-        return ta - tb;
-      }));
-
       await addComment(postId, {
-        authorId: user.uid,
-        authorName: user.displayName || "User",
-        authorPhoto: user.photoURL || "",
+        authorId,
+        authorName,
+        authorPhoto,
         content,
         replyTo,
         replyToName,
         authorCarTag,
       });
 
-      const actorId = user.uid;
-      const actorName = user.displayName || "User";
-      const actorPhoto = user.photoURL || "";
+      const actorId = authorId;
+      const actorName = authorName;
+      const actorPhoto = authorPhoto;
       const parentComment = replyTo
         ? comments.find((comment) => comment.id === replyTo)
         : undefined;
@@ -191,7 +165,7 @@ export function useComments(
         }).catch(() => {});
       }
     },
-    [canWrite, user, postId, comments, postAuthor]
+    [useFirebase, isDemoMode, user, postId, comments, postAuthor]
   );
 
   return { comments: enrichedComments, loading: enabled ? loading : false, postComment };

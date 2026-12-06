@@ -31,5 +31,9 @@ env:
     value: firebase-adminsdk-fbsvc@ncsm-8745d.iam.gserviceaccount.com
   - variable: FIREBASE_ADMIN_PRIVATE_KEY
     secret: FIREBASE_ADMIN_PRIVATE_KEY
+  - variable: MESSAGE_PIN_PEPPER
+    secret: MESSAGE_PIN_PEPPER
+    availability:
+      - RUNTIME
   - variable: GEMINI_API_KEY
     secret: GEMINI_API_KEY

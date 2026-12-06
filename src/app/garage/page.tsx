@@ -5,6 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { CarCard } from "@/components/garage/CarCard";
 import { AddCarModal, type NewCarData } from "@/components/garage/AddCarModal";
 import { useCars } from "@/hooks/useCars";
+import { useAuth } from "@/contexts/AuthContext";
+import { DiscoveryPreview } from "@/components/home/DiscoveryPreview";
+import { PageHeading } from "@/components/layout/PageHeading";
+import { mockCars } from "@/lib/mock-data";
 import { Search, SlidersHorizontal, Car, Grid3X3, LayoutList, Plus, Loader2 } from "lucide-react";
 
 type SortOption = "latest" | "popular" | "hp-high" | "hp-low" | "year-new" | "year-old";
@@ -14,13 +18,13 @@ const makes = ["All", "Toyota", "Nissan", "BMW", "Ford", "Dodge", "Chevrolet", "
 function GarageContent() {
   const searchParams = useSearchParams();
   const { cars: allCars, loading, addCar } = useCars();
+  const { user, isDemoMode } = useAuth();
   const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
   const [selectedMake, setSelectedMake] = useState("All");
   const [sortBy, setSortBy] = useState<SortOption>("popular");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showFilters, setShowFilters] = useState(false);
   const [showAddCar, setShowAddCar] = useState(false);
-
   useEffect(() => {
     const q = searchParams.get("q");
     if (!q) return;
@@ -102,24 +106,33 @@ function GarageContent() {
     return cars;
   }, [allCars, searchQuery, selectedMake, sortBy]);
 
+  if (!user && !isDemoMode) {
+    const samples = mockCars.filter((car) => car.images[0]?.startsWith("/demo/")).slice(0, 3);
+    return (
+      <>
+        <PageHeading title="Garage" description="Get to know the cars and the people who build them." />
+        <DiscoveryPreview
+          title="Sample builds"
+          description="Browse these examples, or open the demo to try the full garage."
+          fallbackImage="/redesign/garage.webp"
+          items={samples.map((car) => ({
+            id: car.id,
+            title: `${car.year} ${car.make} ${car.model}`,
+            meta: car.ownerName,
+            image: car.images[0],
+          }))}
+        />
+      </>
+    );
+  }
+
   return (
     <div>
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Garage</h1>
-          <p className="text-[14px] text-text-muted mt-1">
-            {loading
-              ? "Loading community cars..."
-              : `Browse ${allCars.length} cars from the community`}
-          </p>
-        </div>
-        <button
-          onClick={() => setShowAddCar(true)}
-          className="flex items-center gap-1.5 px-4 py-2.5 bg-primary text-white rounded-full text-[13px] font-medium hover:bg-primary-hover transition-all hover:scale-[1.02] active:scale-[0.98]"
-        >
-          <Plus className="w-4 h-4" /> Add Car
-        </button>
-      </div>
+      <PageHeading
+        title="Garage"
+        description="Get to know the cars and the people who build them."
+        actions={<button type="button" onClick={() => setShowAddCar(true)} className="action-primary px-4 text-sm"><Plus className="size-4" aria-hidden="true" /> Add car</button>}
+      />
 
       <AddCarModal isOpen={showAddCar} onClose={() => setShowAddCar(false)} onAdd={handleAddCar} />
 

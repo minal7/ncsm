@@ -16,6 +16,7 @@ import {
   deletePost as deletePostRemote,
 } from "@/lib/firestore";
 import { mockPosts } from "@/lib/mock-data";
+import { DEMO_USER_ID, readDemoIds, readDemoPosts, writeDemoId, writeDemoPosts } from "@/lib/demo-state";
 import type { Post, User as ProfileUser } from "@/types";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
@@ -84,7 +85,9 @@ export function usePosts() {
 
     if (useMockData) {
       const timer = setTimeout(() => {
-        setRawPosts(mockPosts);
+        setRawPosts([...readDemoPosts(), ...mockPosts]);
+        setLikedPostIds(readDemoIds("likedPosts"));
+        setBookmarkedPostIds(readDemoIds("savedPosts"));
         setLoading(false);
       }, 0);
       return () => clearTimeout(timer);
@@ -125,9 +128,10 @@ export function usePosts() {
   const addPost = useCallback(
     async (content: string, images: string[]) => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to create a post.");
         const newPost: Post = {
           id: `local_${Date.now()}`,
-          authorId: "1",
+          authorId: DEMO_USER_ID,
           authorName: "You",
           authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=You",
           content,
@@ -139,6 +143,7 @@ export function usePosts() {
           createdAt: new Date(),
         };
         setRawPosts((prev) => [newPost, ...prev]);
+        writeDemoPosts([newPost, ...readDemoPosts()]);
         return;
       }
 
@@ -178,12 +183,13 @@ export function usePosts() {
         ...prev,
       ]);
     },
-    [useFirebase, user]
+    [isDemoMode, useFirebase, user]
   );
 
   const likePost = useCallback(
     async (postId: string): Promise<boolean> => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to like posts.");
         setRawPosts((prev) =>
           prev.map((p) =>
             p.id === postId
@@ -192,7 +198,9 @@ export function usePosts() {
           )
         );
         const post = posts.find((p) => p.id === postId);
-        return !post?.isLiked;
+        const nextLiked = !post?.isLiked;
+        writeDemoId("likedPosts", postId, nextLiked);
+        return nextLiked;
       }
       const nowLiked = await toggleLike("posts", postId, user.uid, {
         userName: user.displayName || "User",
@@ -206,7 +214,7 @@ export function usePosts() {
       });
       return nowLiked;
     },
-    [useFirebase, user, posts]
+    [isDemoMode, useFirebase, user, posts]
   );
 
   const isPostLiked = useCallback(
@@ -222,17 +230,20 @@ export function usePosts() {
   const bookmarkPost = useCallback(
     async (postId: string): Promise<boolean> => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in or enter Demo mode to save posts.");
         setBookmarkedPostIds((prev) => {
           const next = new Set(prev);
           if (next.has(postId)) next.delete(postId);
           else next.add(postId);
           return next;
         });
-        return !bookmarkedPostIds.has(postId);
+        const nextSaved = !bookmarkedPostIds.has(postId);
+        writeDemoId("savedPosts", postId, nextSaved);
+        return nextSaved;
       }
       return toggleBookmark(user.uid, postId);
     },
-    [useFirebase, user, bookmarkedPostIds]
+    [isDemoMode, useFirebase, user, bookmarkedPostIds]
   );
 
   const isBookmarked = useCallback(
@@ -245,13 +256,15 @@ export function usePosts() {
   const removePost = useCallback(
     async (postId: string) => {
       if (!useFirebase || !user) {
+        if (!isDemoMode) throw new Error("Sign in to delete posts.");
         setRawPosts((prev) => prev.filter((p) => p.id !== postId));
+        writeDemoPosts(readDemoPosts().filter((p) => p.id !== postId));
         return;
       }
       await deletePostRemote(postId);
       setRawPosts((prev) => prev.filter((p) => p.id !== postId));
     },
-    [useFirebase, user]
+    [isDemoMode, useFirebase, user]
   );
 
   return {

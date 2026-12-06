@@ -1,11 +1,13 @@
 "use client";
 
+import { Avatar } from "@/components/layout/Avatar";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Car } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { isConfigured } from "@/lib/firebase";
+import { readDemoIds, writeDemoId } from "@/lib/demo-state";
 import { toggleLike, checkLiked, createNotification } from "@/lib/firestore";
 import {
   Heart,
@@ -23,9 +25,11 @@ export function CarCard({ car }: CarCardProps) {
   const { user, isDemoMode } = useAuth();
   const userId = user?.uid;
   const useFirebase = isConfigured && !isDemoMode && !!user;
-  const [liked, setLiked] = useState(false);
+  const [liked, setLiked] = useState(() => isDemoMode ? readDemoIds("likedCars").has(car.id) : false);
   const [likeBusy, setLikeBusy] = useState(false);
-  const [displayLikeCount, setDisplayLikeCount] = useState(car.likes);
+  const [displayLikeCount, setDisplayLikeCount] = useState(
+    car.likes + (isDemoMode && readDemoIds("likedCars").has(car.id) ? 1 : 0)
+  );
 
   useEffect(() => {
     if (!useFirebase || !userId) {
@@ -47,8 +51,8 @@ export function CarCard({ car }: CarCardProps) {
   }, [useFirebase, userId, car.id]);
 
   useEffect(() => {
-    setDisplayLikeCount(car.likes);
-  }, [car.id, car.likes]);
+    setDisplayLikeCount(car.likes + (isDemoMode && readDemoIds("likedCars").has(car.id) ? 1 : 0));
+  }, [car.id, car.likes, isDemoMode]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -78,9 +82,11 @@ export function CarCard({ car }: CarCardProps) {
           }).catch(() => {});
         }
       } else {
+        if (!isDemoMode) return;
         setLiked((prev) => {
           const next = !prev;
           setDisplayLikeCount((count) => (next ? count + 1 : Math.max(0, count - 1)));
+          writeDemoId("likedCars", car.id, next);
           return next;
         });
       }
@@ -125,9 +131,7 @@ export function CarCard({ car }: CarCardProps) {
         <div className="p-4">
           <div className="flex items-center gap-2.5 mb-3">
             <Link href={`/user/${car.ownerId}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-              <img
-                src={car.ownerPhoto}
-                alt={car.ownerName}
+              <Avatar src={car.ownerPhoto} name={car.ownerName}
                 className="w-6 h-6 rounded-full object-cover"
               />
               <span className="text-[12px] font-medium text-text-secondary">

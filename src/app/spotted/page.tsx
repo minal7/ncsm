@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { useSpots } from "@/hooks/useSpots";
 import { createSpot } from "@/lib/firestore";
+import { mockSpots } from "@/lib/mock-data";
+import { DiscoveryPreview } from "@/components/home/DiscoveryPreview";
+import { PageHeading } from "@/components/layout/PageHeading";
 import { SpottedMap } from "@/components/spotted/SpottedMap";
+import { VehiclePicker } from "@/components/spotted/VehiclePicker";
 import type { Spot } from "@/types";
 import {
   Camera,
@@ -62,8 +66,15 @@ function formatRelativeTime(date: Date): string {
   return `${days}d ago`;
 }
 
+function hasManualIdentification(value: Identification | null): boolean {
+  return Boolean(
+    value &&
+    (value.make.trim() || value.model.trim() || value.year != null || value.color?.trim() || value.notes?.trim())
+  );
+}
+
 export default function SpottedPage() {
-  const { user } = useAuth();
+  const { user, isDemoMode } = useAuth();
   const { upload, uploading } = useImageUpload();
   const { spots, loading } = useSpots();
 
@@ -80,6 +91,9 @@ export default function SpottedPage() {
   const [locationError, setLocationError] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>("");
+  const [vehicleSelectionValid, setVehicleSelectionValid] = useState(false);
+  const identificationRef = useRef<Identification | null>(null);
+  identificationRef.current = identification;
 
   useEffect(() => {
     return () => {
@@ -91,9 +105,7 @@ export default function SpottedPage() {
   const recentSpots = useMemo(() => {
     return [...spots].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }, [spots]);
-
   const identifyFromFile = async (file: File) => {
-    setIdentification(null);
     setIdentifyError("");
     setIdentifying(true);
     try {
@@ -111,9 +123,16 @@ export default function SpottedPage() {
       if (!res.ok || !data.result) {
         throw new Error(data.error || "Could not identify the car.");
       }
-      setIdentification(data.result);
-    } catch (err) {
-      setIdentifyError(err instanceof Error ? err.message : "Identification failed.");
+      // Identification is only a suggestion. Never replace a make/model/year,
+      // color, or notes that the user entered while the request was pending.
+      if (!hasManualIdentification(identificationRef.current)) {
+        setVehicleSelectionValid(false);
+        setIdentification(data.result);
+      }
+    } catch {
+      // Identification is optional; keep the failure actionable without
+      // exposing provider/configuration details in the composer.
+      setIdentifyError("Photo identification is unavailable. Select the vehicle below.");
     } finally {
       setIdentifying(false);
     }
@@ -151,11 +170,16 @@ export default function SpottedPage() {
     setImageFiles([]);
     setImagePreviews([]);
     setIdentification(null);
+    setVehicleSelectionValid(false);
     setIdentifyError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleUseMyLocation = () => {
+    if (!user) {
+      setLocationError("Sign in to use your location and post a spot.");
+      return;
+    }
     if (!("geolocation" in navigator)) {
       setLocationError("Geolocation is not supported by your browser.");
       return;
@@ -183,18 +207,34 @@ export default function SpottedPage() {
     });
   };
 
+  const updateVehicleMake = useCallback((value: string) => {
+    setVehicleSelectionValid(false);
+    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), make: value }));
+  }, []);
+
+  const updateVehicleModel = useCallback((value: string) => {
+    setVehicleSelectionValid(false);
+    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), model: value }));
+  }, []);
+
+  const updateVehicleYear = useCallback((value: number | undefined) => {
+    setVehicleSelectionValid(false);
+    setIdentification((prev) => ({ ...(prev || { make: "", model: "" }), year: value }));
+  }, []);
+
   const canSubmit =
     !!user &&
     imageFiles.length > 0 &&
     !!identification &&
     identification.make.trim() &&
     identification.model.trim() &&
+    vehicleSelectionValid &&
     !!coords &&
     !submitting &&
     !uploading;
 
   const handleSubmit = async () => {
-    if (!user || imageFiles.length === 0 || !identification || !coords) return;
+    if (!user || !canSubmit || !identification || !coords) return;
     setSubmitting(true);
     setSubmitError("");
     try {
@@ -225,28 +265,38 @@ export default function SpottedPage() {
     }
   };
 
+  if (!user && !isDemoMode) {
+    return (
+      <>
+        <PageHeading title="Spotted" description="Cars worth a second look, caught out in the wild." />
+        <DiscoveryPreview
+          title="Sample sightings"
+          description="Open the demo to explore the map and see more photos."
+          fallbackImage="/redesign/spotted.webp"
+          items={mockSpots.map((spot) => ({
+            id: spot.id,
+            title: `${spot.year} ${spot.make} ${spot.model}`,
+            meta: spot.locationLabel,
+            image: spot.images[0],
+          }))}
+        />
+      </>
+    );
+  }
+
   return (
     <div>
-      <div className="mb-8">
-        <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Spotted</h1>
-        <p className="text-[14px] text-text-muted mt-1">
-          Caught a cool car in the wild? Snap it, drop a pin, and add it to the
-          map. Showing spots from the last 7 days.
-        </p>
-      </div>
+      <PageHeading
+        title="Spotted"
+        description="Cars worth a second look, caught out in the wild."
+        actions={!user && <Link href="/signin" className="action-primary px-4 text-sm">Sign in to post a spot</Link>}
+      />
 
-      {/* Composer */}
-      <div className="bg-surface rounded-2xl p-5 mb-6 shadow-subtle">
-        <h2 className="text-[15px] font-semibold text-text-primary mb-4 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-primary" />
+      {user && <div className="mb-6 rounded-xl border border-border bg-surface p-5">
+        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-text-primary">
+          <Sparkles className="size-4 text-primary" aria-hidden="true" />
           Spot a car
         </h2>
-
-        {!user && (
-          <div className="text-[13px] text-text-muted mb-4">
-            Sign in to post a spot.
-          </div>
-        )}
 
         <div className="grid md:grid-cols-2 gap-4">
           {/* Left: photo */}
@@ -303,6 +353,7 @@ export default function SpottedPage() {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
+                      aria-label="Add another photo"
                       className="w-14 h-14 rounded-lg border-2 border-dashed border-border flex items-center justify-center text-text-muted hover:text-primary hover:border-primary transition-colors"
                     >
                       <Camera className="w-4 h-4" />
@@ -310,7 +361,7 @@ export default function SpottedPage() {
                   )}
                 </div>
                 <p className="text-[10px] text-text-muted mt-1">
-                  {imagePreviews.length}/{MAX_IMAGES} photos · first photo is used for identification
+                  {imagePreviews.length}/{MAX_IMAGES} photos
                 </p>
               </div>
             ) : (
@@ -322,70 +373,49 @@ export default function SpottedPage() {
               >
                 <Camera className="w-7 h-7" />
                 <span className="text-[13px] font-medium">Tap to add photos</span>
-                <span className="text-[11px]">Up to {MAX_IMAGES} · we&apos;ll identify the car for you</span>
+                <span className="text-[11px]">Choose up to {MAX_IMAGES} photos</span>
               </button>
             )}
             {identifyError && (
-              <div className="mt-2 text-[11px] text-danger">{identifyError}</div>
+              <div className="mt-2 text-xs text-text-secondary">{identifyError}</div>
             )}
           </div>
 
           {/* Right: details */}
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">Make</label>
-                <input
-                  type="text"
-                  value={identification?.make ?? ""}
-                  onChange={(e) => updateField("make", e.target.value)}
-                  placeholder="e.g. Porsche"
-                  className="w-full px-3 py-2 bg-surface-hover rounded-lg text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">Model</label>
-                <input
-                  type="text"
-                  value={identification?.model ?? ""}
-                  onChange={(e) => updateField("model", e.target.value)}
-                  placeholder="e.g. 911 GT3"
-                  className="w-full px-3 py-2 bg-surface-hover rounded-lg text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">Year</label>
-                <input
-                  type="number"
-                  value={identification?.year ?? ""}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    updateField("year", Number.isFinite(n) && n > 0 ? n : undefined);
-                  }}
-                  placeholder="e.g. 2022"
-                  className="w-full px-3 py-2 bg-surface-hover rounded-lg text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">Color</label>
-                <input
-                  type="text"
-                  value={identification?.color ?? ""}
-                  onChange={(e) => updateField("color", e.target.value)}
-                  placeholder="e.g. Guards Red"
-                  className="w-full px-3 py-2 bg-surface-hover rounded-lg text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
+            <VehiclePicker
+              make={identification?.make ?? ""}
+              model={identification?.model ?? ""}
+              year={identification?.year}
+              onMakeChange={updateVehicleMake}
+              onModelChange={updateVehicleModel}
+              onYearChange={updateVehicleYear}
+              onValidityChange={setVehicleSelectionValid}
+            />
+
+            <div>
+              <label htmlFor="spotted-color" className="mb-1.5 block text-xs font-medium text-text-secondary">Color</label>
+              <input
+                id="spotted-color"
+                type="text"
+                value={identification?.color ?? ""}
+                onChange={(e) => updateField("color", e.target.value)}
+                maxLength={80}
+                placeholder="e.g. Guards Red"
+                className="min-h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-text-primary placeholder:text-text-muted"
+              />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">Notes</label>
+              <label htmlFor="spotted-notes" className="mb-1.5 block text-xs font-medium text-text-secondary">Notes</label>
               <textarea
+                id="spotted-notes"
                 rows={2}
                 value={identification?.notes ?? ""}
                 onChange={(e) => updateField("notes", e.target.value)}
+                maxLength={1000}
                 placeholder="Trim, mods, where you saw it..."
-                className="w-full px-3 py-2 bg-surface-hover rounded-lg text-[13px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
               />
             </div>
 
@@ -395,7 +425,7 @@ export default function SpottedPage() {
                 <button
                   type="button"
                   onClick={handleUseMyLocation}
-                  disabled={locating}
+                  disabled={!user || locating}
                   className="flex items-center gap-1.5 px-3 py-2 bg-surface-hover rounded-lg text-[12px] font-medium text-text-primary hover:bg-surface-elevated transition-colors disabled:opacity-40"
                 >
                   {locating ? (
@@ -433,7 +463,7 @@ export default function SpottedPage() {
                 type="button"
                 onClick={handleSubmit}
                 disabled={!canSubmit}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-white text-[13px] font-medium rounded-full hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                className="action-primary px-4 text-sm disabled:cursor-not-allowed"
               >
                 {submitting || uploading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -448,7 +478,7 @@ export default function SpottedPage() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Map */}
       <div className="mb-6">

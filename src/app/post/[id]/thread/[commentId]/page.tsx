@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/layout/Avatar";
 import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -125,9 +126,7 @@ function ThreadNode({
     <div className="space-y-3">
       <div className="flex gap-3">
         <Link href={`/user/${comment.authorId}`}>
-          <img
-            src={comment.authorPhoto}
-            alt={comment.authorName}
+          <Avatar src={comment.authorPhoto} name={comment.authorName}
             className={`${depth === 0 ? "w-9 h-9" : "w-8 h-8"} rounded-full object-cover shrink-0`}
           />
         </Link>

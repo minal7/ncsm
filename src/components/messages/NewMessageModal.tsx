@@ -6,7 +6,7 @@ import { useConversations } from "@/hooks/useMessages";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAllUsers } from "@/lib/firestore";
 import { isConfigured } from "@/lib/firebase";
-import { mockUsers } from "@/lib/mock-data";
+import { mockConversations, mockUsers } from "@/lib/mock-data";
 import { X, Search, MessageCircle, Loader2 } from "lucide-react";
 import type { User } from "@/types";
 
@@ -23,6 +23,8 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   const [users, setUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersReady, setUsersReady] = useState(false);
+  const [selectingUserId, setSelectingUserId] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState("");
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const fallbackUsers = useMemo(
     () => mockUsers.filter((u) => u.uid !== user?.uid),
@@ -71,10 +73,32 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
   const showUsersLoading = useFirebase && (!usersReady || usersLoading);
 
   const handleSelect = async (targetUser: User) => {
-    const convId = await startConversation(targetUser.uid, targetUser.displayName, targetUser.photoURL);
-    if (!convId) return;
-    onClose();
-    router.push(`/messages/${convId}`);
+    if (selectingUserId) return;
+    setSelectingUserId(targetUser.uid);
+    setSelectionError("");
+    try {
+      const convId = await startConversation(targetUser.uid, targetUser.displayName, targetUser.photoURL);
+      if (!convId) {
+        setSelectionError("Unable to start this conversation. Please try again.");
+        return;
+      }
+      // Demo users should still be able to explore a complete conversation.
+      // Route them to the matching seeded thread instead of a synthetic ID
+      // that the mock message store cannot resolve.
+      const destinationId = isDemoMode
+        ? mockConversations.find((conversation) => conversation.participantId === targetUser.uid)?.id
+        : convId;
+      if (!destinationId) {
+        setSelectionError("Sign in to start a new conversation with this person.");
+        return;
+      }
+      onClose();
+      router.push(`/messages/${destinationId}`);
+    } catch (err) {
+      setSelectionError(err instanceof Error ? err.message : "Unable to start this conversation.");
+    } finally {
+      setSelectingUserId(null);
+    }
   };
 
   return (
@@ -102,14 +126,18 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
           ) : filtered.length > 0 ? (
             <div className="divide-y divide-border">
               {filtered.map((user) => (
-                <button key={user.uid} onClick={() => handleSelect(user)}
-                  className="flex items-center gap-3 w-full p-4 hover:bg-surface-hover transition-colors text-left">
-                  <img src={user.photoURL} alt={user.displayName} className="w-10 h-10 rounded-full object-cover" />
+                <button key={user.uid} onClick={() => handleSelect(user)} disabled={Boolean(selectingUserId)}
+                  className="flex items-center gap-3 w-full p-4 hover:bg-surface-hover disabled:opacity-60 transition-colors text-left">
+                  <img
+                    src={user.photoURL || `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(user.displayName || "User")}`}
+                    alt={user.displayName}
+                    className="w-10 h-10 rounded-full object-cover"
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-semibold text-text-primary truncate">{user.displayName}</p>
                     <p className="text-[11px] text-text-muted truncate">{user.bio}</p>
                   </div>
-                  <MessageCircle className="w-4 h-4 text-text-muted shrink-0" />
+                  {selectingUserId === user.uid ? <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" /> : <MessageCircle className="w-4 h-4 text-text-muted shrink-0" />}
                 </button>
               ))}
             </div>
@@ -120,6 +148,7 @@ export function NewMessageModal({ isOpen, onClose }: NewMessageModalProps) {
             </div>
           )}
         </div>
+        {selectionError && <p className="px-4 pb-4 text-[12px] text-danger">{selectionError}</p>}
       </div>
     </div>
   );

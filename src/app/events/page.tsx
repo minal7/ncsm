@@ -6,6 +6,10 @@ import { EventCard } from "@/components/events/EventCard";
 import { useEvents } from "@/hooks/useEvents";
 import { AdminEventsLink } from "@/components/events/AdminEventsLink";
 import { eventDate, eventEnded } from "@/lib/event-directory";
+import { mockEvents } from "@/lib/mock-data";
+import { DiscoveryPreview } from "@/components/home/DiscoveryPreview";
+import { PageHeading } from "@/components/layout/PageHeading";
+import { useAuth } from "@/contexts/AuthContext";
 import { EventCategory } from "@/types";
 import {
   CalendarDays,
@@ -34,6 +38,7 @@ type TimeFilter = "upcoming" | "this-week" | "this-month" | "all";
 
 export default function EventsPage() {
   const { events: allEvents, loading, error } = useEvents();
+  const { user, isDemoMode, isFirebaseConfigured } = useAuth();
   const [visibleCount, setVisibleCount] = useState(24);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
@@ -86,20 +91,46 @@ export default function EventsPage() {
   const attendingEvents = allEvents.filter(
     (e) => e.isAttending && !eventEnded(e, now)
   );
+  const showGuestPreview =
+    !loading &&
+    !error &&
+    !user &&
+    !isDemoMode &&
+    (filteredEvents.length === 0 || !isFirebaseConfigured) &&
+    !searchQuery &&
+    selectedCategory === "all" &&
+    timeFilter === "upcoming";
+
+  const heading = (
+    <PageHeading
+      title="Car events"
+      description="Find a meet, show, or track day worth the drive."
+      actions={<><Link href="/events/submit" className="action-secondary px-4 text-sm">Share a meet</Link><AdminEventsLink /></>}
+    />
+  );
+
+  if (showGuestPreview) {
+    return (
+      <>
+        {heading}
+        <DiscoveryPreview
+          title="Sample events"
+          description="There are no published upcoming events to show here yet. Explore the demo calendar or share a meet you know about."
+          fallbackImage="/redesign/events.webp"
+          items={mockEvents.slice(0, 3).map((event) => ({
+            id: event.id,
+            title: event.title,
+            meta: `${eventDate(event, { month: "short", day: "numeric" })} · ${event.location}`,
+            image: event.image,
+          }))}
+        />
+      </>
+    );
+  }
 
   return (
     <div>
-      <div className="mb-8">
-        <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Car Events</h1>
-        <p className="text-[14px] text-text-muted mt-1">
-          Discover car meetups, shows, and track days near you
-        </p>
-      </div>
-
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <Link href="/events/submit" className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-white">Share a meet</Link>
-        <AdminEventsLink />
-      </div>
+      {heading}
       {!loading && attendingEvents.length > 0 && (
         <div className="mb-8 bg-surface rounded-2xl p-5 shadow-subtle">
           <h2 className="text-[13px] font-semibold text-text-primary mb-3 flex items-center gap-2">

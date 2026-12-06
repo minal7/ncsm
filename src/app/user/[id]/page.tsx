@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { Avatar } from "@/components/layout/Avatar";
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import Link from "next/link";
@@ -21,6 +22,7 @@ import {
   MessageCircle,
   Loader2,
   X,
+  Lock,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -48,6 +50,8 @@ export default function UserProfilePage() {
   const { startConversation } = useConversations();
   const [activeTab, setActiveTab] = useState<ProfileTab>("cars");
   const [followListMode, setFollowListMode] = useState<"followers" | "following" | null>(null);
+  const [messageError, setMessageError] = useState("");
+  const [startingConversation, setStartingConversation] = useState(false);
 
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 text-primary animate-spin" /></div>;
@@ -63,11 +67,13 @@ export default function UserProfilePage() {
     );
   }
 
-  const userCars = allCars.filter((car) => car.ownerId === user.uid);
-  const userPosts = allPosts.filter((post) => post.authorId === user.uid);
+  const isProfilePrivate = !isSelf && user.privacySettings?.profilePublic === false;
+  const canMessage = user.privacySettings?.allowDMs !== false;
+  const userCars = isProfilePrivate ? [] : allCars.filter((car) => car.ownerId === user.uid);
+  const userPosts = isProfilePrivate ? [] : allPosts.filter((post) => post.authorId === user.uid);
   const followerCount = followersCount;
   const contentLoading = carsLoading || postsLoading;
-  const carsCount = contentLoading ? null : userCars.length;
+  const carsCount = isProfilePrivate ? null : contentLoading ? null : userCars.length;
 
   return (
     <div>
@@ -78,7 +84,7 @@ export default function UserProfilePage() {
       {/* Profile Header */}
       <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden mb-6">
         <div className="relative h-32 sm:h-48 bg-gradient-to-r from-primary via-secondary to-accent overflow-hidden">
-          {user.bannerURL && (
+          {!isProfilePrivate && user.bannerURL && (
             <img
               src={user.bannerURL}
               alt={`${user.displayName} banner`}
@@ -89,24 +95,34 @@ export default function UserProfilePage() {
         </div>
         <div className="relative px-4 sm:px-6 pb-6">
           <div className="absolute -top-12 sm:-top-16 left-4 sm:left-6">
-            <img src={user.photoURL} alt={user.displayName} className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-surface bg-surface-hover object-cover" />
+            <Avatar src={user.photoURL} name={user.displayName} className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-surface bg-surface-hover object-cover" />
           </div>
           <div className="flex justify-end pt-3 mb-8 sm:mb-4 gap-2">
             {!isSelf && (
               <>
-                <button
+                {canMessage && <button
+                  disabled={startingConversation}
                   onClick={async () => {
-                    const convId = await startConversation(
-                      user.uid,
-                      user.displayName,
-                      user.photoURL
-                    );
-                    router.push(`/messages/${convId}`);
+                    if (!currentUser) {
+                      router.push("/signin");
+                      return;
+                    }
+                    setStartingConversation(true);
+                    setMessageError("");
+                    try {
+                      const convId = await startConversation(user.uid, user.displayName, user.photoURL);
+                      if (!convId) throw new Error("Could not start a conversation.");
+                      router.push(`/messages/${convId}`);
+                    } catch (error) {
+                      setMessageError(error instanceof Error ? error.message : "Could not start a conversation.");
+                    } finally {
+                      setStartingConversation(false);
+                    }
                   }}
                   className="flex items-center gap-1.5 px-4 py-2 bg-surface-hover border border-border rounded-full text-[13px] font-medium text-text-secondary hover:bg-border transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" /> Message
-                </button>
+                </button>}
                 <button
                   onClick={toggleFollow}
                   disabled={followBusy}
@@ -123,14 +139,17 @@ export default function UserProfilePage() {
           </div>
           <div className="mt-2 sm:mt-6">
             <h1 className="text-[20px] sm:text-[28px] font-bold text-text-primary">{user.displayName}</h1>
-            <p className="text-[13px] text-text-muted mt-0.5">{user.email}</p>
-            {user.bio && <p className="text-[13px] text-text-secondary mt-2 max-w-lg">{user.bio}</p>}
+            {messageError && <p role="alert" className="mt-2 text-[13px] text-danger">{messageError}</p>}
+            {!isProfilePrivate && user.email && user.privacySettings?.showEmail === true && (
+              <p className="text-[13px] text-text-muted mt-0.5">{user.email}</p>
+            )}
+            {!isProfilePrivate && user.bio && <p className="text-[13px] text-text-secondary mt-2 max-w-lg">{user.bio}</p>}
             <div className="flex flex-wrap items-center gap-4 mt-3 text-[13px] text-text-muted">
-              {user.location && (<div className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{user.location}</div>)}
+              {!isProfilePrivate && user.location && (<div className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{user.location}</div>)}
               <div className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />Joined {format(user.joinedAt instanceof Date ? user.joinedAt : typeof user.joinedAt === "object" && user.joinedAt && "toDate" in user.joinedAt ? (user.joinedAt as { toDate: () => Date }).toDate() : new Date(user.joinedAt), "MMMM yyyy")}</div>
             </div>
             <div className="flex items-center gap-6 mt-4">
-              <div className="text-center"><div className="text-[17px] font-bold text-text-primary">{contentLoading ? "..." : carsCount}</div><div className="text-[11px] text-text-muted">Cars</div></div>
+              <div className="text-center"><div className="text-[17px] font-bold text-text-primary">{isProfilePrivate ? "—" : contentLoading ? "..." : carsCount}</div><div className="text-[11px] text-text-muted">Cars</div></div>
               <button onClick={() => setFollowListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
                 <div className="text-[17px] font-bold text-text-primary">{followerCount.toLocaleString()}</div>
                 <div className="text-[11px] text-text-muted">Followers</div>
@@ -144,6 +163,13 @@ export default function UserProfilePage() {
         </div>
       </div>
 
+      {isProfilePrivate ? (
+        <div className="bg-surface rounded-2xl shadow-subtle p-6 mb-6 text-center">
+          <Lock className="w-8 h-8 text-text-muted mx-auto mb-2" />
+          <h2 className="text-[15px] font-semibold text-text-primary">This profile is private</h2>
+          <p className="text-[12px] text-text-muted mt-1">Only this person&apos;s identity and public interactions are visible.</p>
+        </div>
+      ) : (<>
       {/* Tabs */}
       <div className="flex items-center gap-1 mb-6 bg-surface shadow-subtle rounded-xl p-1">
         <button onClick={() => setActiveTab("cars")} className={`flex items-center gap-1.5 flex-1 justify-center py-2.5 px-3 rounded-lg text-[13px] font-medium transition-all ${activeTab === "cars" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-secondary"}`}>
@@ -191,6 +217,7 @@ export default function UserProfilePage() {
           )}
         </div>
       )}
+      </>)}
 
       {followListMode && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setFollowListMode(null)}>

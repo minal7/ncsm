@@ -1,5 +1,7 @@
 "use client";
 
+import { Avatar } from "@/components/layout/Avatar";
+import { PageHeading } from "@/components/layout/PageHeading";
 import Link from "next/link";
 import { useNotifications } from "@/hooks/useNotifications";
 import { Notification } from "@/types";
@@ -20,23 +22,19 @@ export default function NotificationsPage() {
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-[28px] font-bold tracking-tight text-text-primary">Notifications</h1>
-          <p className="text-[14px] text-text-muted mt-1">
-            {loading ? "Loading notifications..." : unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
-          </p>
-        </div>
-        {unreadCount > 0 && (
-          <button onClick={markAllRead} className="flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-primary hover:bg-primary/8 rounded-full transition-colors">
-            <Check className="w-3.5 h-3.5" /> Mark all read
+      <PageHeading
+        title="Notifications"
+        description={loading ? "Loading notifications…" : unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+        actions={unreadCount > 0 && (
+          <button type="button" onClick={markAllRead} className="action-secondary px-3.5 text-sm">
+            <Check className="size-4" aria-hidden="true" /> Mark all read
           </button>
         )}
-      </div>
+      />
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="w-5 h-5 text-text-muted animate-spin" /></div>
       ) : (
-        <div className="bg-surface rounded-2xl overflow-hidden shadow-subtle divide-y divide-border">
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
           {notifications.length === 0 && (
             <div className="text-center py-12">
               <Bell className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-30" />
@@ -50,7 +48,7 @@ export default function NotificationsPage() {
               <Link key={notif.id} href={notif.targetUrl} onClick={() => !notif.read && markRead(notif.id)}
                 className={`flex items-start gap-3 p-4 hover:bg-surface-hover transition-colors ${!notif.read ? "bg-primary/3" : ""}`}>
                 <div className="relative shrink-0">
-                  <img src={notif.actorPhoto} alt={notif.actorName} className="w-10 h-10 rounded-full object-cover" />
+                  <Avatar src={notif.actorPhoto} name={notif.actorName} className="w-10 h-10 rounded-full object-cover" />
                   <div className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center ${colorClass}`}>
                     <Icon className="w-3 h-3" />
                   </div>

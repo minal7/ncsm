@@ -3,8 +3,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
-  Settings, User, Bell, Shield, Palette, LogOut,
+  User, Bell, Shield, Palette, LogOut,
   Moon, Sun, Monitor, Globe, Lock, Eye, Trash2, Car,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -16,6 +17,7 @@ import {
   syncUserProfileReferences,
 } from "@/lib/firestore";
 import { isConfigured } from "@/lib/firebase";
+import type { User as ProfileUser } from "@/types";
 
 type SettingsSection = "account" | "notifications" | "privacy" | "appearance";
 
@@ -32,6 +34,9 @@ export default function SettingsPage() {
     profilePublic: true, showLocation: true, showEmail: false, allowDMs: true,
   });
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
+  const [preferencesError, setPreferencesError] = useState("");
   const [displayCarId, setDisplayCarId] = useState<string>("");
   const [displayCarSaving, setDisplayCarSaving] = useState(false);
   const userId = user?.uid;
@@ -89,25 +94,40 @@ export default function SettingsPage() {
     }
   };
 
+  const savePreferences = async (patch: Partial<ProfileUser>, rollback: () => void) => {
+    setPreferencesError("");
+    if (!useFirebase || !user) return;
+    setPreferencesSaving(true);
+    try {
+      await createOrUpdateUser(user.uid, patch);
+    } catch {
+      rollback();
+      setPreferencesError("Could not save your preferences. Please try again.");
+    } finally {
+      setPreferencesSaving(false);
+    }
+  };
+
   const handleNotifToggle = (key: keyof typeof notifSettings) => {
     const updated = { ...notifSettings, [key]: !notifSettings[key] };
     setNotifSettings(updated);
-    if (useFirebase && user) {
-      createOrUpdateUser(user.uid, { notificationSettings: updated } as Partial<import("@/types").User>).catch(() => { });
-    }
+    void savePreferences({ notificationSettings: updated }, () => setNotifSettings(notifSettings));
   };
 
   const handlePrivacyToggle = (key: keyof typeof privacySettings) => {
     const updated = { ...privacySettings, [key]: !privacySettings[key] };
     setPrivacySettings(updated);
-    if (useFirebase && user) {
-      createOrUpdateUser(user.uid, { privacySettings: updated } as Partial<import("@/types").User>).catch(() => { });
-    }
+    void savePreferences({ privacySettings: updated }, () => setPrivacySettings(privacySettings));
   };
 
   const handleLogout = async () => {
-    await logOut();
-    router.push("/signin");
+    setLogoutError("");
+    try {
+      await logOut();
+      router.push(isDemoMode ? "/" : "/signin");
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : "Unable to sign out. Please try again.");
+    }
   };
 
   const sections = [
@@ -134,11 +154,15 @@ export default function SettingsPage() {
           ))}
           <div className="hidden md:block border-t border-border my-2" />
           <button onClick={handleLogout} className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-danger hover:bg-danger/5 transition-colors whitespace-nowrap">
-            <LogOut className="w-4 h-4" />Sign Out
+            <LogOut className="w-4 h-4" />{isDemoMode ? "Exit demo" : "Sign Out"}
           </button>
+          {logoutError && <p className="text-[11px] text-danger px-3.5">{logoutError}</p>}
         </nav>
 
         <div className="bg-surface rounded-2xl p-6 shadow-subtle">
+          {preferencesError && (activeSection === "notifications" || activeSection === "privacy") && (
+            <p role="alert" className="mb-4 text-[13px] text-danger">{preferencesError}</p>
+          )}
           {activeSection === "account" && (
             <div className="space-y-6">
               <h2 className="text-[17px] font-semibold text-text-primary">Account</h2>
@@ -200,15 +224,15 @@ export default function SettingsPage() {
               <div className="pt-4 border-t border-border">
                 {!showDeleteConfirm ? (
                   <button onClick={() => setShowDeleteConfirm(true)} className="flex items-center gap-2 text-[13px] text-danger hover:text-danger/80 transition-colors">
-                    <Trash2 className="w-4 h-4" /> Delete Account
+                    <Trash2 className="w-4 h-4" /> Request Account Deletion
                   </button>
                 ) : (
                   <div className="p-4 bg-danger/5 border border-danger/20 rounded-2xl animate-fade-in">
-                    <p className="text-[13px] text-text-primary font-medium mb-1">Are you sure?</p>
-                    <p className="text-[11px] text-text-muted mb-3">This will sign you out. To fully delete your data, please contact support after signing out.</p>
+                    <p className="text-[13px] text-text-primary font-medium mb-1">Need to delete your account?</p>
+                    <p className="text-[11px] text-text-muted mb-3">Account deletion requests are handled through support. Review the privacy policy and contact us from the About page.</p>
                     <div className="flex gap-2">
                       <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-surface-hover rounded-xl text-[12px] font-medium text-text-secondary hover:bg-border transition-colors">Cancel</button>
-                      <button onClick={async () => { await logOut(); router.push("/signin"); }} className="flex-1 py-2 bg-danger text-white rounded-xl text-[12px] font-medium hover:bg-danger/90 transition-colors">Sign Out</button>
+                      <Link href="/privacy" className="flex-1 py-2 bg-danger text-white rounded-xl text-[12px] font-medium hover:bg-danger/90 transition-colors text-center">View Privacy &amp; Support</Link>
                     </div>
                   </div>
                 )}
@@ -224,13 +248,11 @@ export default function SettingsPage() {
                   { key: "likes" as const, label: "Likes on your posts" },
                   { key: "comments" as const, label: "Comments on your posts" },
                   { key: "follows" as const, label: "New followers" },
-                  { key: "events" as const, label: "Event reminders" },
-                  { key: "messages" as const, label: "New messages" },
-                  { key: "email" as const, label: "Email notifications" },
                 ]).map(({ key, label }) => (
                   <div key={key} className="flex items-center justify-between p-3.5 bg-surface-hover rounded-xl">
                     <span className="text-[13px] text-text-primary">{label}</span>
-                    <button onClick={() => handleNotifToggle(key)}
+                    <button onClick={() => handleNotifToggle(key)} disabled={preferencesSaving}
+                      role="switch" aria-checked={notifSettings[key]} aria-label={label}
                       className={`relative w-11 h-6 rounded-full transition-colors ${notifSettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
                         style={{ left: notifSettings[key] ? "22px" : "4px" }} />
@@ -257,7 +279,8 @@ export default function SettingsPage() {
                       <span className="text-[13px] text-text-primary block">{label}</span>
                       <span className="text-[11px] text-text-muted">{desc}</span>
                     </div>
-                    <button onClick={() => handlePrivacyToggle(key)}
+                    <button onClick={() => handlePrivacyToggle(key)} disabled={preferencesSaving}
+                      role="switch" aria-checked={privacySettings[key]} aria-label={label}
                       className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${privacySettings[key] ? "bg-primary" : "bg-border"}`}>
                       <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm"
                         style={{ left: privacySettings[key] ? "22px" : "4px" }} />

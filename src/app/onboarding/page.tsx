@@ -5,10 +5,27 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { createOrUpdateUser, syncUserProfileReferences } from "@/lib/firestore";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { Car, Camera, MapPin, FileText, ArrowRight, Loader2, CheckCircle2 } from "lucide-react";
+import { Camera, MapPin, ArrowRight, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
+import { AccountPanel } from "@/components/layout/AccountPanel";
+import { Avatar } from "@/components/layout/Avatar";
 
 export default function OnboardingPage() {
-  const { user, setIsNewUser, isDemoMode, refreshUserFromProfile } = useAuth();
+  const { user, loading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!loading && !user) router.replace("/signin");
+  }, [loading, user, router]);
+
+  if (loading) {
+    return <p role="status" className="min-h-[calc(100dvh-56px)] bg-background px-6 py-16 text-sm text-text-secondary">Loading your profile…</p>;
+  }
+  if (!user) return null;
+  return <OnboardingForm key={user.uid} />;
+}
+
+function OnboardingForm() {
+  const { user, setIsNewUser, refreshUserFromProfile } = useAuth();
   const router = useRouter();
   const { upload, uploading } = useImageUpload();
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -20,6 +37,7 @@ export default function OnboardingPage() {
   const [avatarPreview, setAvatarPreview] = useState<string | null>(user?.photoURL || null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const googleName = (user?.displayName || "").trim();
   const emailHandle = (user?.email || "").split("@")[0]?.trim() || "";
@@ -27,53 +45,44 @@ export default function OnboardingPage() {
     .filter((value, index, list) => value && list.indexOf(value) === index);
 
   useEffect(() => {
-    if (!user && !isDemoMode) {
-      router.push("/signin");
-    }
-  }, [user, isDemoMode, router]);
+    if (!avatarPreview?.startsWith("blob:")) return;
+    return () => URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
 
-  useEffect(() => {
-    if (user?.displayName) setDisplayName(user.displayName);
-    if (user?.photoURL) setAvatarPreview(user.photoURL);
-  }, [user]);
-
-  const handleAvatarSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleAvatarSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
-    if (avatarPreview && avatarPreview.startsWith("blob:")) URL.revokeObjectURL(avatarPreview);
+    setSaveError(null);
     setAvatarFile(file);
     setAvatarPreview(URL.createObjectURL(file));
   };
 
   const handleComplete = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       let photoURL = user?.photoURL || "";
-      if (avatarFile) {
-        photoURL = await upload(avatarFile, `avatars/${user?.uid || "demo"}`);
-      }
+      if (avatarFile) photoURL = await upload(avatarFile, `avatars/${user?.uid || "demo"}`);
 
       if (user) {
-        await createOrUpdateUser(user.uid, {
+        const profile = {
           displayName: displayName.trim() || "User",
           bio,
           location,
           photoURL,
-        });
-        await syncUserProfileReferences(user.uid, {
-          displayName: displayName.trim() || "User",
+        };
+        await createOrUpdateUser(user.uid, profile);
+        void syncUserProfileReferences(user.uid, {
+          displayName: profile.displayName,
           photoURL,
-        });
-        await refreshUserFromProfile({
-          displayName: displayName.trim() || "User",
-          photoURL,
-        });
+        }).catch(() => {});
+        await refreshUserFromProfile({ displayName: profile.displayName, photoURL }).catch(() => {});
       }
 
       setIsNewUser(false);
       router.push("/");
     } catch (err) {
-      console.error("Failed to save profile:", err);
+      setSaveError(err instanceof Error ? err.message : "Could not save your profile. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -85,187 +94,83 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-200px)] flex items-center justify-center">
-      <div className="w-full max-w-lg">
-        <div className="bg-surface rounded-2xl shadow-subtle overflow-hidden animate-slide-up">
-          {/* Progress */}
-          <div className="flex gap-1 p-4 pb-0">
-            {[1, 2, 3].map((s) => (
-              <div key={s} className={`flex-1 h-1 rounded-full transition-colors ${s <= step ? "bg-primary" : "bg-border"}`} />
-            ))}
+    <AccountPanel>
+      <div className="mb-8 flex items-center justify-between gap-4">
+        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-text-secondary">Build your profile</p>
+        <span className="text-xs font-medium text-text-muted">Step {step} of 3</span>
+      </div>
+      <div className="mb-8 flex gap-1.5" role="progressbar" aria-label="Profile setup progress" aria-valuemin={1} aria-valuemax={3} aria-valuenow={step}>
+        {[1, 2, 3].map((item) => (
+          <span key={item} className={`h-1 flex-1 rounded-full ${item <= step ? "bg-primary" : "bg-surface-hover"}`} />
+        ))}
+      </div>
+
+      {step === 1 && (
+        <div className="animate-fade-in">
+          <h1 className="display-heading text-[clamp(3.3rem,6vw,5.8rem)] font-black text-text-primary">Make it yours.</h1>
+          <p className="mt-3 max-w-md text-base leading-snug sm:mt-5 text-text-secondary">Give your crew a name and a face to remember.</p>
+
+          <div className="mt-8 flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            <div className="relative shrink-0">
+              <Avatar src={avatarPreview} name={displayName || "Your profile preview"} className="size-20 border border-border text-2xl" />
+              <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleAvatarSelect} className="sr-only" />
+              <button type="button" onClick={() => avatarInputRef.current?.click()} aria-label="Choose a profile photo" className="absolute -bottom-1 -right-1 rounded-full bg-primary p-2 text-white shadow-lg transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <Camera className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-text-secondary">A photo helps people recognize you at meets.</p>
           </div>
 
-          <div className="p-6 sm:p-8">
-            {step === 1 && (
-              <div className="text-center animate-fade-in">
-                <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center mb-4">
-                  <Car className="w-8 h-8 text-white" />
-                </div>
-                <h1 className="text-[28px] font-bold tracking-tight text-text-primary mb-2">Welcome to NCSM!</h1>
-                <p className="text-[13px] text-text-muted mb-8">
-                  Let&apos;s set up your profile so other car enthusiasts can find and connect with you.
-                </p>
-
-                <div className="flex flex-col items-center gap-4 mb-8">
-                  <div className="relative">
-                    <img
-                      src={avatarPreview || "https://api.dicebear.com/9.x/avataaars/svg?seed=New"}
-                      alt="Your avatar"
-                      className="w-28 h-28 rounded-full object-cover border-4 border-border shadow-subtle"
-                    />
-                    <input ref={avatarInputRef} type="file" accept="image/*" onChange={handleAvatarSelect} className="hidden" />
-                    <button onClick={() => avatarInputRef.current?.click()}
-                      className="absolute bottom-1 right-1 p-2 bg-primary rounded-full text-white hover:bg-primary-hover transition-colors shadow-lg">
-                      <Camera className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-text-muted">Tap the camera icon to change your photo</p>
-                </div>
-
-                <div className="text-left space-y-4">
-                  <div>
-                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block">Display Name</label>
-                    {suggestedNames.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mb-2">
-                        {suggestedNames.map((name) => (
-                          <button
-                            key={name}
-                            type="button"
-                            onClick={() => setDisplayName(name)}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-medium border transition-colors ${
-                              displayName === name
-                                ? "bg-primary text-white border-primary"
-                                : "bg-surface-hover text-text-secondary border-border hover:bg-border"
-                            }`}
-                          >
-                            Use {name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="What should people call you?"
-                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-3 mt-8">
-                  <button onClick={handleSkip} className="flex-1 py-3 bg-surface-hover border-none shadow-subtle rounded-xl text-[13px] font-medium text-text-secondary hover:bg-border transition-colors">
-                    Skip for now
+          <div className="mt-8">
+            <label htmlFor="display-name" className="mb-2 block text-sm font-medium text-text-secondary">Display name</label>
+            {suggestedNames.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {suggestedNames.map((name) => (
+                  <button key={name} type="button" onClick={() => setDisplayName(name)} className={`rounded-full border px-3 py-1.5 text-xs transition ${displayName === name ? "border-primary bg-primary/15 text-white" : "border-border text-text-secondary hover:border-white/35 hover:text-white"}`}>
+                    Use {name}
                   </button>
-                  <button onClick={() => setStep(2)} disabled={!displayName.trim()}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-40 transition-colors">
-                    Next <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
+                ))}
               </div>
             )}
+            <input id="display-name" type="text" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="What should people call you?" autoComplete="name" aria-required="true" className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-white placeholder:text-text-muted outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30" />
+          </div>
 
-            {step === 2 && (
-              <div className="animate-fade-in">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="p-2 bg-secondary/10 rounded-xl">
-                    <FileText className="w-5 h-5 text-secondary" />
-                  </div>
-                  <div>
-                    <h2 className="text-[17px] font-bold text-text-primary">Tell us about you</h2>
-                    <p className="text-[11px] text-text-muted">Help others know what you&apos;re into</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block">Bio</label>
-                    <textarea
-                      value={bio}
-                      onChange={(e) => setBio(e.target.value)}
-                      placeholder="e.g. JDM enthusiast, weekend track warrior, Supra owner..."
-                      rows={3}
-                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[13px] font-medium text-text-primary mb-1.5 block flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5" /> Location
-                    </label>
-                    <input
-                      type="text"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      placeholder="e.g. Los Angeles, CA"
-                      className="w-full bg-surface-hover border-none shadow-subtle rounded-xl px-4 py-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-3 mt-8">
-                  <button onClick={() => setStep(1)} className="flex-1 py-3 bg-surface-hover border-none shadow-subtle rounded-xl text-[13px] font-medium text-text-secondary hover:bg-border transition-colors">
-                    Back
-                  </button>
-                  <button onClick={() => setStep(3)}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover transition-colors">
-                    Next <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {step === 3 && (
-              <div className="text-center animate-fade-in">
-                <div className="w-16 h-16 mx-auto rounded-full bg-success/10 flex items-center justify-center mb-4">
-                  <CheckCircle2 className="w-8 h-8 text-success" />
-                </div>
-                <h2 className="text-[17px] font-bold text-text-primary mb-2">You&apos;re all set!</h2>
-                <p className="text-[13px] text-text-muted mb-6">Here&apos;s a preview of your profile</p>
-
-                <div className="bg-surface-hover rounded-2xl shadow-subtle p-5 mb-6 text-left">
-                  <div className="flex items-center gap-4">
-                    <img
-                      src={avatarPreview || "https://api.dicebear.com/9.x/avataaars/svg?seed=New"}
-                      alt="Avatar"
-                      className="w-16 h-16 rounded-full object-cover shadow-subtle"
-                    />
-                    <div>
-                      <h3 className="font-bold text-text-primary">{displayName || "User"}</h3>
-                      {bio && <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">{bio}</p>}
-                      {location && (
-                        <p className="text-[11px] text-text-muted mt-1 flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />{location}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-text-muted mb-6">You can always edit your profile later from the Profile page.</p>
-
-                <button onClick={handleComplete} disabled={saving || uploading}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl text-[13px] font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors">
-                  {saving || uploading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      {uploading ? "Uploading photo..." : "Saving..."}
-                    </>
-                  ) : (
-                    <>
-                      Start Exploring <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-
-                <button onClick={() => setStep(2)} className="w-full mt-2 py-2 text-[13px] text-text-muted hover:text-text-secondary transition-colors">
-                  Go back and edit
-                </button>
-              </div>
-            )}
+          <div className="mt-8 flex gap-3">
+            <button type="button" onClick={handleSkip} className="action-secondary flex-1 px-4 py-3.5 text-sm">Skip for now</button>
+            <button type="button" onClick={() => setStep(2)} disabled={!displayName.trim()} className="action-primary flex-1 gap-2 px-4 py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-40">Next <ArrowRight className="h-4 w-4" /></button>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+
+      {step === 2 && (
+        <div className="animate-fade-in">
+          <h1 className="display-heading text-[clamp(3.1rem,6vw,5.3rem)] font-black text-text-primary">What&apos;s your scene?</h1>
+          <p className="mt-3 max-w-md text-base leading-snug sm:mt-5 text-text-secondary">Tell the community what keeps you turning wrenches.</p>
+          <div className="mt-8 space-y-5">
+            <div>
+              <label htmlFor="bio" className="mb-2 block text-sm font-medium text-text-secondary">Bio <span className="font-normal text-text-muted">(optional)</span></label>
+              <textarea id="bio" value={bio} onChange={(event) => setBio(event.target.value)} placeholder="JDM enthusiast, weekend track warrior, Supra owner…" rows={3} className="w-full resize-none rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-white placeholder:text-text-muted outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30" />
+            </div>
+            <div>
+              <label htmlFor="location" className="mb-2 flex items-center gap-1.5 text-sm font-medium text-text-secondary"><MapPin className="h-4 w-4 text-text-secondary" /> Location <span className="font-normal text-text-muted">(optional)</span></label>
+              <input id="location" type="text" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Los Angeles, CA" autoComplete="address-level2" className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-white placeholder:text-text-muted outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30" />
+            </div>
+          </div>
+          <div className="mt-8 flex gap-3"><button type="button" onClick={() => setStep(1)} className="action-secondary flex-1 gap-2 px-4 py-3.5 text-sm"><ArrowLeft className="h-4 w-4" /> Back</button><button type="button" onClick={() => setStep(3)} className="action-primary flex-1 gap-2 px-4 py-3.5 text-sm">Next <ArrowRight className="h-4 w-4" /></button></div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="animate-fade-in">
+          <CheckCircle2 className="h-12 w-12 text-primary" />
+          <h1 className="display-heading mt-5 text-[clamp(3.1rem,6vw,5.3rem)] font-black text-text-primary">Ready to roll.</h1>
+          <p className="mt-3 max-w-md text-base leading-snug sm:mt-5 text-text-secondary">Your profile is ready. You can edit the details any time from your Profile page.</p>
+          <div className="mt-8 rounded-2xl border border-border bg-surface p-5"><div className="flex items-center gap-4"><Avatar src={avatarPreview} name={displayName || "Profile preview"} className="size-16 text-xl" /><div><h2 className="font-bold text-white">{displayName || "User"}</h2>{bio && <p className="mt-1 line-clamp-2 text-xs text-text-secondary">{bio}</p>}{location && <p className="mt-1 flex items-center gap-1 text-xs text-text-muted"><MapPin className="h-3 w-3" />{location}</p>}</div></div></div>
+          {saveError && <p role="alert" aria-live="assertive" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-3 text-sm text-red-200">{saveError}</p>}
+          <button type="button" onClick={handleComplete} disabled={saving || uploading} aria-busy={saving || uploading} className="action-primary mt-8 min-h-14 w-full gap-2 px-4 py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-60">{saving || uploading ? <><Loader2 className="h-4 w-4 animate-spin" />{uploading ? "Uploading photo…" : "Saving profile…"}</> : <>Start exploring <ArrowRight className="h-4 w-4" /></>}</button>
+          <button type="button" onClick={() => setStep(2)} disabled={saving || uploading} className="mt-3 inline-flex w-full items-center justify-center gap-2 py-2 text-sm text-text-secondary transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50"><ArrowLeft className="h-4 w-4" /> Go back and edit</button>
+        </div>
+      )}
+    </AccountPanel>
   );
 }

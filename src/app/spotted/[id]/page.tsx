@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@/contexts/AuthContext";
 import Link from "next/link";
 import { SpottedMap } from "@/components/spotted/SpottedMap";
 import { getSpot } from "@/lib/firestore";
+import { mockSpots } from "@/lib/mock-data";
 import type { Spot } from "@/types";
 import {
   ArrowLeft,
@@ -24,9 +26,35 @@ import {
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 
+async function copyLink(url: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(url);
+      return true;
+    }
+  } catch {
+    // Fall through to the legacy clipboard API for non-secure contexts.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = url;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export default function SpotDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { user, loading: authLoading, isDemoMode, isFirebaseConfigured } = useAuth();
+  const useMockData = isDemoMode || !isFirebaseConfigured;
   const spotId = typeof params.id === "string" ? params.id : Array.isArray(params.id) ? params.id[0] : "";
 
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -38,6 +66,19 @@ export default function SpotDetailPage() {
 
   useEffect(() => {
     if (!spotId) return;
+    if (useMockData) {
+      const demoSpot = mockSpots.find((item) => item.id === spotId) || null;
+      setSpot(demoSpot);
+      setLoading(false);
+      setNotFound(!demoSpot);
+      return;
+    }
+    if (authLoading) return;
+    if (!user) {
+      setLoading(false);
+      setNotFound(true);
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       setLoading(true);
@@ -57,12 +98,12 @@ export default function SpotDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [spotId]);
+  }, [authLoading, spotId, user, useMockData]);
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
+  const handleShare = async () => {
+    if (!(await copyLink(window.location.href))) return;
     setShareToast(true);
-    setTimeout(() => setShareToast(false), 2000);
+    window.setTimeout(() => setShareToast(false), 2000);
   };
 
   if (loading) {

@@ -3,6 +3,12 @@ import { TipError } from "@/lib/server/events/tips";
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb, isAdminConfigured } from "@/lib/firebase-admin";
 import { DbApiError, runDbOperation } from "@/lib/server/db-service";
+import {
+  enrollMessagePin,
+  getMessagePinStatus,
+  MessagePinError,
+  unlockMessagePin,
+} from "@/lib/server/message-pin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +64,7 @@ const READ_OPERATIONS = new Set([
   "checkBookmarked",
   "listBookmarks",
   "getUserLikedPostIds",
+  "getMessagePinStatus",
   "listSpots",
   "getSpot",
 ]);
@@ -196,6 +203,19 @@ export async function POST(request: NextRequest) {
 
     const payload = (body as { payload?: unknown }).payload || {};
 
+    if (operation === "getMessagePinStatus") {
+      const data = await getMessagePinStatus(adminDb, authUid);
+      return jsonResponse({ ok: true, data }, { status: 200 });
+    }
+    if (operation === "enrollMessagePin") {
+      const data = await enrollMessagePin(adminDb, authUid, payload);
+      return jsonResponse({ ok: true, data }, { status: 200 });
+    }
+    if (operation === "unlockMessagePin") {
+      const data = await unlockMessagePin(adminDb, authUid, payload);
+      return jsonResponse({ ok: true, data }, { status: 200 });
+    }
+
     if (["submitEventTip", "listEventTips", "getEventFlyers", "reviewEventTip"].includes(operation)) {
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new TipError("Invalid submission.");
       const data = await inboxOperation(adminDb, operation, authUid, decoded.admin === true || decoded.eventAdmin === true, payload as Record<string, unknown>);
@@ -211,6 +231,9 @@ export async function POST(request: NextRequest) {
     return jsonResponse({ ok: true, data }, { status: 200 });
   } catch (error) {
     if (error instanceof TipError) return jsonResponse({ error: error.message }, { status: error.status });
+    if (error instanceof MessagePinError) {
+      return jsonResponse({ error: error.message, code: error.code }, { status: error.status });
+    }
     if (error instanceof DbApiError) {
       return jsonResponse(
         { error: error.message, code: error.code },

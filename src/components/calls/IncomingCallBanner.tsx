@@ -13,6 +13,7 @@ export function IncomingCallBanner() {
   const { conversations, loading: conversationsLoading } = useConversations();
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string>("");
+  const [decliningCallId, setDecliningCallId] = useState<string | null>(null);
   const notifiedCallRef = useRef<string>("");
   const router = useRouter();
   const pathname = usePathname();
@@ -90,10 +91,21 @@ export function IncomingCallBanner() {
           <div className="flex items-center gap-2 mt-2.5">
             <button
               onClick={async () => {
-                await endCall(incomingCall.id, user.uid, "declined").catch(() => {});
+                if (decliningCallId) return;
+                setDecliningCallId(incomingCall.id);
+                try {
+                  await endCall(incomingCall.id, user.uid, "declined");
+                } catch {
+                  // Keep the banner visible so a transient network error can
+                  // be retried instead of silently dropping the call.
+                  return;
+                } finally {
+                  setDecliningCallId(null);
+                }
                 setDismissedCallId(incomingCall.id);
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border-none bg-surface-hover text-[11px] text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors"
+              disabled={decliningCallId === incomingCall.id}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border-none bg-surface-hover text-[11px] text-text-secondary hover:bg-danger/10 hover:text-danger disabled:opacity-60 transition-colors"
             >
               <PhoneOff className="w-3.5 h-3.5" />
               Decline

@@ -1,4 +1,4 @@
-import { Post, Car, CarEvent, User, Comment, Conversation, DirectMessage, Notification } from "@/types";
+import { Post, Car, CarEvent, User, Comment, Conversation, DirectMessage, Notification, Spot } from "@/types";
 
 export const mockUsers: User[] = [
   {
@@ -76,7 +76,7 @@ export const mockCars: Car[] = [
     description:
       "My pride and joy. Fully built 2JZ-GTE pushing 650whp on E85. Single turbo conversion with a Precision 6766. This thing is an absolute monster on the street and the strip.",
     images: [
-      "https://images.unsplash.com/photo-1632245889029-e406faaa34cd?w=800&q=80",
+      "/demo/supra-mk4.jpg",
     ],
     specs: {
       engine: "2JZ-GTE Twin Turbo → Single Turbo",
@@ -137,7 +137,7 @@ export const mockCars: Car[] = [
     description:
       "Frame-off restoration completed in 2022. Numbers matching 428 Police Interceptor V8. This Eleanor-style build has been a 5-year labor of love.",
     images: [
-      "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80",
+      "/demo/mustang-eleanor.jpg",
     ],
     specs: {
       engine: "428 Police Interceptor V8",
@@ -198,7 +198,7 @@ export const mockCars: Car[] = [
     description:
       "Hawkeye STI built for stage rally. Full roll cage, rally suspension, and skid plates. This car has seen more dirt roads than pavement.",
     images: [
-      "https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=800&q=80",
+      "/demo/wrx-sti.jpg",
     ],
     specs: {
       engine: "EJ257 2.5L Turbo Boxer-4",
@@ -229,7 +229,7 @@ export const mockCars: Car[] = [
     description:
       "Full custom lowrider build. Candy paint with gold leaf, custom interior, and a competition hydraulic setup. This car turns heads everywhere it goes.",
     images: [
-      "https://images.unsplash.com/photo-1583121274602-3e2820c69888?w=800&q=80",
+      "/demo/impala-lowrider.jpg",
     ],
     specs: {
       engine: "350 Small Block V8",
@@ -260,7 +260,7 @@ export const mockCars: Car[] = [
     description:
       "717hp straight from the factory. The last of the V8 muscle cars. Drag pack with the widebody kit. Quarter mile in the low 11s.",
     images: [
-      "https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=800&q=80",
+      "/demo/challenger-hellcat.jpg",
     ],
     specs: {
       engine: "6.2L Supercharged HEMI V8",
@@ -290,7 +290,7 @@ export const mockCars: Car[] = [
     description:
       "Daily driver that happens to be one of the best sports cars ever made. PDK for the commute, Sport Plus for the canyons. No compromises.",
     images: [
-      "https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=800&q=80",
+      "/demo/911-carrera.jpg",
     ],
     specs: {
       engine: "3.0L Twin-Turbo Flat-6",
@@ -309,6 +309,12 @@ export const mockCars: Car[] = [
   },
 ];
 
+const DEMO_ACTIVITY_SHIFT = demoDate(-1, 10).getTime() - new Date("2025-02-17T10:00:00").getTime();
+
+function demoActivityDate(value: string): Date {
+  return new Date(new Date(value).getTime() + DEMO_ACTIVITY_SHIFT);
+}
+
 export const mockPosts: Post[] = [
   {
     id: "p1",
@@ -318,13 +324,13 @@ export const mockPosts: Post[] = [
     content:
       "Just hit 650whp on the dyno! 🏎️ The single turbo conversion on the Supra is finally dialed in. E85 tune is making some serious power. Can't wait to take this to the track next weekend!",
     images: [
-      "https://images.unsplash.com/photo-1632245889029-e406faaa34cd?w=800&q=80",
+      "/demo/supra-mk4.jpg",
     ],
     carTag: { make: "Toyota", model: "Supra MK4", year: 1994, carId: "c1" },
     likes: 89,
     comments: 23,
     isLiked: false,
-    createdAt: new Date("2025-02-15T10:30:00"),
+    createdAt: demoActivityDate("2025-02-15T10:30:00"),
   },
   {
     id: "p2",
@@ -334,13 +340,13 @@ export const mockPosts: Post[] = [
     content:
       "5 years in the making. The Eleanor build is finally complete. Every bolt, every panel, every stitch done by hand. This is what passion looks like. Frame-off restoration done right.",
     images: [
-      "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80",
+      "/demo/mustang-eleanor.jpg",
     ],
     carTag: { make: "Ford", model: "Mustang GT500", year: 1967, carId: "c3" },
     likes: 234,
     comments: 56,
     isLiked: true,
-    createdAt: new Date("2025-02-14T16:45:00"),
+    createdAt: demoActivityDate("2025-02-14T16:45:00"),
   },
   {
     id: "p3",
@@ -350,13 +356,13 @@ export const mockPosts: Post[] = [
     content:
       "Stage rally prep is done! New King springs, fresh skid plates, and the Blouch turbo is spooling beautifully. The Hawkeye is ready to eat dirt this weekend. Who else is competing at Oregon Trail Rally?",
     images: [
-      "https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=800&q=80",
+      "/demo/wrx-sti.jpg",
     ],
     carTag: { make: "Subaru", model: "WRX STI", year: 2006, carId: "c5" },
     likes: 67,
     comments: 18,
     isLiked: false,
-    createdAt: new Date("2025-02-14T09:15:00"),
+    createdAt: demoActivityDate("2025-02-14T09:15:00"),
   },
   {
     id: "p4",
@@ -366,13 +372,13 @@ export const mockPosts: Post[] = [
     content:
       "Morning canyon run in the 992. There's nothing quite like a flat-six singing through the mountains at sunrise. The Chalk color looks absolutely stunning in golden hour light.",
     images: [
-      "https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=800&q=80",
+      "/demo/911-carrera.jpg",
     ],
     carTag: { make: "Porsche", model: "911 Carrera S", year: 2022, carId: "c8" },
     likes: 156,
     comments: 34,
     isLiked: true,
-    createdAt: new Date("2025-02-13T07:30:00"),
+    createdAt: demoActivityDate("2025-02-13T07:30:00"),
   },
   {
     id: "p5",
@@ -382,13 +388,13 @@ export const mockPosts: Post[] = [
     content:
       "Took the Impala to the hop competition last night and brought home the trophy! The 4-pump setup was hitting 56 inches. Candy paint was glowing under the lights. Lowrider life forever 🏆",
     images: [
-      "https://images.unsplash.com/photo-1583121274602-3e2820c69888?w=800&q=80",
+      "/demo/impala-lowrider.jpg",
     ],
     carTag: { make: "Chevrolet", model: "Impala", year: 1964, carId: "c6" },
     likes: 198,
     comments: 42,
     isLiked: false,
-    createdAt: new Date("2025-02-12T22:00:00"),
+    createdAt: demoActivityDate("2025-02-12T22:00:00"),
   },
   {
     id: "p6",
@@ -398,15 +404,22 @@ export const mockPosts: Post[] = [
     content:
       "Took the Hellcat to the strip today. 11.2 @ 127mph on drag radials. This 717hp monster is barely broken in. Factory muscle cars are absolutely insane these days.",
     images: [
-      "https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=800&q=80",
+      "/demo/challenger-hellcat.jpg",
     ],
     carTag: { make: "Dodge", model: "Challenger SRT Hellcat", year: 2023, carId: "c7" },
     likes: 312,
     comments: 67,
     isLiked: true,
-    createdAt: new Date("2025-02-12T18:30:00"),
+    createdAt: demoActivityDate("2025-02-12T18:30:00"),
   },
 ];
+
+function demoDate(dayOffset: number, hour: number): Date {
+  const date = new Date();
+  date.setHours(hour, 0, 0, 0);
+  date.setDate(date.getDate() + dayOffset);
+  return date;
+}
 
 export const mockEvents: CarEvent[] = [
   {
@@ -416,8 +429,8 @@ export const mockEvents: CarEvent[] = [
       "The biggest weekly car meet on the West Coast. All makes and models welcome. Premium parking available for show cars. Food trucks, vendors, and great vibes every Saturday morning.",
     image:
       "https://images.unsplash.com/photo-1558618666-fcd25c85f82e?w=800&q=80",
-    date: new Date("2026-02-21T07:00:00"),
-    endDate: new Date("2026-02-21T11:00:00"),
+    date: demoDate(2, 7),
+    endDate: demoDate(2, 11),
     location: "Malibu, CA",
     address: "23000 Pacific Coast Highway, Malibu, CA 90265",
     coordinates: { lat: 34.0259, lng: -118.7798 },
@@ -435,8 +448,8 @@ export const mockEvents: CarEvent[] = [
       "Open lapping day at the legendary WeatherTech Raceway Laguna Seca. All skill levels welcome with instructor ride-alongs available. Tackle the famous Corkscrew!",
     image:
       "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=800&q=80",
-    date: new Date("2026-03-07T08:00:00"),
-    endDate: new Date("2026-03-07T17:00:00"),
+    date: demoDate(5, 8),
+    endDate: demoDate(5, 17),
     location: "Monterey, CA",
     address: "1021 Monterey-Salinas Hwy, Salinas, CA 93908",
     coordinates: { lat: 36.5841, lng: -121.7535 },
@@ -453,9 +466,9 @@ export const mockEvents: CarEvent[] = [
     description:
       "Annual celebration of Japanese automotive excellence. Featuring vintage Datsuns, classic Toyotas, rare Hondas, and everything JDM. Awards for best in show, most original, and best modified.",
     image:
-      "https://images.unsplash.com/photo-1632245889029-e406faaa34cd?w=800&q=80",
-    date: new Date("2026-03-15T09:00:00"),
-    endDate: new Date("2026-03-15T16:00:00"),
+      "/demo/supra-mk4.jpg",
+    date: demoDate(9, 9),
+    endDate: demoDate(9, 16),
     location: "Long Beach, CA",
     address: "300 E Shoreline Dr, Long Beach, CA 90802",
     coordinates: { lat: 33.7627, lng: -118.1896 },
@@ -472,9 +485,9 @@ export const mockEvents: CarEvent[] = [
     description:
       "Join fellow enthusiasts for a scenic cruise down the Pacific Coast Highway. Starting at Santa Monica Pier, we'll cruise to Neptune's Net in Malibu. All vehicles welcome!",
     image:
-      "https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=800&q=80",
-    date: new Date("2026-02-28T16:00:00"),
-    endDate: new Date("2026-02-28T19:00:00"),
+      "/demo/911-carrera.jpg",
+    date: demoDate(3, 16),
+    endDate: demoDate(3, 19),
     location: "Santa Monica, CA",
     address: "200 Santa Monica Pier, Santa Monica, CA 90401",
     coordinates: { lat: 34.0089, lng: -118.4984 },
@@ -492,8 +505,8 @@ export const mockEvents: CarEvent[] = [
       "Open drift night at the House of Drift. Practice your slides on the banked oval. All skill levels from beginners to pros. Loaner helmets available. Tire vendors on-site.",
     image:
       "https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=800&q=80",
-    date: new Date("2026-03-01T18:00:00"),
-    endDate: new Date("2026-03-01T23:00:00"),
+    date: demoDate(4, 18),
+    endDate: demoDate(4, 23),
     location: "Irwindale, CA",
     address: "500 Speedway Dr, Irwindale, CA 91706",
     coordinates: { lat: 34.1061, lng: -117.9859 },
@@ -510,9 +523,9 @@ export const mockEvents: CarEvent[] = [
     description:
       "Huge swap meet dedicated to American muscle cars. Find rare parts, NOS components, and classic car accessories. Vendor spaces still available. Free admission for buyers.",
     image:
-      "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?w=800&q=80",
-    date: new Date("2026-03-22T06:00:00"),
-    endDate: new Date("2026-03-22T14:00:00"),
+      "/demo/mustang-eleanor.jpg",
+    date: demoDate(12, 6),
+    endDate: demoDate(12, 14),
     location: "Pomona, CA",
     address: "1101 W McKinley Ave, Pomona, CA 91768",
     coordinates: { lat: 34.0587, lng: -117.7546 },
@@ -529,8 +542,8 @@ export const mockEvents: CarEvent[] = [
       "The future of automotive is here! Check out the latest EVs, hybrids, and electric conversions. Test drives available. Panel discussions with industry leaders.",
     image:
       "https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800&q=80",
-    date: new Date("2026-04-05T10:00:00"),
-    endDate: new Date("2026-04-05T17:00:00"),
+    date: demoDate(16, 10),
+    endDate: demoDate(16, 17),
     location: "Santa Monica, CA",
     address: "Barker Hangar, 3021 Airport Ave, Santa Monica, CA 90405",
     coordinates: { lat: 33.9903, lng: -118.4504 },
@@ -547,9 +560,9 @@ export const mockEvents: CarEvent[] = [
     description:
       "The legendary Super Show returns! Hop competitions, best of show awards, live music, and the sickest lowriders from across the country. This is the one you don't want to miss.",
     image:
-      "https://images.unsplash.com/photo-1583121274602-3e2820c69888?w=800&q=80",
-    date: new Date("2026-04-12T11:00:00"),
-    endDate: new Date("2026-04-12T20:00:00"),
+      "/demo/impala-lowrider.jpg",
+    date: demoDate(23, 11),
+    endDate: demoDate(23, 20),
     location: "Los Angeles, CA",
     address: "Los Angeles Convention Center, 1201 S Figueroa St, LA, CA 90015",
     coordinates: { lat: 34.0407, lng: -118.2691 },
@@ -562,33 +575,92 @@ export const mockEvents: CarEvent[] = [
   },
 ];
 
+/** Clearly fictional spots used to make the demo map and detail flow useful. */
+export const mockSpots: Spot[] = [
+  {
+    id: "demo-spot-1",
+    spotterId: "2",
+    spotterName: "Sarah Chen",
+    spotterPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah",
+    images: [
+      "/demo/911-carrera.jpg",
+      "/demo/911-carrera-rear.jpg",
+    ],
+    make: "Porsche",
+    model: "911 Carrera S",
+    year: 2022,
+    color: "Chalk",
+    notes: "Fictional demo spot near the overlook.",
+    confidence: 0.96,
+    locationLabel: "Mulholland overlook",
+    coordinates: { lat: 34.1158, lng: -118.5965 },
+    createdAt: demoDate(-1, 10),
+  },
+  {
+    id: "demo-spot-2",
+    spotterId: "4",
+    spotterName: "Emma Takahashi",
+    spotterPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma",
+    images: [
+      "/demo/supra-mk4.jpg",
+    ],
+    make: "Toyota",
+    model: "Supra MK4",
+    year: 1994,
+    color: "Renaissance Red",
+    notes: "Fictional demo spot from Saturday cruise.",
+    confidence: 0.91,
+    locationLabel: "Santa Monica meetup",
+    coordinates: { lat: 34.0195, lng: -118.4912 },
+    createdAt: demoDate(-3, 16),
+  },
+  {
+    id: "demo-spot-3",
+    spotterId: "5",
+    spotterName: "Diego Martinez",
+    spotterPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego",
+    images: [
+      "/demo/mustang-eleanor.jpg",
+    ],
+    make: "Ford",
+    model: "Mustang GT",
+    year: 1967,
+    color: "Highland Green",
+    notes: "Fictional demo spot; details are for preview only.",
+    confidence: 0.88,
+    locationLabel: "Downtown LA",
+    coordinates: { lat: 34.0407, lng: -118.2468 },
+    createdAt: demoDate(-6, 13),
+  },
+];
+
 export const mockComments: Record<string, Comment[]> = {
   p1: [
-    { id: "cm1", postId: "p1", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "650whp on a single turbo 2J is insane! What boost pressure are you running?", likes: 12, createdAt: new Date("2025-02-15T11:00:00") },
-    { id: "cm2", postId: "p1", authorId: "2", authorName: "Sarah Chen", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", content: "The Supra looks amazing! E85 really makes a difference on these builds.", likes: 8, createdAt: new Date("2025-02-15T11:30:00") },
-    { id: "cm3", postId: "p1", authorId: "4", authorName: "Emma Takahashi", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", content: "That's more power than my STI will ever make 😂 Clean build!", likes: 5, createdAt: new Date("2025-02-15T12:15:00") },
-    { id: "cm4", postId: "p1", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "2JZ + single turbo = perfection. What's the quarter mile time?", likes: 3, createdAt: new Date("2025-02-15T14:00:00") },
+    { id: "cm1", postId: "p1", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "650whp on a single turbo 2J is insane! What boost pressure are you running?", likes: 12, createdAt: demoActivityDate("2025-02-15T11:00:00") },
+    { id: "cm2", postId: "p1", authorId: "2", authorName: "Sarah Chen", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", content: "The Supra looks amazing! E85 really makes a difference on these builds.", likes: 8, createdAt: demoActivityDate("2025-02-15T11:30:00") },
+    { id: "cm3", postId: "p1", authorId: "4", authorName: "Emma Takahashi", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", content: "That's more power than my STI will ever make 😂 Clean build!", likes: 5, createdAt: demoActivityDate("2025-02-15T12:15:00") },
+    { id: "cm4", postId: "p1", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "2JZ + single turbo = perfection. What's the quarter mile time?", likes: 3, createdAt: demoActivityDate("2025-02-15T14:00:00") },
   ],
   p2: [
-    { id: "cm5", postId: "p2", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "This is absolutely stunning. Frame-off restorations are a whole different level of dedication.", likes: 18, createdAt: new Date("2025-02-14T17:00:00") },
-    { id: "cm6", postId: "p2", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "Now THAT'S a build. Eleanor would be proud 🙌", likes: 14, createdAt: new Date("2025-02-14T17:30:00") },
-    { id: "cm7", postId: "p2", authorId: "4", authorName: "Emma Takahashi", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", content: "The attention to detail is incredible. How many hours did you put into this?", likes: 9, createdAt: new Date("2025-02-14T18:00:00") },
+    { id: "cm5", postId: "p2", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "This is absolutely stunning. Frame-off restorations are a whole different level of dedication.", likes: 18, createdAt: demoActivityDate("2025-02-14T17:00:00") },
+    { id: "cm6", postId: "p2", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "Now THAT'S a build. Eleanor would be proud 🙌", likes: 14, createdAt: demoActivityDate("2025-02-14T17:30:00") },
+    { id: "cm7", postId: "p2", authorId: "4", authorName: "Emma Takahashi", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", content: "The attention to detail is incredible. How many hours did you put into this?", likes: 9, createdAt: demoActivityDate("2025-02-14T18:00:00") },
   ],
   p3: [
-    { id: "cm8", postId: "p3", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Go get 'em! Hawkeyes are the best looking STIs and that's a hill I'll die on.", likes: 7, createdAt: new Date("2025-02-14T10:00:00") },
-    { id: "cm9", postId: "p3", authorId: "2", authorName: "Sarah Chen", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", content: "Rally builds are so cool. The Blouch turbo is a great choice for the EJ257.", likes: 4, createdAt: new Date("2025-02-14T10:45:00") },
+    { id: "cm8", postId: "p3", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Go get 'em! Hawkeyes are the best looking STIs and that's a hill I'll die on.", likes: 7, createdAt: demoActivityDate("2025-02-14T10:00:00") },
+    { id: "cm9", postId: "p3", authorId: "2", authorName: "Sarah Chen", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", content: "Rally builds are so cool. The Blouch turbo is a great choice for the EJ257.", likes: 4, createdAt: demoActivityDate("2025-02-14T10:45:00") },
   ],
   p4: [
-    { id: "cm10", postId: "p4", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Chalk 992 is chef's kiss. What canyon route do you usually hit?", likes: 11, createdAt: new Date("2025-02-13T08:00:00") },
-    { id: "cm11", postId: "p4", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "The flat-six sound at sunrise hits different. Beautiful shot!", likes: 9, createdAt: new Date("2025-02-13T08:30:00") },
+    { id: "cm10", postId: "p4", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Chalk 992 is chef's kiss. What canyon route do you usually hit?", likes: 11, createdAt: demoActivityDate("2025-02-13T08:00:00") },
+    { id: "cm11", postId: "p4", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "The flat-six sound at sunrise hits different. Beautiful shot!", likes: 9, createdAt: demoActivityDate("2025-02-13T08:30:00") },
   ],
   p5: [
-    { id: "cm12", postId: "p5", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "56 inches?! That's competition level! Congrats on the trophy 🏆", likes: 15, createdAt: new Date("2025-02-12T22:30:00") },
-    { id: "cm13", postId: "p5", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Lowrider culture is unmatched. That candy paint must be insane in person.", likes: 10, createdAt: new Date("2025-02-12T23:00:00") },
+    { id: "cm12", postId: "p5", authorId: "3", authorName: "Marcus Johnson", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", content: "56 inches?! That's competition level! Congrats on the trophy 🏆", likes: 15, createdAt: demoActivityDate("2025-02-12T22:30:00") },
+    { id: "cm13", postId: "p5", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "Lowrider culture is unmatched. That candy paint must be insane in person.", likes: 10, createdAt: demoActivityDate("2025-02-12T23:00:00") },
   ],
   p6: [
-    { id: "cm14", postId: "p6", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "11.2 is absolutely moving! Are you on stock pulleys still?", likes: 8, createdAt: new Date("2025-02-12T19:00:00") },
-    { id: "cm15", postId: "p6", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "717hp from the factory is just wild. These Hellcats are something else.", likes: 6, createdAt: new Date("2025-02-12T19:30:00") },
+    { id: "cm14", postId: "p6", authorId: "1", authorName: "Alex Rivera", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Alex", content: "11.2 is absolutely moving! Are you on stock pulleys still?", likes: 8, createdAt: demoActivityDate("2025-02-12T19:00:00") },
+    { id: "cm15", postId: "p6", authorId: "5", authorName: "Diego Martinez", authorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", content: "717hp from the factory is just wild. These Hellcats are something else.", likes: 6, createdAt: demoActivityDate("2025-02-12T19:30:00") },
   ],
 };
 
@@ -599,7 +671,7 @@ export const mockConversations: Conversation[] = [
     participantName: "Sarah Chen",
     participantPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah",
     lastMessage: "That canyon route sounds perfect! Let me know when you're heading out next.",
-    lastMessageTime: new Date("2025-02-17T09:30:00"),
+    lastMessageTime: demoActivityDate("2025-02-17T09:30:00"),
     unread: 2,
   },
   {
@@ -608,7 +680,7 @@ export const mockConversations: Conversation[] = [
     participantName: "Marcus Johnson",
     participantPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus",
     lastMessage: "The GT500 is coming to Cars & Coffee this Saturday. You bringing the Supra?",
-    lastMessageTime: new Date("2025-02-16T18:45:00"),
+    lastMessageTime: demoActivityDate("2025-02-16T18:45:00"),
     unread: 0,
   },
   {
@@ -617,7 +689,7 @@ export const mockConversations: Conversation[] = [
     participantName: "Emma Takahashi",
     participantPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma",
     lastMessage: "Rally was insane! The STI handled the mud sections like a champ 🏁",
-    lastMessageTime: new Date("2025-02-16T14:20:00"),
+    lastMessageTime: demoActivityDate("2025-02-16T14:20:00"),
     unread: 1,
   },
   {
@@ -626,48 +698,48 @@ export const mockConversations: Conversation[] = [
     participantName: "Diego Martinez",
     participantPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego",
     lastMessage: "I'll send you the contact for the pinstriper. He's the best in Houston.",
-    lastMessageTime: new Date("2025-02-15T21:00:00"),
+    lastMessageTime: demoActivityDate("2025-02-15T21:00:00"),
     unread: 0,
   },
 ];
 
 export const mockDirectMessages: Record<string, DirectMessage[]> = {
   conv1: [
-    { id: "dm1", conversationId: "conv1", senderId: "1", content: "Hey Sarah! Loved your canyon run post. What route was that?", timestamp: new Date("2025-02-17T08:00:00") },
-    { id: "dm2", conversationId: "conv1", senderId: "2", content: "Thanks! It's the Angeles Crest Highway loop. Absolutely amazing early morning with no traffic.", timestamp: new Date("2025-02-17T08:15:00") },
-    { id: "dm3", conversationId: "conv1", senderId: "1", content: "I've been wanting to hit that in the R34. Would it be too much car for those roads?", timestamp: new Date("2025-02-17T08:30:00") },
-    { id: "dm4", conversationId: "conv1", senderId: "2", content: "The R34 would be perfect actually! The road is well maintained and the turns are wide enough. Just watch for gravel on some of the shaded corners.", timestamp: new Date("2025-02-17T09:00:00") },
-    { id: "dm5", conversationId: "conv1", senderId: "2", content: "That canyon route sounds perfect! Let me know when you're heading out next.", timestamp: new Date("2025-02-17T09:30:00") },
+    { id: "dm1", conversationId: "conv1", senderId: "1", content: "Hey Sarah! Loved your canyon run post. What route was that?", timestamp: demoActivityDate("2025-02-17T08:00:00") },
+    { id: "dm2", conversationId: "conv1", senderId: "2", content: "Thanks! It's the Angeles Crest Highway loop. Absolutely amazing early morning with no traffic.", timestamp: demoActivityDate("2025-02-17T08:15:00") },
+    { id: "dm3", conversationId: "conv1", senderId: "1", content: "I've been wanting to hit that in the R34. Would it be too much car for those roads?", timestamp: demoActivityDate("2025-02-17T08:30:00") },
+    { id: "dm4", conversationId: "conv1", senderId: "2", content: "The R34 would be perfect actually! The road is well maintained and the turns are wide enough. Just watch for gravel on some of the shaded corners.", timestamp: demoActivityDate("2025-02-17T09:00:00") },
+    { id: "dm5", conversationId: "conv1", senderId: "2", content: "That canyon route sounds perfect! Let me know when you're heading out next.", timestamp: demoActivityDate("2025-02-17T09:30:00") },
   ],
   conv2: [
-    { id: "dm6", conversationId: "conv2", senderId: "3", content: "Yo Alex! Cars & Coffee this Saturday at Malibu. You in?", timestamp: new Date("2025-02-16T17:00:00") },
-    { id: "dm7", conversationId: "conv2", senderId: "1", content: "100%! I'll bring the Supra. Just finished the new exhaust setup.", timestamp: new Date("2025-02-16T17:30:00") },
-    { id: "dm8", conversationId: "conv2", senderId: "3", content: "Nice! I'm bringing the Eleanor. First public showing since the restoration.", timestamp: new Date("2025-02-16T18:00:00") },
-    { id: "dm9", conversationId: "conv2", senderId: "1", content: "That's going to steal the show for sure. What time are you getting there?", timestamp: new Date("2025-02-16T18:15:00") },
-    { id: "dm10", conversationId: "conv2", senderId: "3", content: "The GT500 is coming to Cars & Coffee this Saturday. You bringing the Supra?", timestamp: new Date("2025-02-16T18:45:00") },
+    { id: "dm6", conversationId: "conv2", senderId: "3", content: "Yo Alex! Cars & Coffee this Saturday at Malibu. You in?", timestamp: demoActivityDate("2025-02-16T17:00:00") },
+    { id: "dm7", conversationId: "conv2", senderId: "1", content: "100%! I'll bring the Supra. Just finished the new exhaust setup.", timestamp: demoActivityDate("2025-02-16T17:30:00") },
+    { id: "dm8", conversationId: "conv2", senderId: "3", content: "Nice! I'm bringing the Eleanor. First public showing since the restoration.", timestamp: demoActivityDate("2025-02-16T18:00:00") },
+    { id: "dm9", conversationId: "conv2", senderId: "1", content: "That's going to steal the show for sure. What time are you getting there?", timestamp: demoActivityDate("2025-02-16T18:15:00") },
+    { id: "dm10", conversationId: "conv2", senderId: "3", content: "The GT500 is coming to Cars & Coffee this Saturday. You bringing the Supra?", timestamp: demoActivityDate("2025-02-16T18:45:00") },
   ],
   conv3: [
-    { id: "dm11", conversationId: "conv3", senderId: "4", content: "Hey! Are you going to the Oregon Trail Rally next month?", timestamp: new Date("2025-02-16T12:00:00") },
-    { id: "dm12", conversationId: "conv3", senderId: "1", content: "I've been thinking about it! Is spectating worth the drive from LA?", timestamp: new Date("2025-02-16T12:30:00") },
-    { id: "dm13", conversationId: "conv3", senderId: "4", content: "Absolutely! The stages through the forests are incredible to watch. Plus there's a huge car culture scene around it.", timestamp: new Date("2025-02-16T13:00:00") },
-    { id: "dm14", conversationId: "conv3", senderId: "4", content: "Rally was insane! The STI handled the mud sections like a champ 🏁", timestamp: new Date("2025-02-16T14:20:00") },
+    { id: "dm11", conversationId: "conv3", senderId: "4", content: "Hey! Are you going to the Oregon Trail Rally next month?", timestamp: demoActivityDate("2025-02-16T12:00:00") },
+    { id: "dm12", conversationId: "conv3", senderId: "1", content: "I've been thinking about it! Is spectating worth the drive from LA?", timestamp: demoActivityDate("2025-02-16T12:30:00") },
+    { id: "dm13", conversationId: "conv3", senderId: "4", content: "Absolutely! The stages through the forests are incredible to watch. Plus there's a huge car culture scene around it.", timestamp: demoActivityDate("2025-02-16T13:00:00") },
+    { id: "dm14", conversationId: "conv3", senderId: "4", content: "Rally was insane! The STI handled the mud sections like a champ 🏁", timestamp: demoActivityDate("2025-02-16T14:20:00") },
   ],
   conv4: [
-    { id: "dm15", conversationId: "conv4", senderId: "5", content: "Bro your Supra is fire. Have you ever thought about getting pinstriping done?", timestamp: new Date("2025-02-15T19:00:00") },
-    { id: "dm16", conversationId: "conv4", senderId: "1", content: "Actually yeah! I've been looking for someone who can do old school flame pinstriping. Know anyone?", timestamp: new Date("2025-02-15T19:30:00") },
-    { id: "dm17", conversationId: "conv4", senderId: "5", content: "I'll send you the contact for the pinstriper. He's the best in Houston.", timestamp: new Date("2025-02-15T21:00:00") },
+    { id: "dm15", conversationId: "conv4", senderId: "5", content: "Bro your Supra is fire. Have you ever thought about getting pinstriping done?", timestamp: demoActivityDate("2025-02-15T19:00:00") },
+    { id: "dm16", conversationId: "conv4", senderId: "1", content: "Actually yeah! I've been looking for someone who can do old school flame pinstriping. Know anyone?", timestamp: demoActivityDate("2025-02-15T19:30:00") },
+    { id: "dm17", conversationId: "conv4", senderId: "5", content: "I'll send you the contact for the pinstriper. He's the best in Houston.", timestamp: demoActivityDate("2025-02-15T21:00:00") },
   ],
 };
 
 export const mockNotifications: Notification[] = [
-  { id: "n1", type: "like", actorName: "Sarah Chen", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", actorId: "2", message: "liked your post about the Supra dyno results", targetUrl: "/", read: false, createdAt: new Date("2025-02-17T10:00:00") },
-  { id: "n2", type: "comment", actorName: "Marcus Johnson", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", actorId: "3", message: "commented on your Supra post: \"650whp on a single turbo 2J is insane!\"", targetUrl: "/", read: false, createdAt: new Date("2025-02-17T09:45:00") },
-  { id: "n3", type: "follow", actorName: "Emma Takahashi", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", actorId: "4", message: "started following you", targetUrl: "/user/4", read: false, createdAt: new Date("2025-02-17T08:30:00") },
-  { id: "n4", type: "event", actorName: "SoCal Car Culture", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=SoCal", actorId: "org1", message: "Cars & Coffee - LA Edition is happening this Saturday!", targetUrl: "/events/e1", read: true, createdAt: new Date("2025-02-16T12:00:00") },
-  { id: "n5", type: "like", actorName: "Diego Martinez", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", actorId: "5", message: "liked your Skyline GT-R in the Garage", targetUrl: "/garage/c4", read: true, createdAt: new Date("2025-02-16T10:30:00") },
-  { id: "n6", type: "comment", actorName: "Sarah Chen", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", actorId: "2", message: "commented: \"E85 really makes a difference on these builds.\"", targetUrl: "/", read: true, createdAt: new Date("2025-02-15T14:00:00") },
-  { id: "n7", type: "follow", actorName: "Diego Martinez", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", actorId: "5", message: "started following you", targetUrl: "/user/5", read: true, createdAt: new Date("2025-02-15T11:00:00") },
-  { id: "n8", type: "event", actorName: "Formula Drift Academy", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=FD", actorId: "org2", message: "Drift Night at Irwindale is almost full — only 72 spots left!", targetUrl: "/events/e5", read: true, createdAt: new Date("2025-02-14T16:00:00") },
-  { id: "n9", type: "mention", actorName: "Marcus Johnson", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", actorId: "3", message: "mentioned you in a post: \"@Alex should bring the Supra to the strip!\"", targetUrl: "/", read: true, createdAt: new Date("2025-02-14T09:00:00") },
-  { id: "n10", type: "like", actorName: "Emma Takahashi", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", actorId: "4", message: "liked your Supra MK4 in the Garage", targetUrl: "/garage/c1", read: true, createdAt: new Date("2025-02-13T20:00:00") },
+  { id: "n1", type: "like", actorName: "Sarah Chen", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", actorId: "2", message: "liked your post about the Supra dyno results", targetUrl: "/", read: false, createdAt: demoActivityDate("2025-02-17T10:00:00") },
+  { id: "n2", type: "comment", actorName: "Marcus Johnson", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", actorId: "3", message: "commented on your Supra post: \"650whp on a single turbo 2J is insane!\"", targetUrl: "/", read: false, createdAt: demoActivityDate("2025-02-17T09:45:00") },
+  { id: "n3", type: "follow", actorName: "Emma Takahashi", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", actorId: "4", message: "started following you", targetUrl: "/user/4", read: false, createdAt: demoActivityDate("2025-02-17T08:30:00") },
+  { id: "n4", type: "event", actorName: "SoCal Car Culture", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=SoCal", actorId: "org1", message: "Cars & Coffee - LA Edition is happening this Saturday!", targetUrl: "/events/e1", read: true, createdAt: demoActivityDate("2025-02-16T12:00:00") },
+  { id: "n5", type: "like", actorName: "Diego Martinez", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", actorId: "5", message: "liked your Skyline GT-R in the Garage", targetUrl: "/garage/c4", read: true, createdAt: demoActivityDate("2025-02-16T10:30:00") },
+  { id: "n6", type: "comment", actorName: "Sarah Chen", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Sarah", actorId: "2", message: "commented: \"E85 really makes a difference on these builds.\"", targetUrl: "/", read: true, createdAt: demoActivityDate("2025-02-15T14:00:00") },
+  { id: "n7", type: "follow", actorName: "Diego Martinez", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Diego", actorId: "5", message: "started following you", targetUrl: "/user/5", read: true, createdAt: demoActivityDate("2025-02-15T11:00:00") },
+  { id: "n8", type: "event", actorName: "Formula Drift Academy", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=FD", actorId: "org2", message: "Drift Night at Irwindale is almost full — only 72 spots left!", targetUrl: "/events/e5", read: true, createdAt: demoActivityDate("2025-02-14T16:00:00") },
+  { id: "n9", type: "mention", actorName: "Marcus Johnson", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Marcus", actorId: "3", message: "mentioned you in a post: \"@Alex should bring the Supra to the strip!\"", targetUrl: "/", read: true, createdAt: demoActivityDate("2025-02-14T09:00:00") },
+  { id: "n10", type: "like", actorName: "Emma Takahashi", actorPhoto: "https://api.dicebear.com/9.x/avataaars/svg?seed=Emma", actorId: "4", message: "liked your Supra MK4 in the Garage", targetUrl: "/garage/c1", read: true, createdAt: demoActivityDate("2025-02-13T20:00:00") },
 ];

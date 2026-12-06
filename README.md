@@ -22,7 +22,7 @@ A modern car enthusiast social media platform built with Next.js, Firebase, and 
 - **Database**: Firebase Firestore
 - **Server API**: Next.js API routes (`/api/db`) + Firebase Admin SDK
 - **Storage**: Firebase Storage
-- **AI**: Google Gemini 1.5 Flash
+- **AI**: Google Gemini Flash-Lite
 - **Icons**: Lucide React
 - **Animations**: Framer Motion + CSS
 - **Deployment**: Firebase App Hosting
@@ -31,7 +31,7 @@ A modern car enthusiast social media platform built with Next.js, Firebase, and 
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+
 - npm
 - A Firebase project
 - A Google Gemini API key
@@ -46,13 +46,7 @@ cd ncsm
 npm install
 ```
 
-2. **Set up environment variables:**
-
-```bash
-cp .env.local.example .env.local
-```
-
-Edit `.env.local` with your credentials:
+2. **Create `.env.local`** with your Firebase and Gemini configuration:
 
 ```env
 # Firebase Configuration
@@ -68,16 +62,19 @@ FIREBASE_ADMIN_PROJECT_ID=your_project_id
 FIREBASE_ADMIN_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your_project.iam.gserviceaccount.com
 FIREBASE_ADMIN_PRIVATE_KEY=\"-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n\"
 
+# Encrypted message PIN verifier (server-side only)
+MESSAGE_PIN_PEPPER=your_base64_encoded_32_byte_secret
+
 # Google Gemini API (server-side only)
 GEMINI_API_KEY=your_gemini_key
 # Optional preferred Gemini model (fallbacks are built in)
-GEMINI_MODEL=gemini-3.0-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 
 # WebRTC (recommended for reliable calls in production)
 NEXT_PUBLIC_WEBRTC_STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
-NEXT_PUBLIC_WEBRTC_TURN_URLS=turn:global.turn.provider.com:3478?transport=udp,turn:global.turn.provider.com:3478?transport=tcp
-NEXT_PUBLIC_WEBRTC_TURN_USERNAME=your_turn_username
-NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL=your_turn_password
+WEBRTC_TURN_URLS=turn:global.turn.provider.com:3478?transport=udp,turn:global.turn.provider.com:3478?transport=tcp
+WEBRTC_TURN_USERNAME=your_turn_username
+WEBRTC_TURN_CREDENTIAL=your_turn_password
 ```
 
 3. **Set up Firebase:**
@@ -102,17 +99,50 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) to see the app.
 
+### Encrypted message PIN
+
+Create `MESSAGE_PIN_PEPPER` with `openssl rand -base64 32`. In Firebase App Hosting, set
+the `MESSAGE_PIN_PEPPER` secret and grant the backend runtime access before deploying.
+Keep the same secret across instances and deployments so enrolled PINs continue to verify.
+
+Encrypted message text uses a four-digit PIN and a compatible passkey with WebAuthn PRF.
+A correct PIN releases a server-held share. The browser needs the passkey secret as well
+to decrypt the backed-up keys. The tenth consecutive wrong PIN deletes the active backup
+and share and permanently disables account recovery of that key through NCSM. Recipients,
+exported backups, and devices that held the old keys before migration may still have copies.
+The PIN flow covers encrypted message text. Existing plaintext and image attachments
+use the earlier storage format.
+
 ### Voice/Video Calling (TURN)
 
 For production-grade WebRTC reliability across carrier NATs and restrictive networks, configure a TURN provider and set:
 
-- `NEXT_PUBLIC_WEBRTC_TURN_URLS`
-- `NEXT_PUBLIC_WEBRTC_TURN_USERNAME`
-- `NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL`
+- `WEBRTC_TURN_URLS`
+- `WEBRTC_TURN_USERNAME`
+- `WEBRTC_TURN_CREDENTIAL`
+
+### Local Firebase emulators
+
+Use the emulators to test sign-in, database writes, and uploads locally without a Firebase service account. The current Firebase CLI requires Java 21 or later. Start the emulators in one terminal:
+
+```bash
+npm run emulators
+```
+
+Start the app in another:
+
+```bash
+NEXT_PUBLIC_FIREBASE_USE_EMULATOR=true \
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+npm run dev
+```
+
+Open [http://localhost:3000/signin](http://localhost:3000/signin), select **Sign in (Auth Emulator)**, and create a test account in the popup. Gemini still needs a server-side API key.
 
 ### Demo Mode
 
-The app includes a Demo Mode that works without Firebase configuration, using mock data to showcase all features. Click "Demo" in the navbar to try it out.
+Choose **Explore the demo** to browse sample content and try local interactions without an account. The browser remembers your choice until you exit the demo or sign in. Posting to the community, uploading shared photos, and using live AI or calls require a configured environment and an account.
 
 ## Security Model
 

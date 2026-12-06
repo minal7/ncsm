@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/layout/Avatar";
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useComments } from "@/hooks/useComments";
@@ -14,7 +15,9 @@ import type { Comment } from "@/types";
 interface CommentSectionProps {
   postId: string;
   commentCount: number;
-  forceExpanded?: boolean;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  onCommentAdded?: () => void;
   postAuthor?: {
     id: string;
     name: string;
@@ -149,9 +152,7 @@ function ThreadNode({
     <div className="space-y-2">
       <div className="flex gap-2">
         <Link href={`/user/${comment.authorId}`}>
-          <img
-            src={comment.authorPhoto}
-            alt={comment.authorName}
+          <Avatar src={comment.authorPhoto} name={comment.authorName}
             className={`${avatarClass} rounded-full object-cover shrink-0`}
           />
         </Link>
@@ -219,15 +220,12 @@ function ThreadNode({
   );
 }
 
-export function CommentSection({ postId, commentCount, forceExpanded, postAuthor }: CommentSectionProps) {
+export function CommentSection({ postId, commentCount, expanded, onExpandedChange, onCommentAdded, postAuthor }: CommentSectionProps) {
   const { user } = useAuth();
-  const [expanded, setExpanded] = useState(false);
-
-  useEffect(() => {
-    if (forceExpanded) setExpanded(true);
-  }, [forceExpanded]);
   const { comments, loading, postComment } = useComments(postId, postAuthor, { enabled: expanded });
   const [newComment, setNewComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [replyingTo, setReplyingTo] = useState<{
     id: string;
     name: string;
@@ -236,10 +234,19 @@ export function CommentSection({ postId, commentCount, forceExpanded, postAuthor
   const { roots, byParent } = useMemo(() => buildCommentIndex(comments), [comments]);
 
   const handleSubmit = async () => {
-    if (!newComment.trim()) return;
-    await postComment(newComment.trim(), replyingTo?.id, replyingTo?.name);
-    setNewComment("");
-    setReplyingTo(null);
+    if (!newComment.trim() || sending) return;
+    setSending(true);
+    setSendError("");
+    try {
+      await postComment(newComment.trim(), replyingTo?.id, replyingTo?.name);
+      onCommentAdded?.();
+      setNewComment("");
+      setReplyingTo(null);
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : "Could not send your comment.");
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleReply = (commentId: string, authorName: string) => {
@@ -256,7 +263,8 @@ export function CommentSection({ postId, commentCount, forceExpanded, postAuthor
   return (
     <div className="border-t border-border">
       <button
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => onExpandedChange(!expanded)}
+        aria-expanded={expanded}
         className="flex items-center gap-1.5 w-full px-4 py-2.5 text-[12px] font-medium text-text-muted hover:text-text-secondary transition-colors"
       >
         {expanded ? (
@@ -298,6 +306,7 @@ export function CommentSection({ postId, commentCount, forceExpanded, postAuthor
                 <input
                   type="text"
                   value={newComment}
+                  disabled={sending}
                   onChange={(e) => setNewComment(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
                   placeholder={replyingTo ? `Reply to ${replyingTo.name}...` : "Write a comment..."}
@@ -305,13 +314,15 @@ export function CommentSection({ postId, commentCount, forceExpanded, postAuthor
                 />
                 <button
                   onClick={handleSubmit}
-                  disabled={!newComment.trim()}
+                  disabled={!newComment.trim() || sending}
+                  aria-label="Send comment"
                   className="p-1.5 bg-primary text-white rounded-full hover:bg-primary-hover disabled:opacity-40 transition-all"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
+            {sendError && <p role="alert" className="mt-2 text-xs text-danger">{sendError}</p>}
           </div>
 
           <div className="space-y-3">

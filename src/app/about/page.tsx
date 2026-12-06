@@ -49,6 +49,18 @@ export default function AboutPage() {
         ))}
       </div>
 
+      <details className="mb-6 rounded-2xl bg-surface p-5 text-[13px] text-text-secondary shadow-subtle">
+        <summary className="cursor-pointer font-medium text-text-primary">Demo photo credits</summary>
+        <ul className="mt-3 list-disc space-y-1 pl-5">
+          <li>Dodge Challenger by HJUdall. <a className="underline" href="https://commons.wikimedia.org/wiki/File:22_Dodge_Challenger_SRT_Hellcat_Redeye.jpg">Source and CC0 dedication</a></li>
+          <li>Toyota Supra by Tokumeigakarinoaoshima. <a className="underline" href="https://commons.wikimedia.org/wiki/File:Toyota_Supra_(A80)_front.JPG">Source and CC0 dedication</a></li>
+          <li>Subaru WRX STI by AZCAR. <a className="underline" href="https://commons.wikimedia.org/wiki/File:2006-WRX-STI.jpg">Public-domain source</a></li>
+          <li>Porsche 911 by Vauxford. <a className="underline" href="https://commons.wikimedia.org/wiki/File:2019_Porsche_911_Carrera_S_S-A_3.0_Front.jpg">Front photo</a>, <a className="underline" href="https://commons.wikimedia.org/wiki/File:2019_Porsche_911_Carrera_S_S-A_3.0_Rear.jpg">rear photo</a>, and <a className="underline" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Shown at reduced resolution.</li>
+          <li>Chevrolet Impala by Christian Pogea. <a className="underline" href="https://commons.wikimedia.org/wiki/File:Chevrolet_Impala_1964_Lowrider.JPG">Public-domain source</a></li>
+          <li>Ford Mustang by Tadekptaku. <a className="underline" href="https://commons.wikimedia.org/wiki/File:Shelby_Mustang_GT500_%22Eleanor%22_-1967.jpeg">Source</a> and <a className="underline" href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>. Shown at reduced resolution.</li>
+        </ul>
+      </details>
+
       <div className="bg-surface rounded-2xl shadow-subtle p-6 text-center">
         <p className="text-[13px] text-text-muted">
           Built with passion. NCSM &copy; {new Date().getFullYear()}. All rights reserved.

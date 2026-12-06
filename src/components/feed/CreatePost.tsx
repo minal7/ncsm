@@ -3,14 +3,16 @@
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { Image as ImageIcon, Send, X, Loader2 } from "lucide-react";
+import { Avatar } from "@/components/layout/Avatar";
+import { Image as ImageIcon, X, Loader2 } from "lucide-react";
 
 interface CreatePostProps {
   onPost: (content: string, images: string[]) => Promise<void>;
 }
 
 export function CreatePost({ onPost }: CreatePostProps) {
-  const { user } = useAuth();
+  const { user, isDemoMode } = useAuth();
+  const canPost = Boolean(user || isDemoMode);
   const { upload, uploading } = useImageUpload();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [content, setContent] = useState("");
@@ -30,6 +32,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (files.length === 0) return;
     const newFiles = [...imageFiles, ...files].slice(0, 4);
     // Revoke old object URLs before creating new ones
@@ -45,7 +48,7 @@ export function CreatePost({ onPost }: CreatePostProps) {
   };
 
   const handleSubmit = async () => {
-    if (!content.trim() || isSubmitting) return;
+    if (!canPost || !content.trim() || isSubmitting) return;
     setIsSubmitting(true);
     setSubmitError("");
     try {
@@ -56,11 +59,12 @@ export function CreatePost({ onPost }: CreatePostProps) {
         );
       }
       await onPost(content.trim(), imageUrls);
+      imagePreviews.forEach((url) => URL.revokeObjectURL(url));
       setContent("");
       setImageFiles([]);
       setImagePreviews([]);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unable to upload images right now.";
+      const message = err instanceof Error ? err.message : "Unable to publish your post. Please try again.";
       setSubmitError(message);
     } finally {
       setIsSubmitting(false);
@@ -68,28 +72,28 @@ export function CreatePost({ onPost }: CreatePostProps) {
   };
 
   return (
-    <div className="bg-surface rounded-2xl p-5 mb-6 shadow-subtle animate-fade-in">
-      <div className="flex gap-3">
-        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/80 to-accent/80 flex items-center justify-center shrink-0 overflow-hidden">
-          {user?.photoURL ? (
-            <img src={user.photoURL} alt="You" className="w-10 h-10 rounded-full object-cover" />
-          ) : (
-            <span className="text-white text-[13px] font-semibold">U</span>
-          )}
-        </div>
-        <div className="flex-1">
-          <textarea value={content} onChange={(e) => setContent(e.target.value)}
-            placeholder="Share what's happening in your garage..."
-            className="w-full bg-transparent text-[14px] text-text-primary placeholder:text-text-muted resize-none focus:outline-none min-h-[60px]"
-            rows={2} />
+    <form
+      onSubmit={(event) => { event.preventDefault(); void handleSubmit(); }}
+      aria-label="Create a post"
+      className="mb-4 rounded-xl border border-border bg-surface p-3.5 sm:p-4"
+    >
+      <div className="flex gap-2.5 sm:gap-3.5">
+        <Avatar src={user?.photoURL} name={user?.displayName || "You"} className="size-8 sm:size-10" />
+        <div className="min-w-0 flex-1">
+          <textarea value={content} onChange={(e) => setContent(e.target.value)} readOnly={!canPost || isSubmitting}
+            aria-label="Post content"
+            placeholder={canPost ? "Share what's happening in your garage..." : "Sign in or enter Demo mode to post..."}
+            className="min-h-12 max-h-48 w-full resize-none rounded-lg border border-border bg-surface-hover px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted [field-sizing:content]"
+            rows={1} />
 
           {imagePreviews.length > 0 && (
             <div className="flex gap-2 mt-2 flex-wrap">
               {imagePreviews.map((src, i) => (
                 <div key={i} className="relative group">
                   <img src={src} alt={`Upload ${i + 1}`} className="w-20 h-20 rounded-xl object-cover" />
-                  <button onClick={() => removeImage(i)}
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-danger text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button type="button" onClick={() => removeImage(i)} disabled={isSubmitting}
+                    aria-label={`Remove photo ${i + 1}`}
+                    className="absolute top-1 right-1 grid size-7 place-items-center rounded-full bg-background text-text-primary hover:bg-surface-hover">
                     <X className="w-3 h-3" />
                   </button>
                 </div>
@@ -97,28 +101,29 @@ export function CreatePost({ onPost }: CreatePostProps) {
             </div>
           )}
 
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-border">
+          <div className="mt-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
-              <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleImageSelect} className="hidden" />
-              <button onClick={() => fileInputRef.current?.click()}
-                className="p-2 rounded-full hover:bg-surface-hover text-text-muted hover:text-primary transition-colors">
-                <ImageIcon className="w-4 h-4" />
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={handleImageSelect} className="hidden" />
+              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!canPost || isSubmitting || imageFiles.length >= 4}
+                aria-label="Add photos" title="Add photos"
+                className="grid size-10 place-items-center rounded-md border border-border text-text-secondary hover:bg-surface-hover disabled:opacity-50">
+                <ImageIcon className="size-5" aria-hidden="true" />
               </button>
               {imagePreviews.length > 0 && (
                 <span className="text-[10px] text-text-muted ml-1">{imagePreviews.length}/4 photos</span>
               )}
             </div>
-            <button onClick={handleSubmit} disabled={!content.trim() || isSubmitting || uploading}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-white text-[13px] font-medium rounded-full hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.02] active:scale-[0.98]">
-              {isSubmitting || uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            <button type="submit" disabled={!canPost || !content.trim() || isSubmitting || uploading}
+              className="action-primary px-5 text-sm">
+              {(isSubmitting || uploading) && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               {isSubmitting ? "Posting..." : uploading ? "Uploading..." : "Post"}
             </button>
           </div>
           {submitError && (
-            <div className="mt-2 text-[11px] text-danger">{submitError}</div>
+            <p role="alert" className="mt-2 text-xs text-danger">{submitError}</p>
           )}
         </div>
       </div>
-    </div>
+    </form>
   );
 }
