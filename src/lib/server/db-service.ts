@@ -431,12 +431,6 @@ function mapCar(doc: { id: string; data: () => DocumentData | undefined }): Car 
 
 function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): CarEvent {
   const data = doc.data() || {};
-  const coordinates = isRecord(data.coordinates)
-    ? {
-        lat: typeof data.coordinates.lat === "number" ? data.coordinates.lat : 0,
-        lng: typeof data.coordinates.lng === "number" ? data.coordinates.lng : 0,
-      }
-    : undefined;
 
   return {
     id: doc.id,
@@ -447,7 +441,6 @@ function mapEvent(doc: { id: string; data: () => DocumentData | undefined }): Ca
     endDate: data.endDate ? toDate(data.endDate) : undefined,
     location: String(data.location || ""),
     address: String(data.address || ""),
-    coordinates,
     ...directoryFields(data),
     organizer: String(data.organizer || ""),
     attendees: typeof data.attendeesCount === "number" ? data.attendeesCount : 0,

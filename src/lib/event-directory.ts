@@ -26,6 +26,56 @@ export function stateCode(value: string): string | undefined {
   return Object.keys(states).find((code) => states[code].toUpperCase() === key);
 }
 
+// Match the city and state supplied in a US address.
+export function usPlace(address: string) {
+  const parts = address.replace(/[()\n]/g, ",").split(",").map(p => p.trim()).filter(Boolean);
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const possibleState = parts[i].replace(/\s*\b\d{5}(-\d{4})?\b.*$/, "").trim();
+    const state = stateCode(possibleState);
+    if (state && !/^\d/.test(parts[i - 1])) return { city: parts[i - 1], state };
+  }
+}
+
+const unpublishedPlace = /^(?:(?:location|venue|address)\s+)?(?:tba|tbd|to be (?:announced|determined|confirmed)|undisclosed|unknown|dm for (?:location|address))$/i;
+
+function mapPlaceText(value: string) {
+  const text = value.trim();
+  return unpublishedPlace.test(text) ? "" : text;
+}
+
+function eventCoordinates(value: unknown) {
+  if (!value || typeof value !== "object" || !("lat" in value) || !("lng" in value)) return;
+  const { lat, lng } = value;
+  if (typeof lat === "number" && Math.abs(lat) <= 90 && typeof lng === "number" && Math.abs(lng) <= 180) {
+    return { lat, lng };
+  }
+}
+
+export function eventMapLocation(event: Pick<CarEvent, "address" | "location" | "coordinates">) {
+  const listedLocation = event.address.trim() || event.location.trim();
+  if (/^(?:virtual|online)(?: event)?$/i.test(listedLocation)) {
+    return { query: "", label: listedLocation, areaOnly: false };
+  }
+  const address = mapPlaceText(event.address);
+  const area = mapPlaceText(event.location);
+  const addressPlace = usPlace(address);
+  let label = address || area;
+  if (address && area && !addressPlace) {
+    const parts = address.split(",").map(part => part.trim().toLowerCase());
+    const missing = area.split(",")
+      .map(part => part.trim())
+      .filter(part => part && !parts.includes(part.toLowerCase()));
+    label = [address, ...missing].join(", ");
+  }
+  const place = addressPlace || usPlace(label);
+  const cityOnly = place
+    ? label.split(",")[0].trim().toLowerCase() === place.city.toLowerCase()
+    : !address || address === area;
+  const point = eventCoordinates(event.coordinates);
+  const query = point ? `${point.lat},${point.lng}` : label;
+  return { query, label: label || query || listedLocation, areaOnly: !point && cityOnly };
+}
+
 export function sourceUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048) return;
   try {
@@ -89,6 +139,7 @@ export function directoryFields(data: Record<string, unknown>): Partial<CarEvent
     if (url || link.url === "") sources.push({ name: link.name, url: url || "", creditUrl: sourceUrl(link.creditUrl) });
   }
   return {
+    coordinates: eventCoordinates(data.coordinates),
     state: typeof data.state === "string" ? data.state : undefined,
     timeZone: typeof data.timeZone === "string" ? data.timeZone : undefined,
     timePrecision: data.timePrecision === "all-day" || data.timePrecision === "day" || data.timePrecision === "time" ? data.timePrecision : undefined,

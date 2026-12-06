@@ -3,6 +3,8 @@ import { Temporal } from "@js-temporal/polyfill";
 import { sourceUrl, stateCode, type EventSourceLink } from "@/lib/event-directory";
 import type { EventCategory } from "@/types";
 
+export { usPlace } from "@/lib/event-directory";
+
 export type Listing = {
   feed: string; externalId: string; source: EventSourceLink; priority: number;
   title: string; image?: string; imageSource?: EventSourceLink; date: string; endDate: string; timeZone: string;
@@ -74,14 +76,4 @@ export function validZone(zone: string) {
   if (!zone || zone.length > 80) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; }
   catch { return false; }
-}
-
-// Match a US city and state in an address. Do not guess the state from the club's headquarters.
-export function usPlace(address: string) {
-  const parts = address.replace(/[()\n]/g, ",").split(",").map(p => p.trim()).filter(Boolean);
-  for (let i = parts.length - 1; i >= 1; i--) {
-    const possibleState = parts[i].replace(/\s*\b\d{5}(-\d{4})?\b.*$/, "").trim();
-    const state = stateCode(possibleState);
-    if (state && !/^\d/.test(parts[i - 1])) return { city: parts[i - 1], state };
-  }
 }

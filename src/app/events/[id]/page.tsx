@@ -23,7 +23,7 @@ import {
   X,
   Loader2,
 } from "lucide-react";
-import { eventDate, eventDateRange, eventEnded, eventTime, sourceUrl } from "@/lib/event-directory";
+import { eventDate, eventDateRange, eventEnded, eventMapLocation, eventTime, sourceUrl } from "@/lib/event-directory";
 import { EventSources } from "@/components/events/EventSources";
 
 const categoryLabels: Record<string, string> = {
@@ -182,6 +182,8 @@ export default function EventDetailPage() {
   const unavailable = event.listingStatus === "withdrawn" || event.listingStatus === "cancelled";
   const fullImage = event.image?.startsWith("/api/events/") ? event.image : sourceUrl(event.image);
   const isPast = eventEnded(event) || unavailable;
+  const mapLocation = eventMapLocation(event);
+  const mapQuery = encodeURIComponent(mapLocation.query);
   const displayedAttendeeCount = useFirebase
     ? attendeesLoading
       ? event.attendees
@@ -370,9 +372,9 @@ export default function EventDetailPage() {
                 <MapPin className="w-5 h-5 text-danger mt-0.5 shrink-0" />
                 <div>
                   <div className="text-[11px] text-text-muted">Location</div>
-                  <div className="text-[13px] font-medium text-text-primary">{event.address || event.location}</div>
-                  {event.coordinates && (
-                    <a href={`https://maps.google.com/?q=${event.coordinates.lat},${event.coordinates.lng}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-primary hover:underline mt-1">
+                  <div className="text-[13px] font-medium text-text-primary">{mapLocation.label || "Location to be announced"}</div>
+                  {mapQuery && (
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline mt-1">
                       Open in Maps <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
@@ -391,6 +393,21 @@ export default function EventDetailPage() {
                 </div>
               </div>
             </div>
+            {mapQuery && (
+              <figure className="mt-4">
+                <iframe
+                  title={`Location map for ${event.title}`}
+                  src={`https://www.google.com/maps?q=${mapQuery}&z=${mapLocation.areaOnly ? 11 : 15}&output=embed`}
+                  className="block h-64 w-full rounded-xl border border-border bg-surface-hover sm:h-72"
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+                {mapLocation.areaOnly && (
+                  <figcaption className="mt-2 text-xs text-text-secondary">Approximate event area. The exact venue hasn’t been listed.</figcaption>
+                )}
+              </figure>
+            )}
           </div>
 
           {event.organizer && <div className="bg-surface rounded-2xl shadow-subtle p-5">
