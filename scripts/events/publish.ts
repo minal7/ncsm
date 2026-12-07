@@ -24,10 +24,11 @@ export function publicationGroups(drafts: Draft[], region: EventRegion, now: Dat
   return [...groups.values()].map(group => group.sort((a, b) => b.listing!.priority - a.listing!.priority || a.id.localeCompare(b.id)));
 }
 
-export async function publishReadyEvents(db: Firestore, region: EventRegion) {
+export async function publishReadyEvents(db: Firestore, region: EventRegion, feed?: string) {
   const ready = await db.collection("eventTips").where("status", "==", "pending").where("parseState", "==", "ready")
     .select("revision", "signature", "kind", "submittedBy", "sourceRank", "status", "parseState", "eventId", "listing").get();
-  const drafts = ready.docs.map(doc => ({ ...doc.data(), id: doc.id, revision: doc.get("revision") || doc.get("signature") }) as Draft);
+  const drafts = ready.docs.filter(doc => !feed || doc.get("listing.feed") === feed)
+    .map(doc => ({ ...doc.data(), id: doc.id, revision: doc.get("revision") || doc.get("signature") }) as Draft);
   const published = new Set<string>();
   let reports = 0, changedDuringReview = 0, failures = 0;
   for (const group of publicationGroups(drafts, region, new Date())) {
