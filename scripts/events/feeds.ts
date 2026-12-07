@@ -6,8 +6,8 @@ import { categoryFor, listingExpiry, localInstant, nextMidnight, usPlace, validL
 
 export type Club = { id: string; name: string; kind: string; url: string; calendar: string; timeZone?: string; automotiveOnly?: boolean };
 export type Window = { from: Date; to: Date };
-export type Harvest = { events: Listing[]; skipped: number };
-export type Reader = (url: URL, headers?: Record<string, string>) => Promise<string>;
+export type Harvest = { events: Listing[]; skipped: number; holds?: Map<string, string>; coverage?: Window[] };
+export type Reader = (url: URL, headers?: Record<string, string>, attempts?: 1 | 3) => Promise<string>;
 export class FeedHttpError extends Error {
   constructor(host: string, readonly status: number, readonly retryAfterMs: number) {
     super(host + " returned HTTP " + status);
@@ -15,8 +15,8 @@ export class FeedHttpError extends Error {
 }
 
 // All fetched URLs originate in operator configuration or a fixed API origin. Member tips are never fetched.
-export const readFeed: Reader = async (url, headers) => {
-  for (let attempt = 0; attempt < 3; attempt++) {
+export const readFeed: Reader = async (url, headers, attempts = 3) => {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const response = await fetch(url, { headers: { "User-Agent": "NCSM-Events/1.0", ...headers },
       redirect: headers?.Authorization ? "error" : "follow", signal: AbortSignal.timeout(25_000) });
     if (response.ok) {
@@ -33,7 +33,7 @@ export const readFeed: Reader = async (url, headers) => {
     await response.body?.cancel();
     const retryAfter = response.headers.get("retry-after");
     const delay = retryAfter ? Number(retryAfter) * 1000 || Date.parse(retryAfter) - Date.now() : 500 * 2 ** attempt;
-    if (attempt === 2 || ![429, 502, 503, 504].includes(response.status) || !Number.isFinite(delay) || delay > 10_000) {
+    if (attempt + 1 === attempts || ![429, 502, 503, 504].includes(response.status) || !Number.isFinite(delay) || delay > 10_000) {
       throw new FeedHttpError(url.host, response.status, retryAfter && Number.isFinite(delay) ? Math.max(0, delay) : 0);
     }
     await new Promise(resolve => setTimeout(resolve, Math.max(delay, 100)));

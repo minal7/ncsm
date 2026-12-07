@@ -11,15 +11,15 @@ export function listingSignature(listing: Listing) {
     ...(listing.imageSource ? [listing.imageSource.name, listing.imageSource.url] : [])]);
 }
 
-export async function stageListing(db: Firestore, listing: Listing, now: Date) {
+export async function stageListing(db: Firestore, listing: Listing, now: Date, holdReason = "") {
   const key = digest(listing.feed, listing.externalId);
   const ref = db.collection("eventTips").doc(key);
   const binding = db.collection("eventFeeds").doc(listing.feed).collection("items").doc(key);
-  const signature = listingSignature(listing);
+  const signature = holdReason ? digest(listingSignature(listing), holdReason) : listingSignature(listing);
   return db.runTransaction(async tx => {
     const tip = await tx.get(ref);
     if ((tip.get("seenAt")?.toMillis() ?? 0) > now.getTime()) return "unchanged";
-    const checkImage = canCheckPublisherFlyer(listing) && listing.status === "scheduled";
+    const checkImage = !holdReason && canCheckPublisherFlyer(listing) && listing.status === "scheduled";
     const changed = signature !== tip.get("signature") || (checkImage && tip.get("kind") === "calendar" && !tip.get("checksFlyer"));
     const status = listing.status === "scheduled" ? "pending" : "inactive";
     // Hide superseded details immediately. The replacement schedule needs its own admin approval.
@@ -30,8 +30,8 @@ export async function stageListing(db: Firestore, listing: Listing, now: Date) {
     tx.set(binding, { seenAt: now, date: new Date(listing.date), city: listing.city, state: listing.state, status: listing.status }, { merge: true });
     const fields = { seenAt: now, ...((changed || (!tip.get("reviewUntil") && tip.get("status") === "pending")) ?
       { reviewUntil: status === "pending" ? listingExpiry(listing) : null } : {}), ...(changed ? { kind: "calendar", status, signature, listing,
-      url: listing.source.url, sourceName: listing.source.name, notes: "", revision: signature, reason: "",
-      checksFlyer: Boolean(checkImage), parseToken: null, parseDue: checkImage ? now : null, parseState: checkImage ? "queued" : "ready",
+      url: listing.source.url, sourceName: listing.source.name, notes: "", revision: signature, reason: holdReason,
+      checksFlyer: Boolean(checkImage), parseToken: null, parseDue: checkImage ? now : null, parseState: holdReason ? "incomplete" : checkImage ? "queued" : "ready",
       ...(!tip.exists ? { createdAt: now } : {}) } : {}) };
     tx.set(ref, fields, { mergeFields: Object.keys(fields) });
     return !changed ? "unchanged" : status === "pending" ? "queued" : "inactive";

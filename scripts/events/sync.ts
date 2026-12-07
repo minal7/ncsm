@@ -10,6 +10,7 @@ import clubs from "./clubs.json";
 import { FeedHttpError, readIcal, readRyvve, readSquarespace, readTribe, type Harvest } from "./feeds";
 import { metaAccounts, metaSourceId, readMeta, readSourceImage } from "./meta";
 import { peninsulaFeed, readPeninsula } from "./peninsula";
+import { checkNorCalVenues, norCalFeed, readNorCal } from "./norcal-car-culture";
 import { atomSource, discoverSocialSources, instagramGalleries, readDaveFlyers, readInstagramGallery, readPostPreview, type FlyerPost } from "./public-social";
 import { importPublicAccounts, type Platform } from "./account-posts";
 import { reconcilePublicVenues } from "./venue-conflicts";
@@ -84,8 +85,8 @@ async function main() {
     console.log(name + ": " + leads.length + " public posts checked, " + counts.created + " new submissions");
     if (failedMedia) throw new Error(failedMedia + " posts had unavailable media and will be retried");
   }
-  function add(name: string, fetchSource: () => Promise<Harvest>, fullSnapshot: boolean) {
-    jobs.push({ name, run: async () => {
+  function calendarJob(name: string, fetchSource: () => Promise<Harvest>, fullSnapshot: boolean) {
+    return { name, run: async () => {
       const harvest = await fetchSource();
       const byId = new Map(harvest.events.map(event => [event.externalId, event]));
       const events = [...byId.values()].filter(e => (!state || e.state === state) && inRegion(region, e.city, e.state));
@@ -96,28 +97,30 @@ async function main() {
         places.add(listing.state);
         seen.add(digest(name, listing.externalId));
         if (!store) continue;
-        const result = await stageListing(store, listing, now);
+        const result = await stageListing(store, listing, now, harvest.holds?.get(listing.externalId));
         if (result === "queued") queued++;
         else if (result === "inactive") inactive++;
         else unchanged++;
       }
       if (store && fullSnapshot && !state) {
-        withdrawn += await withdrawMissing(store, name, seen, window.from, window.to, now, region);
+        for (const covered of harvest.coverage ?? [window]) {
+          withdrawn += await withdrawMissing(store, name, seen, covered.from, covered.to, now, region);
+        }
       }
       console.log(name + ": " + events.length + " occurrences, " + harvest.skipped + " excluded" +
         (events.length ? " · " + events[0].title + " (" + events[0].city + ", " + events[0].state + ")" : ""));
-    } });
+    } };
   }
   // Ryvve publishes a statewide feed for each state and DC.
   if (!group || group === "ryvve") {
     for (const code of Object.keys(states).filter(s => !["AS", "GU", "MP", "PR", "VI"].includes(s) && (!state || s === state) && (region === "us" || (region === "west-coast" ? ["CA", "OR", "WA"].includes(s) : s === "CA")))) {
-      add("ryvve-" + code.toLowerCase(), code === "CA" ? california : () => readRyvve(code, window), false);
+      jobs.push(calendarJob("ryvve-" + code.toLowerCase(), code === "CA" ? california : () => readRyvve(code, window), false));
     }
   }
   for (const club of clubs) {
     if (eventRegions.indexOf(eventRegion(club.region)) > eventRegions.indexOf(region)) continue;
     if (!group || group === club.id || group === "clubs") {
-      add(club.id, () => club.kind === "ical" ? readIcal(club, window) : club.kind === "squarespace" ? readSquarespace(club, window) : readTribe(club, window), true);
+      jobs.push(calendarJob(club.id, () => club.kind === "ical" ? readIcal(club, window) : club.kind === "squarespace" ? readSquarespace(club, window) : readTribe(club, window), true));
     }
   }
   for (const source of flyerPages) {
@@ -136,7 +139,7 @@ async function main() {
     } });
   }
   if ((!state || state === "CA") && (!group || group === "clubs" || group === peninsulaFeed)) {
-    add(peninsulaFeed, () => readPeninsula(window), true);
+    jobs.push(calendarJob(peninsulaFeed, () => readPeninsula(window), true));
   }
   if (!state || state === "CA") {
     const selected = (id: string) => !group || group === "social" || group === id;
@@ -204,7 +207,9 @@ async function main() {
     }
   }
   const discover = (!state || state === "CA") && (!group || group === "social" || group === "public-instagram-discovery");
-  if (!jobs.length && !discover) throw new Error("No matching source. Check the source name or state filter.");
+  const norCal = (!state || state === "CA") && (!group || group === norCalFeed);
+  const norCalOnly = group === norCalFeed;
+  if (!jobs.length && !discover && !norCal) throw new Error("No matching source. Check the source name or state filter.");
   const queue = jobs.values();
   const results: Record<string, { status: string; error?: string }> = {};
   async function runJob(job: typeof jobs[number]) {
@@ -238,7 +243,7 @@ async function main() {
   }
   let parsed = 0, parserRetries = 0;
   const reconsidered = store ? await revisitOutsideRegion(store, region, now) : 0;
-  if (store) {
+  if (store && !norCalOnly) {
     // Bound each run. Oldest due work comes first, including expired leases from interrupted jobs.
     const due = await store.collection("eventTips").where("parseDue", ">", new Date(0)).where("parseDue", "<=", new Date()).orderBy("parseDue").limit(100).get();
     for (const doc of due.docs) {
@@ -247,6 +252,11 @@ async function main() {
       else if (result) parsed++;
     }
   }
+  if (norCal) await runJob(calendarJob(norCalFeed, async () => {
+    const harvest = await readNorCal(window);
+    if (store) await checkNorCalVenues(harvest, store, region);
+    return harvest;
+  }, true));
   const expired = store ? await expireTips(store, now) : 0;
   const reconciledVenueReports = store && (!group || group === "social" || group.startsWith("public-")) ? await reconcilePublicVenues(store) : 0;
   if (store && discovery && parsed) {
@@ -255,9 +265,9 @@ async function main() {
     discovery.added += addedBeforeParsing;
   }
   const slot = new Date(now.getTime() - (15 * 60 + 17) * 60_000).toISOString().slice(0, 10);
-  const scheduled = store && process.env.EVENT_PUBLISH_READY === "due" ? store.collection("eventPublicationDays").doc(slot) : null;
+  const scheduled = store && !norCalOnly && process.env.EVENT_PUBLISH_READY === "due" ? store.collection("eventPublicationDays").doc(slot) : null;
   const dueToPublish = scheduled && !(await scheduled.get()).exists;
-  const publication = store && (process.env.EVENT_PUBLISH_READY === "true" || dueToPublish) ? await publishReadyEvents(store, region) : null;
+  const publication = store && (process.env.EVENT_PUBLISH_READY === "true" || dueToPublish) ? await publishReadyEvents(store, region, norCalOnly ? norCalFeed : undefined) : null;
   failed += publication?.failures || 0;
   if (dueToPublish && scheduled && publication && !failed && !parserRetries) await scheduled.set({ completedAt: new Date(), publication, region });
   const summary = { buildId: process.env.EVENT_BUILD_ID || null, scheduledDay: scheduled ? slot : null, parsed, parserRetries, reconsidered, expired, reconciledVenueReports, publication, discovery, region, sources: Object.keys(results).length, metaSources, failed, occurrences: fetched, states: [...places].sort(), queued, inactive,
