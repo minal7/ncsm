@@ -2,6 +2,7 @@ import type { DocumentSnapshot, Firestore, Transaction } from "firebase-admin/fi
 import sharp from "sharp";
 import { downloadFlyer } from "./flyers";
 import type { Listing } from "./model";
+import { eventIds, resolveEvent } from "./aliases";
 
 const eventIdPattern = /^evt-[a-f0-9]{64}$/;
 type EventImage = { bytes: Buffer; kind: "source-flyer" | "source-photo" | "listing-cover" };
@@ -53,11 +54,16 @@ async function listingCover(event: DocumentSnapshot) {
 export async function publicEventImage(db: Firestore, id: string): Promise<EventImage | undefined> {
   if (!eventIdPattern.test(id)) return;
   const selected = await db.runTransaction(async tx => {
-    const event = await tx.get(db.collection("events").doc(id));
+    const event = await resolveEvent(db.collection("events").doc(id), tx);
     if (!event.exists || event.get("directoryPublished") !== true || event.get("listingStatus") === "withdrawn") return;
-    const tips = await tx.get(db.collection("eventTips").where("eventId", "==", id)
-      .select("parseState", "status", "imageCount", "submittedBy", "mediaOrigin", "coverIndex"));
-    for (const tip of tips.docs.sort((a, b) => Number(b.get("imageCount") === 1) - Number(a.get("imageCount") === 1))) {
+    const ids = eventIds(event);
+    const tips: DocumentSnapshot[] = [];
+    for (let i = 0; i < ids.length; i += 30) {
+      const found = await tx.get(db.collection("eventTips").where("eventId", "in", ids.slice(i, i + 30))
+        .select("parseState", "status", "imageCount", "submittedBy", "mediaOrigin", "coverIndex"));
+      tips.push(...found.docs);
+    }
+    for (const tip of tips.sort((a, b) => Number(b.get("imageCount") === 1) - Number(a.get("imageCount") === 1))) {
       const bytes = await savedFlyer(tx, tip);
       if (bytes) return { event, bytes };
     }

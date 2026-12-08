@@ -17,11 +17,13 @@ The daily publisher posts ready imports from the active region to `/events` at 1
 | [Bay Area Car Meets](https://gram.social/dave.carmeets) | Subscribe to the publisher’s public Pixelfed feed. Its posts include local organizers’ flyers, captions and publication dates. Each listing credits the source where NCSM found it. |
 | Community flyers | Accept a screenshot of an announcement members saw elsewhere. A bare social link outside the connected sources stays in the inbox until a screenshot, caption or matching connected post supplies the details. |
 
-The Bay Area setting covers nine counties. The California setting covers the whole state. NCSM leaves an undisclosed meetup address blank. An unreadable date, a conflicting flyer or a missing city stays under **Awaiting details**. Source edits return to review, explicit cancellations disable RSVPs, and past or invite-only flyers are excluded. The importer keeps source identifiers across syncs and matches reposts using the title, occurrence time, city and venue. [Bay Area geography](https://census.bayareametro.gov/cities-counties)
+The Bay Area setting covers nine counties. The California setting covers the whole state. NCSM leaves an undisclosed meetup address blank. An unreadable date, a conflicting flyer or a missing city stays under **Awaiting details**. Source edits return to review, explicit cancellations disable RSVPs, and past or invite-only flyers are excluded. Reports with the same start instant and confirmed physical venue share an event, its source links and its RSVP list. Date-only reports also need a matching title. Previous event links open the combined listing. [Bay Area geography](https://census.bayareametro.gov/cities-counties)
 
 ## Run locally
 
 Use Node 22 and install dependencies with `npm ci`. Preview the feeds with `npm run events:sync`. Narrow a preview to one source with `npm run events:sync -- --source cars-coffee-peninsula`.
+
+To check existing imported events for duplicates, set `GOOGLE_CLOUD_PROJECT` and run `npx tsx scripts/events/reconcile-occurrences.ts`. Adding `--write` indexes the existing events and combines matching listings under their oldest public link. Running the preview again shows any remaining duplicate groups.
 
 Start the existing Firebase emulators with `npm run emulators`. To populate the local review queue, run the following in a second shell with the app’s server-side `GEMINI_API_KEY` available.
 

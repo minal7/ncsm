@@ -1,5 +1,6 @@
 import { directoryFields } from "../event-directory";
 import { directoryImage } from "./events/public-image";
+import { eventIds, newestRsvp, resolveEvent } from "./events/aliases";
 import { MESSAGE_RECEIPT_BATCH_SIZE } from "@/types";
 import {
   FieldValue,
@@ -1241,18 +1242,18 @@ async function opGetCar(db: Firestore, payload: RecordValue): Promise<{ car: Car
 export async function readEventPage(db: Firestore, payload: RecordValue, publicOnly = false) {
   const events = db.collection("events");
   if (payload.eventId) {
-    const doc = await events.doc(requireDocId(payload.eventId, "eventId")).get();
+    const doc = await resolveEvent(events.doc(requireDocId(payload.eventId, "eventId")));
     return { events: doc.exists && (!publicOnly || doc.get("directoryPublished") === true) ? [mapEvent(doc)] : [] };
   }
   const limit = clampLimit(payload.limitCount, 100);
   let query = publicOnly ? events.where("directoryPublished", "==", true).orderBy("date", "asc") : events.orderBy("date", "asc");
   if (payload.cursor) {
     const cursor = await events.doc(requireDocId(payload.cursor, "cursor")).get();
-    if (!cursor.exists || (publicOnly && !cursor.get("directoryPublished"))) throw new DbApiError(400, "Invalid event page.");
+    if (!cursor.exists || (publicOnly && !cursor.get("directoryPublished") && !cursor.get("mergedInto"))) throw new DbApiError(400, "Invalid event page.");
     query = query.startAfter(cursor);
   }
   const snap = await query.limit(limit).get();
-  return { events: snap.docs.map(mapEvent), ...(snap.docs.length === limit ? { next: snap.docs[limit - 1].id } : {}) };
+  return { events: snap.docs.filter(doc => !doc.get("mergedInto")).map(mapEvent), ...(snap.docs.length === limit ? { next: snap.docs[limit - 1].id } : {}) };
 }
 
 async function opRsvpEvent(
@@ -1279,31 +1280,25 @@ async function opRsvpEvent(
   const userName = optionalString(data.userName, 120);
   const userPhoto = optionalString(data.userPhoto, 2048);
 
-  const eventRef = db.collection("events").doc(eventId);
-  const rsvpRef = eventRef.collection("rsvps").doc(userId);
-
   await db.runTransaction(async (tx) => {
-    const [eventSnap, existingRsvpSnap] = await Promise.all([tx.get(eventRef), tx.get(rsvpRef)]);
+    const eventSnap = await resolveEvent(db.collection("events").doc(eventId), tx);
+    const eventRef = eventSnap.ref;
     if (status !== "not-going" && ["cancelled", "withdrawn"].includes(eventSnap.data()?.listingStatus)) {
       throw new DbApiError(409, "This event is no longer scheduled.");
     }
     if (!eventSnap.exists) {
       throw new DbApiError(404, "Event not found", "not_found");
     }
-
+    const refs = eventIds(eventSnap).map(id => db.collection("events").doc(id).collection("rsvps").doc(userId));
+    const existing = (await tx.getAll(...refs)).filter(snap => snap.exists);
     if (status === "not-going") {
-      if (existingRsvpSnap.exists) {
-        tx.delete(rsvpRef);
-        tx.update(eventRef, { attendeesCount: FieldValue.increment(-1) });
-      }
+      for (const snap of existing) tx.delete(snap.ref);
+      if (existing.length) tx.update(eventRef, { attendeesCount: FieldValue.increment(-1) });
       return;
     }
-
-    if (!existingRsvpSnap.exists) {
-      tx.update(eventRef, { attendeesCount: FieldValue.increment(1) });
-    }
-
-    tx.set(rsvpRef, {
+    if (!existing.length) tx.update(eventRef, { attendeesCount: FieldValue.increment(1) });
+    for (const snap of existing) if (snap.ref.path !== refs[0].path) tx.delete(snap.ref);
+    tx.set(refs[0], {
       userId,
       status,
       guestCount,
@@ -1327,9 +1322,11 @@ async function opCheckRsvp(
   const userId = requireDocId(payload.userId, "userId");
   assertSameUser(userId, authUid);
 
-  const rsvpRef = db.collection("events").doc(eventId).collection("rsvps").doc(userId);
-  const snap = await rsvpRef.get();
-  if (!snap.exists) {
+  const snap = await db.runTransaction(async tx => {
+    const event = await resolveEvent(db.collection("events").doc(eventId), tx);
+    return newestRsvp(await tx.getAll(...eventIds(event).map(id => db.collection("events").doc(id).collection("rsvps").doc(userId))));
+  }, { readOnly: true });
+  if (!snap) {
     return { attending: false };
   }
 
@@ -1348,13 +1345,22 @@ async function opListEventAttendees(
   payload: RecordValue
 ): Promise<{ attendees: EventAttendee[] }> {
   const eventId = requireDocId(payload.eventId, "eventId");
-  const snap = await db.collection("events").doc(eventId).collection("rsvps").get();
-  const attendees = snap.docs
+  const rows = await db.runTransaction(async tx => {
+    const event = await resolveEvent(db.collection("events").doc(eventId), tx);
+    const rosters = await Promise.all(eventIds(event).map(id => tx.get(db.collection("events").doc(id).collection("rsvps"))));
+    return rosters.flatMap(roster => roster.docs);
+  }, { readOnly: true });
+  const attendees = rows
     .map(mapEventAttendee)
     .filter((value): value is EventAttendee => Boolean(value))
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
-  return { attendees };
+  const seen = new Set<string>();
+  return { attendees: attendees.filter(a => {
+    if (seen.has(a.userId)) return false;
+    seen.add(a.userId);
+    return true;
+  }) };
 }
 
 async function opGetUser(

@@ -24,7 +24,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("matches the verified Facebook f
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("keeps approval, stable occurrence IDs and RSVPs consistent across retries and source changes", async () => {
-  const app = initializeApp({ projectId: "demo-ncsm-events-test" }, randomUUID());
+  const app = initializeApp({ projectId: "demo-stable-" + randomUUID().slice(0, 8) }, randomUUID());
   try {
     const db = getFirestore(app);
     const key = randomUUID();
