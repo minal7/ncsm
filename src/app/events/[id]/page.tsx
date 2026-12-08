@@ -63,8 +63,11 @@ export default function EventDetailPage() {
   const useFirebase = isConfigured && !isDemoMode && !!user;
   const { events, loading: eventsLoading, rsvp: rsvpAction, error: eventsError } = useEvents(String(params.id));
   const { cars: allCars, loading: carsLoading } = useCars();
-  const event = events.find((e) => e.id === params.id);
+  const event = events.find((e) => e.id === params.id || e.redirectedFrom === params.id);
   const eventId = event?.id;
+  useEffect(() => {
+    if (event?.redirectedFrom && event.redirectedFrom === params.id) router.replace("/events/" + event.id);
+  }, [event, params.id, router]);
 
   const [attending, setAttending] = useState(false);
   const [attendeeCount, setAttendeeCount] = useState(event?.attendees || 0);

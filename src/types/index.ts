@@ -173,6 +173,7 @@ export interface Comment {
 
 export interface CarEvent {
   id: string;
+  redirectedFrom?: string;
   title: string;
   description: string;
   image: string;

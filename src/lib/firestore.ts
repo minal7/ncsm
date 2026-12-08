@@ -1057,6 +1057,7 @@ export function subscribeEvents(
         }
         for (const item of result.events) {
           const event = mapEvent(item);
+          if (eventId && event.id !== eventId) event.redirectedFrom = eventId;
           events.set(event.id, event);
         }
         if (result.next && result.next === cursor) throw new Error("Could not load the next page of events.");
